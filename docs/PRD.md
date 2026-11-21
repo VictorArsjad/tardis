@@ -148,7 +148,7 @@ All writes are hidden in read-only mode (READ-1) and use a confirmation (EDIT-1)
 - **HELP-2** The help screen and the hint bar are generated from the same key definitions, so they cannot disagree.
 - **HELP-3** The hint bar (second-to-last line) shows only keys that are valid in the current view and mode. Write keys do not appear in read-only mode.
 - **HELP-4** The title and breadcrumb come from the navigation stack, e.g. `db0 › user:1042 (hash)`.
-- **HELP-5** Flash messages (info, warn, error) appear in the title line for about 3 s (errors 6 s).
+- **HELP-5** Flash messages (info, warn, error) appear at the right end of the header line for about 3 s (errors 6 s).
 
 ### 4.9 Read-only mode (READ)
 
@@ -204,26 +204,26 @@ Database switching is done with `:db <n>`, not a dedicated key, so the command i
 
 Mockups are illustrative. Widths are about 100 columns or less.
 
+**Frame** (k9s style): the border frames only the data, the keys list and the value. The header with instance info sits above the border. The hint bar and command bar sit below it. Pane titles (breadcrumb, data type, size, TTL, format) are written into the top border.
+
 **Selection** is a full-width highlighted row (a background colour, or reverse video without colour), not a pointer arrow. In the mockups, `░` marks the highlighted row. In the split view the focused pane's highlight is bright and the other pane's highlight is dim, so you can tell which pane the keys act on.
 
 ### (a) Wide split layout, keys list + hash value (≥ ~100 columns)
 
 ```
-┌ 127.0.0.1:6379  Redis 7.2.4  master  db0  keys 18,402  mem 41.2M  clients 12 ─────────────────────┐
-│ db0 › user:*  (hash)                                                     flash: loaded 200 keys   │
-├─ KEYS ────────────────────────────────┬─ user:1042  hash  HLEN 4  TTL 7200 (2h)  fmt text ────────┤
-│ KEY                      TYPE   TTL   │ FIELD          VALUE                                      │
-│ session:9a1f             string 3412  │ name           Ana Lopez                                  │
-│░user:1042░░░░░░░░░░░░░░░░hash░░░7200░░│░email░░░░░░░░░░ana@example.com░░░░░░░░░░░░░░░░░░░░░░░░░░░░│
-│ user:1043                hash   -1    │ plan           pro                                        │
-│ user:1044                hash   -1    │ last_login     1731974400                                 │
-│ cart:77                  list   86400 │                                                           │
-│ leaderboard              zset   -1    │                                                           │
-│ events                   stream -1    │                                                           │
-├───────────────────────────────────────┴───────────────────────────────────────────────────────────┤
-│ j/k move  Enter open  / filter  : command  e edit  d delete  t ttl  ? help  q quit                │
-│ HSCAN user:1042 0 COUNT 200   ✓ 4 items  1.2ms                                                    │
-└───────────────────────────────────────────────────────────────────────────────────────────────────┘
+ 127.0.0.1:6379  Redis 7.2.4  master  db0  keys 18,402  mem 41.2M  clients 12   ⚡ loaded 200 keys
+╭─ KEYS  db0 › user:* ──────────────────┬─ user:1042  hash  HLEN 4  TTL 7200 (2h)  fmt text ───────╮
+│ KEY                      TYPE   TTL   │ FIELD          VALUE                                     │
+│ session:9a1f             string 3412  │ name           Ana Lopez                                 │
+│░user:1042░░░░░░░░░░░░░░░░hash░░░7200░░│░email░░░░░░░░░░ana@example.com░░░░░░░░░░░░░░░░░░░░░░░░░░░│
+│ user:1043                hash   -1    │ plan           pro                                       │
+│ user:1044                hash   -1    │ last_login     1731974400                                │
+│ cart:77                  list   86400 │                                                          │
+│ leaderboard              zset   -1    │                                                          │
+│ events                   stream -1    │                                                          │
+╰───────────────────────────────────────┴──────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  : command  e edit  d delete  t ttl  ? help  q quit
+ HSCAN user:1042 0 COUNT 200   ✓ 4 items  1.2ms
 ```
 
 Reasoning: keys left and value right avoids a screen switch when comparing keys, as in k9s. Header and title keep Redis terms (`HLEN`, `TTL`) so the screen teaches while it informs.
@@ -231,19 +231,18 @@ Reasoning: keys left and value right avoids a screen switch when comparing keys,
 ### (b) Narrow single-pane keys list (< ~100 columns)
 
 ```
-┌ 127.0.0.1:6379  7.2.4  master  db0 ─────┐
-│ keys 18,402  mem 41.2M  clients 12  🔒  │
-├─ db0 ───────────────────────────────────┤
+ 127.0.0.1:6379  7.2.4  master  db0  🔒
+ keys 18,402  mem 41.2M  clients 12
+╭─ KEYS  db0 ─────────────────────────────╮
 │ KEY                   TYPE      TTL     │
 │ session:9a1f          string    3412    │
 │░user:1042░░░░░░░░░░░░░hash░░░░░░7200░░░░│
 │ user:1043             hash      -1      │
 │ cart:77               list      86400   │
 │ events                stream    -1      │
-├─────────────────────────────────────────┤
-│ Enter open  / filter  : cmd  ? help     │
-│ SCAN 0 COUNT 200  ✓ 200 items  3ms      │
-└─────────────────────────────────────────┘
+╰─────────────────────────────────────────╯
+ Enter open  / filter  : cmd  ? help
+ SCAN 0 COUNT 200  ✓ 200 items  3ms
 ```
 
 Reasoning: small terminals (a split `tmux` pane, a phone SSH client) cannot fit two panes. Enter drills in and Esc goes back, so the same navigation stack serves both layouts.
@@ -251,17 +250,17 @@ Reasoning: small terminals (a split `tmux` pane, a phone SSH client) cannot fit 
 ### (c) Value view of a JSON string with format indicator
 
 ```
-┌─ db0 › session:9a1f  string  STRLEN 212  TTL 3412 (56m)  fmt JSON (f: text/hex) ─────────────────┐
+ 127.0.0.1:6379  Redis 7.2.4  master  db0  keys 18,402  mem 41.2M  clients 12
+╭─ db0 › session:9a1f  string  STRLEN 212  TTL 3412 (56m)  fmt JSON (f: text/hex) ─────────────────╮
 │ {                                                                                                │
 │   "user_id": 1042,                                                                               │
 │   "roles": ["admin", "billing"],                                                                 │
 │   "csrf": "b7f3...",                                                                             │
 │   "created": "2024-11-18T09:12:00Z"                                                              │
 │ }                                                                                                │
-├──────────────────────────────────────────────────────────────────────────────────────────────────┤
-│ e edit  d delete  t ttl  p persist  r rename  f format  y copy  Esc back                         │
-│ GET session:9a1f   ✓ 1 item  0.9ms                                                               │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+ e edit  d delete  t ttl  p persist  r rename  f format  y copy  Esc back
+ GET session:9a1f   ✓ 1 item  0.9ms
 ```
 
 Reasoning: JSON is pretty-printed for reading but the stored bytes are untouched. The format name sits in the pane title so users know the view is not the data itself.
