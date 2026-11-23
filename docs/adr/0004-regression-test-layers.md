@@ -14,6 +14,15 @@ Changes come from people and from AI agents, so every change must pass the same 
 
 Test names carry the requirement or AC ID (`TestAC13_KeysRefused`, `TestKEYS11_ExactLookup`), so `go test -run AC13` finds the guard for a criterion and a missing ID is easy to spot.
 
+## Redis in CI
+
+- One `docker compose` file (`test/compose.yaml`) starts the servers both locally and in CI. GitHub Actions `services:` can't pass server arguments, and TLS, cluster mode and `enable-debug-command` all need them.
+- Compose runs three containers: plain (port 6379), TLS (6380, certs generated in the job) and one cluster-mode node (7000, used only for the "not supported" check). The image comes from `REDIS_IMAGE`, so the CI matrix is just a list of images: `redis:6.0`, `redis:7.4`, `valkey/valkey:7.2`, `valkey/valkey:8`.
+- Tests find servers through `TARDIS_TEST_REDIS`, `TARDIS_TEST_REDIS_TLS` and `TARDIS_TEST_REDIS_CLUSTER`. Locally a missing variable skips the test. In CI (`CI=true`) it fails, so a broken setup can't pass by skipping everything.
+- Isolation: each matrix entry has its own containers. Each test gets its own key prefix and cleans up after itself. Tests that need an empty database take one of DB 1–15 and run `FLUSHDB` there.
+- ACL cases (AC-16) create a restricted user with `ACL SETUSER` during setup, so they need no extra container.
+- Large data (1M keys, a 100 MB string, a 5M-element hash) is seeded with pipelined writes. Those tests check correctness and memory growth. Latency targets (< 200 ms) are measured as benchmarks and reported, not used as pass/fail, because shared CI runners are too noisy.
+
 ## Consequences
 
 - Redis access sits behind a small interface from day one, so the model layer is testable without a server. Integration tests cover the real client.
