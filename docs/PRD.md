@@ -196,7 +196,7 @@ Fixed in v1 (not remappable). Keys are consistent across views: the same letter 
 | `m` | keys list, value view | Load more (next SCAN page or range) | `SCAN`, `HSCAN`, `SSCAN`, `ZSCAN`, `LRANGE`, `GETRANGE`, `XRANGE` |
 | `L` | any | Open command log | none |
 | ctrl-r | any | Refresh (restart SCAN / re-read value) | `SCAN 0 …` / read command |
-| `q`, ctrl-c | any | Quit (`q` closes a pane first, ctrl-c always quits) | none |
+| `:q`, ctrl-c | any | Quit. Bare `q` does nothing, as in k9s, so a stray keypress can't end the session. Esc closes panes. | none |
 
 Database switching is done with `:db <n>`, not a dedicated key, so the command is visible and teaches `SELECT`.
 
@@ -222,7 +222,7 @@ Mockups are illustrative. Widths are about 100 columns or less.
 │ leaderboard              zset   -1    │                                                          │
 │ events                   stream -1    │                                                          │
 ╰───────────────────────────────────────┴──────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  : command  e edit  d delete  t ttl  ? help  q quit
+ j/k move  Enter open  / filter  : command  e edit  d delete  t ttl  ? help  :q quit
  HSCAN user:1042 0 COUNT 200   ✓ 4 items  1.2ms
 ```
 

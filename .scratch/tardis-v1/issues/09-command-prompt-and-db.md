@@ -11,4 +11,5 @@
 - [ ] Tab completes database numbers for `:db`.
 - [ ] Up/down walk the session's prompt history (RAW-2, history part).
 - [ ] Esc closes the prompt.
+- [ ] Bare `q` no longer quits (ticket 01 bound it; the PRD changed to `:q`, matching k9s). The hint bar shows `:q quit`. The ticket-01 model test that quits with `q` is changed to `:q` + Enter, plus a test that bare `q` does nothing.
 - [ ] `make check` passes.

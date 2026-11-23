@@ -122,7 +122,7 @@ tardis is one small static Go binary with a k9s-style terminal UI. You drop it i
 83. As a user, I want a breadcrumb like `db0 › user:1042 (hash)` in the pane title, so that I know where I am.
 84. As a user on a wide terminal (≥ 100 columns), I want the keys list and value side by side, so that I can browse and read at once.
 85. As a user on a narrow terminal, I want one pane at a time with Enter and Esc, so that tardis works at 80x24.
-86. As a user, I want `j`/`k`, arrows, `g`/`G`, Esc and `q` to work the same in every list, so that I learn the keys once.
+86. As a user, I want `j`/`k`, arrows, `g`/`G` and Esc to work the same in every list, and to quit only with `:q` or ctrl-c (never a bare `q`), so that I learn the keys once and can't quit by accident.
 87. As a user, I want keyboard input never blocked by a slow command, with a timeout flash, so that the UI stays responsive.
 
 ### Read-only mode
