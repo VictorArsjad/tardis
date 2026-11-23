@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] A Go module `github.com/VictorArsjad/tardis` builds a static binary with `CGO_ENABLED=0` (NFR-1).
 - [x] All Redis access goes through one executor interface: run a command, run a pipeline, each with a context and a 5 s default timeout. It has a real go-redis implementation and a scripted fake, and both record commands the same way.
