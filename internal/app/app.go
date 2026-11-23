@@ -1,0 +1,113 @@
+// Package app is the root Bubble Tea model: frame layout, key handling and
+// the Redis calls it starts as tea.Cmds (Update never blocks).
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/VictorArsjad/tardis/internal/executor"
+)
+
+// Fallback size used until the terminal reports one (TERM unset or dumb).
+const (
+	defaultWidth  = 80
+	defaultHeight = 24
+)
+
+var (
+	headerStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
+	hintStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+	cmdStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	frameStyle  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("240"))
+)
+
+// Options are the session facts the root model displays.
+type Options struct {
+	Addr string
+}
+
+// Model is the root model.
+type Model struct {
+	exec executor.Executor
+	opts Options
+	w, h int
+	last *executor.Record // last recorded command, nil before the first reply
+}
+
+// New builds the root model around an executor.
+func New(exec executor.Executor, opts Options) Model {
+	return Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight}
+}
+
+type recordedMsg struct{ rec executor.Record }
+
+func (m Model) call(c executor.Cmd) tea.Cmd {
+	return func() tea.Msg {
+		return recordedMsg{m.exec.Do(context.Background(), c).Record}
+	}
+}
+
+func (m Model) Init() tea.Cmd {
+	return m.call(executor.Cmd{Args: []any{"PING"}})
+}
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.w, m.h = msg.Width, msg.Height
+	case recordedMsg:
+		m.last = &msg.rec
+	case tea.KeyPressMsg:
+		switch msg.String() {
+		case "q", "ctrl+c":
+			return m, tea.Quit
+		}
+	}
+	return m, nil
+}
+
+func (m Model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	return v
+}
+
+func (m Model) render() string {
+	// header(1) + border(2 + body) + hint(1) + command bar(1)
+	frameH := max(3, m.h-3)
+	frame := frameStyle.Width(m.w).Height(frameH).MaxHeight(frameH).Render("")
+	return strings.Join([]string{
+		" " + headerStyle.Render(m.opts.Addr),
+		frame,
+		" " + hintStyle.Render("q quit"),
+		" " + cmdStyle.Render(m.commandBar()),
+	}, "\n")
+}
+
+func (m Model) commandBar() string {
+	if m.last == nil {
+		return ""
+	}
+	r := m.last
+	if !r.OK {
+		return fmt.Sprintf("%s   ✗ %s  %s", r.Display, r.Err, latency(r.Latency))
+	}
+	noun := "items"
+	if r.Items == 1 {
+		noun = "item"
+	}
+	return fmt.Sprintf("%s   ✓ %d %s  %s", r.Display, r.Items, noun, latency(r.Latency))
+}
+
+func latency(d time.Duration) string {
+	if d >= time.Second {
+		return fmt.Sprintf("%.2fs", d.Seconds())
+	}
+	return fmt.Sprintf("%.1fms", float64(d)/float64(time.Millisecond))
+}
