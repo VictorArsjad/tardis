@@ -417,11 +417,11 @@ Reasoning: shown by `tardis --version` and while the first connection is made, t
 
 | M | Name | Scope | Exit gate |
 |---|------|-------|-----------|
-| M0 | Spike (gate) | Minimal Bubble Tea v2 app that connects, prints `PING`, renders a box. Measure binary size, idle RSS, startup with `TERM` unset/dumb inside `kubectl exec`. | NFR-2, NFR-3, NFR-5 met. If not, revisit [ADR-0001](adr/0001-bubble-tea-over-tview.md). No feature work before this passes. |
+| M0 | Spike (gate) | Minimal Bubble Tea v2 app that connects, prints `PING`, renders a box. Measure binary size, idle RSS, startup with `TERM` unset/dumb inside `kubectl exec`. Set up the regression gate from [ADR-0004](adr/0004-regression-test-layers.md): `make check`, the CI workflow with the Redis/Valkey matrix, the command-trace hook, one golden screen. | NFR-2, NFR-3, NFR-5 met and CI green. If not, revisit [ADR-0001](adr/0001-bubble-tea-over-tview.md). No feature work before this passes. |
 | M1 | Connect + header + keyspace | CONN, HEAD, KEYS, CMD-1, help/hint bar skeleton, navigation stack, layouts. | AC-1..6b, AC-19 |
 | M2 | Value views | VIEW for all types, formats, paging, size checks, CAP basics, CMD log. | AC-8..11, AC-17 |
 | M3 | Editing, guards, read-only | EDIT, RAW, guarded commands, confirmation dialogs, READ, full CAP. | AC-7, 12..16, 18 |
-| M4 | Polish and release | NO_COLOR and colourless fallback, reconnect, docs (including `kubectl port-forward` / `ssh -L` recipes), goreleaser, container image, CI matrix. | AC-20..22 |
+| M4 | Polish and release | NO_COLOR and colourless fallback, reconnect, docs (including `kubectl port-forward` / `ssh -L` recipes), goreleaser, container image. | AC-20..22 |
 
 ## 10. Roadmap
 
@@ -447,7 +447,7 @@ These are defaults. The user may override any of them.
 - **A1** License: MIT.
 - **A2** Releases use goreleaser: `tar.gz` plus checksums for linux/darwin on amd64/arm64.
 - **A3** A minimal multi-arch container image (scratch or distroless) is also published, so tardis can be used with `kubectl debug --image`.
-- **A4** Testing: unit tests for the Bubble Tea `Update` logic; integration tests against real Redis and Valkey in Docker/CI; a manual test with `TERM` unset.
+- **A4** Testing: layered regression tests (unit, model, golden screens, command trace, integration, budgets) run by `make check` and CI on every change; see [ADR-0004](adr/0004-regression-test-layers.md). A manual `kubectl exec` test with `TERM` unset before release.
 - **A5** Supported servers: Valkey 7.2+/8 and Redis 6.0+ (6.0 is needed for ACL, TLS and `SCAN TYPE`).
 - **A6** Local dev path is `/Users/victorarsjad/Projects/personal/tardis`; the Go module path is `github.com/VictorArsjad/tardis`.
 - **A8** The container image is based on `gcr.io/distroless/static` (about 2 MB, includes CA certificates for TLS to managed services, no shell).
