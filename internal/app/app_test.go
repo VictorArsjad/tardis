@@ -11,6 +11,7 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
 // run feeds msg to the model, then runs the returned commands to completion
@@ -49,6 +50,7 @@ func run(t *testing.T, m tea.Model, msg tea.Msg) (tea.Model, bool) {
 
 func start(t *testing.T, f *executor.Fake) tea.Model {
 	t.Helper()
+	testkit.Guard(t, f)
 	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379"})
 	// Init commands run once, as Bubble Tea does at startup.
 	if c := m.Init(); c != nil {
