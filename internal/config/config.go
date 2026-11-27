@@ -61,52 +61,41 @@ Environment: REDIS_URL, REDISCLI_AUTH.
 Precedence: flags, positional URL, REDIS_URL, defaults.
 `
 
-// option is one command-line flag. parse turns the flag's argument (empty
-// for a switch) into a patch for Config, so bad values fail while parsing;
-// Resolve applies the patches over the URL and defaults.
+// option is one command-line flag. apply sets the flag's value (empty for a
+// switch) on a Config; Resolve applies the flags in order over the URL and
+// defaults.
 type option struct {
 	value bool // takes an argument: -p 6380 or --user=bob
-	parse func(v string) (func(*Config), error)
+	apply func(c *Config, v string) error
 }
 
 var options = map[string]option{
-	"-h":         str(func(c *Config, v string) { c.Host = v }),
-	"-p":         num(port, func(c *Config, n int) { c.Port = n }),
-	"-a":         str(func(c *Config, v string) { c.Password = v }),
-	"--user":     str(func(c *Config, v string) { c.User = v }),
-	"-n":         num(database, func(c *Config, n int) { c.DB = n }),
-	"--cacert":   str(func(c *Config, v string) { c.CACert = v }),
-	"--tls":      on(func(c *Config) { c.TLS = true }),
-	"--insecure": on(func(c *Config) { c.Insecure = true }),
-	"--readonly": on(func(c *Config) { c.ReadOnly = true }),
-	"--version":  on(func(c *Config) { c.Version = true }),
-	"--help":     on(func(c *Config) { c.Help = true }),
+	"-h":         {true, func(c *Config, v string) error { c.Host = v; return nil }},
+	"-p":         {true, func(c *Config, v string) (err error) { c.Port, err = port(v); return }},
+	"-a":         {true, func(c *Config, v string) error { c.Password = v; return nil }},
+	"--user":     {true, func(c *Config, v string) error { c.User = v; return nil }},
+	"-n":         {true, func(c *Config, v string) (err error) { c.DB, err = database(v); return }},
+	"--cacert":   {true, func(c *Config, v string) error { c.CACert = v; return nil }},
+	"--tls":      {false, func(c *Config, _ string) error { c.TLS = true; return nil }},
+	"--insecure": {false, func(c *Config, _ string) error { c.Insecure = true; return nil }},
+	"--readonly": {false, func(c *Config, _ string) error { c.ReadOnly = true; return nil }},
+	"--version":  {false, func(c *Config, _ string) error { c.Version = true; return nil }},
+	"--help":     {false, func(c *Config, _ string) error { c.Help = true; return nil }},
 }
 
-func str(set func(*Config, string)) option {
-	return option{value: true, parse: func(v string) (func(*Config), error) {
-		return func(c *Config) { set(c, v) }, nil
-	}}
+// given is one flag as typed: its table entry and its argument.
+type given struct {
+	opt option
+	val string
 }
 
-func num(conv func(string) (int, error), set func(*Config, int)) option {
-	return option{value: true, parse: func(v string) (func(*Config), error) {
-		n, err := conv(v)
-		return func(c *Config) { set(c, n) }, err
-	}}
-}
-
-func on(set func(*Config)) option {
-	return option{parse: func(string) (func(*Config), error) { return set, nil }}
-}
-
-// cmdline is what the command line said: patches in order, the flags given
-// and the positional URL.
+// cmdline is what the command line said: the flags in order, whether -a was
+// among them, and the positional URL.
 type cmdline struct {
-	patches []func(*Config)
-	given   map[string]bool
-	url     string
-	hasURL  bool
+	flags        []given
+	passwordFlag bool
+	url          string
+	hasURL       bool
 }
 
 // Resolve turns command-line args (without the program name) and the
@@ -132,11 +121,13 @@ func Resolve(args []string, env map[string]string) (Config, []string, error) {
 		}
 	}
 
-	if c.given["-a"] {
+	if c.passwordFlag {
 		warns = append(warns, "Warning: using a password with '-a' on the command line can be seen in the process list. Use REDISCLI_AUTH instead.")
 	}
-	for _, patch := range c.patches {
-		patch(&cfg)
+	for _, g := range c.flags {
+		if err := g.opt.apply(&cfg, g.val); err != nil {
+			return Config{}, nil, err
+		}
 	}
 	if cfg.Password == "" {
 		cfg.Password = env["REDISCLI_AUTH"]
@@ -148,7 +139,7 @@ func Resolve(args []string, env map[string]string) (Config, []string, error) {
 }
 
 func parseArgs(args []string) (cmdline, error) {
-	c := cmdline{given: map[string]bool{}}
+	var c cmdline
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		name, val, inline := a, "", false
@@ -173,12 +164,8 @@ func parseArgs(args []string) (cmdline, error) {
 			i++
 			val = args[i]
 		}
-		patch, err := opt.parse(val)
-		if err != nil {
-			return c, err
-		}
-		c.patches = append(c.patches, patch)
-		c.given[name] = true
+		c.flags = append(c.flags, given{opt, val})
+		c.passwordFlag = c.passwordFlag || name == "-a"
 	}
 	return c, nil
 }
