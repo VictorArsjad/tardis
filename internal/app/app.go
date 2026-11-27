@@ -30,6 +30,7 @@ var (
 // Options are the session facts the root model displays.
 type Options struct {
 	Addr string
+	DB   int // selected database, shown in the header (AC-1)
 }
 
 // Model is the root model.
@@ -83,7 +84,7 @@ func (m Model) render() string {
 	frameH := max(3, m.h-3)
 	frame := frameStyle.Width(m.w).Height(frameH).MaxHeight(frameH).Render("")
 	return strings.Join([]string{
-		" " + headerStyle.Render(m.opts.Addr),
+		" " + headerStyle.Render(fmt.Sprintf("%s  db%d", m.opts.Addr, m.opts.DB)),
 		frame,
 		" " + hintStyle.Render("q quit"),
 		" " + cmdStyle.Render(m.commandBar()),
