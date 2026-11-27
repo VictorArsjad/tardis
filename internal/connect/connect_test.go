@@ -176,14 +176,17 @@ func TestCONN9_FailuresAreOneLinerNamingTheCause(t *testing.T) {
 		addr string
 		mod  func(*config.Config)
 		want string
+		// namesAddr: the message must name the address (false when the failure
+		// is before any connection, like an unreadable --cacert file).
+		namesAddr bool
 	}{
-		{"refused", refused(), nil, "connection refused"},
-		{"timeout", silent(), nil, "timed out"},
-		{"wrong password", serve(t, "right"), func(c *config.Config) { c.Password = "wrong" }, "authentication failed"},
-		{"password required", serve(t, "right"), nil, "authentication failed"},
-		{"tls to a plain server", serve(t, ""), func(c *config.Config) { c.TLS = true }, "TLS"},
-		{"missing cacert file", serve(t, ""), func(c *config.Config) { c.TLS = true; c.CACert = "/nonexistent/ca.pem" }, "--cacert"},
-		{"db out of range", serve(t, ""), func(c *config.Config) { c.DB = 99 }, "DB index"},
+		{"refused", refused(), nil, "connection refused", true},
+		{"timeout", silent(), nil, "timed out", true},
+		{"wrong password", serve(t, "right"), func(c *config.Config) { c.Password = "wrong" }, "authentication failed", true},
+		{"password required", serve(t, "right"), nil, "authentication failed", true},
+		{"tls to a plain server", serve(t, ""), func(c *config.Config) { c.TLS = true }, "TLS", true},
+		{"missing cacert file", serve(t, ""), func(c *config.Config) { c.TLS = true; c.CACert = "/nonexistent/ca.pem" }, "--cacert", false},
+		{"db out of range", serve(t, ""), func(c *config.Config) { c.DB = 99 }, "DB index", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -204,7 +207,7 @@ func TestCONN9_FailuresAreOneLinerNamingTheCause(t *testing.T) {
 			if !strings.Contains(msg, tt.want) {
 				t.Errorf("error = %q, want it to contain %q", msg, tt.want)
 			}
-			if !strings.Contains(msg, tt.addr) && tt.name != "missing cacert file" {
+			if tt.namesAddr && !strings.Contains(msg, tt.addr) {
 				t.Errorf("error = %q, should name %s", msg, tt.addr)
 			}
 		})

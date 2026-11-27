@@ -20,19 +20,14 @@ func started(t *testing.T, args []string, env map[string]string) (outcome, []str
 	t.Helper()
 	var displays []string
 	var header string
-	var out, errb strings.Builder
-	var o outcome
-	o.code = run(args, env, &out, &errb, func(ex executor.Executor, opts app.Options) error {
-		o.started, o.opts = true, opts
+	o := runWith(args, env, func(ex executor.Executor, opts app.Options) {
 		for _, r := range ex.Records() {
 			displays = append(displays, r.Display)
 		}
 		var m tea.Model = app.New(ex, opts)
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 		header = strings.Split(ansi.Strip(m.View().Content), "\n")[0]
-		return nil
 	})
-	o.stdout, o.stderr = out.String(), errb.String()
 	return o, displays, header
 }
 

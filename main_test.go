@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"net"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -19,11 +18,16 @@ type outcome struct {
 	opts           app.Options
 }
 
-func runWith(args []string, env map[string]string) outcome {
+// runWith runs tardis with a stub UI. The optional onStart hook sees the
+// executor and options the UI would have been started with.
+func runWith(args []string, env map[string]string, onStart ...func(executor.Executor, app.Options)) outcome {
 	var o outcome
 	var out, errb bytes.Buffer
-	o.code = run(args, env, &out, &errb, func(_ executor.Executor, opts app.Options) error {
+	o.code = run(args, env, &out, &errb, func(ex executor.Executor, opts app.Options) error {
 		o.started, o.opts = true, opts
+		for _, f := range onStart {
+			f(ex, opts)
+		}
 		return nil
 	})
 	o.stdout, o.stderr = out.String(), errb.String()
@@ -38,9 +42,6 @@ func refusedPort(t *testing.T) string {
 	}
 	_, p, _ := net.SplitHostPort(ln.Addr().String())
 	ln.Close()
-	if _, err := strconv.Atoi(p); err != nil {
-		t.Fatal(err)
-	}
 	return p
 }
 
