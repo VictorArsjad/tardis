@@ -7,6 +7,8 @@ const (
 	EnvRedis        = "TARDIS_TEST_REDIS"
 	EnvRedisTLS     = "TARDIS_TEST_REDIS_TLS"
 	EnvRedisCluster = "TARDIS_TEST_REDIS_CLUSTER"
+	// EnvRedisTLSCA is the path of the CA certificate that signed the TLS server.
+	EnvRedisTLSCA = "TARDIS_TEST_REDIS_TLS_CA"
 )
 
 // Server returns the address in env var name. A missing variable skips the
