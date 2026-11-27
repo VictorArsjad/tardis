@@ -61,7 +61,7 @@ func Options(cfg config.Config) (*redis.Options, error) {
 //
 // The password is registered with the executor, so no record shows it. The
 // returned error is one line and never contains it. On error the executor is
-// closed but still returned so its records can be inspected.
+// closed and nil is returned.
 func Dial(ctx context.Context, cfg config.Config) (*executor.Redis, error) {
 	opts, err := Options(cfg)
 	if err != nil {
@@ -77,7 +77,7 @@ func Dial(ctx context.Context, cfg config.Config) (*executor.Redis, error) {
 	for _, c := range cmds {
 		if res := ex.Do(ctx, c); res.Err != nil {
 			ex.Close()
-			return ex, &Error{Addr: cfg.Addr(), msg: describe(res.Err, cfg)}
+			return nil, &Error{Addr: cfg.Addr(), msg: describe(res.Err, cfg)}
 		}
 	}
 	return ex, nil
