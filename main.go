@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/config"
@@ -18,6 +19,7 @@ import (
 )
 
 func main() {
+	redis.SetLogger(quiet{}) // go-redis logs to stderr, which would corrupt the UI
 	os.Exit(run(os.Args[1:], environ(), os.Stdout, os.Stderr, startUI))
 }
 
@@ -70,3 +72,8 @@ func environ() map[string]string {
 	}
 	return env
 }
+
+// quiet drops go-redis's own log lines.
+type quiet struct{}
+
+func (quiet) Printf(context.Context, string, ...interface{}) {}

@@ -67,7 +67,6 @@ func Dial(ctx context.Context, cfg config.Config) (*executor.Redis, error) {
 	if err != nil {
 		return nil, err
 	}
-	redis.SetLogger(quiet{}) // go-redis logs to stderr, which would corrupt the UI
 	ex := executor.NewRedis(redis.NewClient(opts))
 	ex.SetSecret(cfg.Password)
 	cmds := []executor.Cmd{{Args: []any{"PING"}, Auto: true}}
@@ -123,8 +122,3 @@ func reason(err error) string {
 	}
 	return err.Error()
 }
-
-// quiet drops go-redis's own log lines.
-type quiet struct{}
-
-func (quiet) Printf(context.Context, string, ...interface{}) {}
