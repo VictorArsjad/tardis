@@ -8,7 +8,16 @@ import (
 	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
+// setUpdate pins -update for one test and restores the caller's value, so the
+// tests behave the same under `go test ./... -update`.
+func setUpdate(t *testing.T, v bool) {
+	old := *testkit.Update
+	*testkit.Update = v
+	t.Cleanup(func() { *testkit.Update = old })
+}
+
 func TestGolden_MatchPasses(t *testing.T) {
+	setUpdate(t, false)
 	path := filepath.Join(t.TempDir(), "a.golden")
 	os.WriteFile(path, []byte("hello\n"), 0o644)
 	tb := &recTB{}
@@ -19,6 +28,7 @@ func TestGolden_MatchPasses(t *testing.T) {
 }
 
 func TestGolden_MismatchFails(t *testing.T) {
+	setUpdate(t, false)
 	path := filepath.Join(t.TempDir(), "a.golden")
 	os.WriteFile(path, []byte("hello\n"), 0o644)
 	tb := &recTB{}
@@ -29,6 +39,7 @@ func TestGolden_MismatchFails(t *testing.T) {
 }
 
 func TestGolden_MissingFileFails(t *testing.T) {
+	setUpdate(t, false)
 	tb := &recTB{}
 	testkit.Golden(tb, filepath.Join(t.TempDir(), "nope.golden"), "x")
 	if len(tb.errs)+len(tb.fatal) == 0 {
@@ -38,8 +49,7 @@ func TestGolden_MissingFileFails(t *testing.T) {
 
 func TestGolden_UpdateRewrites(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "a.golden")
-	*testkit.Update = true
-	defer func() { *testkit.Update = false }()
+	setUpdate(t, true)
 	tb := &recTB{}
 	testkit.Golden(tb, path, "new\n")
 	got, err := os.ReadFile(path)

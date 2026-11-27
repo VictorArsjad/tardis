@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
 func TestRecordShape_FakeAndRecorderAgree(t *testing.T) {
 	f := executor.NewFake()
+	testkit.Guard(t, f)
 	f.Script("MGET", executor.Reply{Value: []any{"a", "b", "c"}}, 2*time.Millisecond)
 	res := f.Do(context.Background(), executor.Cmd{Args: []any{"mget", "a", "b", "c"}, Auto: true})
 	if res.Err != nil {
@@ -28,6 +30,7 @@ func TestRecordShape_FakeAndRecorderAgree(t *testing.T) {
 
 func TestPipelineRecordsEachCommand(t *testing.T) {
 	f := executor.NewFake()
+	testkit.Guard(t, f)
 	f.Script("TYPE", executor.Reply{Value: "string"}, time.Millisecond)
 	f.Script("TTL", executor.Reply{Value: int64(-1)}, time.Millisecond)
 	res := f.Pipeline(context.Background(), []executor.Cmd{
@@ -44,6 +47,7 @@ func TestPipelineRecordsEachCommand(t *testing.T) {
 
 func TestUnscriptedCommandFails(t *testing.T) {
 	f := executor.NewFake()
+	testkit.Guard(t, f)
 	res := f.Do(context.Background(), executor.Cmd{Args: []any{"GET", "k"}})
 	if res.Err == nil || res.Record.OK {
 		t.Errorf("unscripted command must fail: %+v", res)
@@ -52,6 +56,7 @@ func TestUnscriptedCommandFails(t *testing.T) {
 
 func TestRecordDisplay_RedactsAuthAndShortensLongArgs(t *testing.T) {
 	f := executor.NewFake()
+	testkit.Guard(t, f)
 	f.Script("AUTH", executor.Reply{Value: "OK"}, 0)
 	f.Script("SET", executor.Reply{Value: "OK"}, 0)
 	pw := f.Do(context.Background(), executor.Cmd{Args: []any{"AUTH", "user", "hunter2"}})
@@ -66,6 +71,7 @@ func TestRecordDisplay_RedactsAuthAndShortensLongArgs(t *testing.T) {
 
 func TestErrorRecord(t *testing.T) {
 	f := executor.NewFake()
+	testkit.Guard(t, f)
 	f.Script("PING", executor.Reply{Err: errors.New("boom")}, time.Millisecond)
 	res := f.Do(context.Background(), executor.Cmd{Args: []any{"PING"}})
 	if res.Record.OK || res.Record.Err != "boom" {
