@@ -1,0 +1,99 @@
+package main
+
+import (
+	"bytes"
+	"net"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/VictorArsjad/tardis/internal/app"
+	"github.com/VictorArsjad/tardis/internal/executor"
+	_ "github.com/VictorArsjad/tardis/internal/testkit"
+)
+
+type outcome struct {
+	code           int
+	stdout, stderr string
+	started        bool
+	opts           app.Options
+}
+
+func runWith(args []string, env map[string]string) outcome {
+	var o outcome
+	var out, errb bytes.Buffer
+	o.code = run(args, env, &out, &errb, func(_ executor.Executor, opts app.Options) error {
+		o.started, o.opts = true, opts
+		return nil
+	})
+	o.stdout, o.stderr = out.String(), errb.String()
+	return o
+}
+
+func refusedPort(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, p, _ := net.SplitHostPort(ln.Addr().String())
+	ln.Close()
+	if _, err := strconv.Atoi(p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestCONN10_VersionPrintsLogoAndExitsWithoutConnecting(t *testing.T) {
+	o := runWith([]string{"--version"}, map[string]string{"TERM": "xterm", "LANG": "en_US.UTF-8"})
+	if o.code != 0 || o.started || !strings.Contains(o.stdout, "████████╗") || !strings.Contains(o.stdout, "vdev") {
+		t.Errorf("%+v", o)
+	}
+	o = runWith([]string{"--version"}, map[string]string{"TERM": "dumb"})
+	if o.stdout != "tardis vdev\n" {
+		t.Errorf("ascii version = %q", o.stdout)
+	}
+}
+
+func TestCONN2_HelpIsLongFlagAndHIsHost(t *testing.T) {
+	o := runWith([]string{"--help"}, nil)
+	if o.code != 0 || !strings.Contains(o.stdout, "Usage: tardis") || o.started {
+		t.Errorf("%+v", o)
+	}
+}
+
+func TestCONN_BadArgsExitTwoWithOneLine(t *testing.T) {
+	o := runWith([]string{"-p", "nope"}, nil)
+	if o.code != 2 || o.started || strings.Count(o.stderr, "\n") != 1 || !strings.HasPrefix(o.stderr, "tardis: ") {
+		t.Errorf("%+v", o)
+	}
+}
+
+func TestCONN9_RefusedConnectionExitsOneWithoutStartingUI(t *testing.T) {
+	o := runWith([]string{"-p", refusedPort(t), "-a", "s3cret"}, nil)
+	if o.code != 1 || o.started {
+		t.Errorf("code=%d started=%v", o.code, o.started)
+	}
+	lines := strings.Split(strings.TrimSpace(o.stderr), "\n")
+	// First line is the -a warning (CONN-11), last is the single error line.
+	last := lines[len(lines)-1]
+	if !strings.HasPrefix(last, "tardis: cannot connect to 127.0.0.1:") || !strings.Contains(last, "connection refused") {
+		t.Errorf("stderr = %q", o.stderr)
+	}
+	if len(lines) != 2 || !strings.Contains(lines[0], "process list") {
+		t.Errorf("want warning + one error line, got %q", o.stderr)
+	}
+	if o.stdout != "" {
+		t.Errorf("stdout = %q", o.stdout)
+	}
+	if strings.Contains(o.stderr, "s3cret") {
+		t.Errorf("stderr leaks the password: %q", o.stderr)
+	}
+}
+
+func TestCONN9_RefusedViaURLNeverEchoesPassword(t *testing.T) {
+	o := runWith([]string{"redis://u:s3cret@127.0.0.1:" + refusedPort(t)}, nil)
+	if o.code != 1 || strings.Contains(o.stderr, "s3cret") || o.stderr == "" {
+		t.Errorf("%+v", o)
+	}
+}
