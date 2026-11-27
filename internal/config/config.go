@@ -61,21 +61,59 @@ Environment: REDIS_URL, REDISCLI_AUTH.
 Precedence: flags, positional URL, REDIS_URL, defaults.
 `
 
-// flags holds what the command line set; nil/false means "not given".
-type flags struct {
-	host, user, password, cacert *string
-	port, db                     *int
-	tls, insecure, readonly      bool
-	version, help                bool
-	url                          string
-	hasURL                       bool
+// option is one command-line flag. parse turns the flag's argument (empty
+// for a switch) into a patch for Config, so bad values fail while parsing;
+// Resolve applies the patches over the URL and defaults.
+type option struct {
+	value bool // takes an argument: -p 6380 or --user=bob
+	parse func(v string) (func(*Config), error)
+}
+
+var options = map[string]option{
+	"-h":         str(func(c *Config, v string) { c.Host = v }),
+	"-p":         num(port, func(c *Config, n int) { c.Port = n }),
+	"-a":         str(func(c *Config, v string) { c.Password = v }),
+	"--user":     str(func(c *Config, v string) { c.User = v }),
+	"-n":         num(database, func(c *Config, n int) { c.DB = n }),
+	"--cacert":   str(func(c *Config, v string) { c.CACert = v }),
+	"--tls":      on(func(c *Config) { c.TLS = true }),
+	"--insecure": on(func(c *Config) { c.Insecure = true }),
+	"--readonly": on(func(c *Config) { c.ReadOnly = true }),
+	"--version":  on(func(c *Config) { c.Version = true }),
+	"--help":     on(func(c *Config) { c.Help = true }),
+}
+
+func str(set func(*Config, string)) option {
+	return option{value: true, parse: func(v string) (func(*Config), error) {
+		return func(c *Config) { set(c, v) }, nil
+	}}
+}
+
+func num(conv func(string) (int, error), set func(*Config, int)) option {
+	return option{value: true, parse: func(v string) (func(*Config), error) {
+		n, err := conv(v)
+		return func(c *Config) { set(c, n) }, err
+	}}
+}
+
+func on(set func(*Config)) option {
+	return option{parse: func(string) (func(*Config), error) { return set, nil }}
+}
+
+// cmdline is what the command line said: patches in order, the flags given
+// and the positional URL.
+type cmdline struct {
+	patches []func(*Config)
+	given   map[string]bool
+	url     string
+	hasURL  bool
 }
 
 // Resolve turns command-line args (without the program name) and the
 // environment into a Config. Warnings are for stderr. No error text contains
 // the password, even for a malformed URL.
 func Resolve(args []string, env map[string]string) (Config, []string, error) {
-	f, err := parseArgs(args)
+	c, err := parseArgs(args)
 	if err != nil {
 		return Config{}, nil, err
 	}
@@ -85,8 +123,8 @@ func Resolve(args []string, env map[string]string) (Config, []string, error) {
 	// One URL source wins whole: the positional URL, else REDIS_URL. Mixing
 	// parts of two URLs could send one server's credentials to another host.
 	rawURL := env["REDIS_URL"]
-	if f.hasURL {
-		rawURL = f.url
+	if c.hasURL {
+		rawURL = c.url
 	}
 	if rawURL != "" {
 		if cfg, err = fromURL(rawURL); err != nil {
@@ -94,31 +132,12 @@ func Resolve(args []string, env map[string]string) (Config, []string, error) {
 		}
 	}
 
-	if f.password != nil {
+	if c.given["-a"] {
 		warns = append(warns, "Warning: using a password with '-a' on the command line can be seen in the process list. Use REDISCLI_AUTH instead.")
 	}
-
-	cfg.Version, cfg.Help = f.version, f.help
-	if f.host != nil {
-		cfg.Host = *f.host
+	for _, patch := range c.patches {
+		patch(&cfg)
 	}
-	if f.port != nil {
-		cfg.Port = *f.port
-	}
-	if f.user != nil {
-		cfg.User = *f.user
-	}
-	if f.password != nil {
-		cfg.Password = *f.password
-	}
-	if f.db != nil {
-		cfg.DB = *f.db
-	}
-	if f.cacert != nil {
-		cfg.CACert = *f.cacert
-	}
-	cfg.TLS = cfg.TLS || f.tls
-	cfg.Insecure, cfg.ReadOnly = f.insecure, f.readonly
 	if cfg.Password == "" {
 		cfg.Password = env["REDISCLI_AUTH"]
 	}
@@ -128,84 +147,40 @@ func Resolve(args []string, env map[string]string) (Config, []string, error) {
 	return cfg, warns, nil
 }
 
-func parseArgs(args []string) (flags, error) {
-	var f flags
+func parseArgs(args []string) (cmdline, error) {
+	c := cmdline{given: map[string]bool{}}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		name, val, inline := a, "", false
 		if strings.HasPrefix(a, "--") {
-			if k, v, ok := strings.Cut(a, "="); ok {
-				name, val, inline = k, v, true
-			}
+			name, val, inline = strings.Cut(a, "=")
 		}
-		// value fetches the flag's argument.
-		value := func() (string, error) {
-			if inline {
-				return val, nil
+		opt, ok := options[name]
+		if !ok {
+			if strings.HasPrefix(a, "-") && a != "-" {
+				return c, fmt.Errorf("unknown flag %s (try --help)", name)
 			}
+			if c.hasURL {
+				return c, errors.New("only one positional URL is allowed")
+			}
+			c.url, c.hasURL = a, true
+			continue
+		}
+		if opt.value && !inline {
 			if i+1 >= len(args) {
-				return "", fmt.Errorf("flag %s needs a value", name)
+				return c, fmt.Errorf("flag %s needs a value", name)
 			}
 			i++
-			return args[i], nil
+			val = args[i]
 		}
-		var err error
-		var s string
-		switch name {
-		case "-h":
-			if s, err = value(); err == nil {
-				f.host = &s
-			}
-		case "-p":
-			if s, err = value(); err == nil {
-				var n int
-				if n, err = port(s); err == nil {
-					f.port = &n
-				}
-			}
-		case "-a":
-			if s, err = value(); err == nil {
-				f.password = &s
-			}
-		case "--user":
-			if s, err = value(); err == nil {
-				f.user = &s
-			}
-		case "-n":
-			if s, err = value(); err == nil {
-				var n int
-				if n, err = database(s); err == nil {
-					f.db = &n
-				}
-			}
-		case "--cacert":
-			if s, err = value(); err == nil {
-				f.cacert = &s
-			}
-		case "--tls":
-			f.tls = true
-		case "--insecure":
-			f.insecure = true
-		case "--readonly":
-			f.readonly = true
-		case "--version":
-			f.version = true
-		case "--help":
-			f.help = true
-		default:
-			if strings.HasPrefix(a, "-") && a != "-" {
-				return f, fmt.Errorf("unknown flag %s (try --help)", name)
-			}
-			if f.hasURL {
-				return f, errors.New("only one positional URL is allowed")
-			}
-			f.url, f.hasURL = a, true
-		}
+		patch, err := opt.parse(val)
 		if err != nil {
-			return f, err
+			return c, err
 		}
+		c.patches = append(c.patches, patch)
+		c.given[name] = true
 	}
-	return f, nil
+	return c, nil
 }
 
 // fromURL parses redis:// and rediss:// URLs. Errors never echo the URL: it
