@@ -116,7 +116,7 @@ func Resolve(args []string, env map[string]string) (Config, []string, error) {
 		rawURL = c.url
 	}
 	if rawURL != "" {
-		if cfg, err = fromURL(rawURL); err != nil {
+		if err := fromURL(rawURL, &cfg); err != nil {
 			return Config{}, nil, err
 		}
 	}
@@ -170,27 +170,26 @@ func parseArgs(args []string) (cmdline, error) {
 	return c, nil
 }
 
-// fromURL parses redis:// and rediss:// URLs. Errors never echo the URL: it
-// may hold a password.
-func fromURL(raw string) (Config, error) {
+// fromURL parses a redis:// or rediss:// URL into cfg, which already holds the
+// defaults. Errors never echo the URL: it may hold a password.
+func fromURL(raw string, cfg *Config) error {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return Config{}, errors.New("invalid URL: cannot parse it")
+		return errors.New("invalid URL: cannot parse it")
 	}
-	cfg := Config{Host: defaultHost, Port: defaultPort}
 	switch u.Scheme {
 	case "redis":
 	case "rediss":
 		cfg.TLS = true
 	default:
-		return Config{}, fmt.Errorf("invalid URL: scheme must be redis:// or rediss://")
+		return errors.New("invalid URL: scheme must be redis:// or rediss://")
 	}
 	if h := u.Hostname(); h != "" {
 		cfg.Host = h
 	}
 	if p := u.Port(); p != "" {
 		if cfg.Port, err = port(p); err != nil {
-			return Config{}, err
+			return err
 		}
 	}
 	if u.User != nil {
@@ -199,10 +198,10 @@ func fromURL(raw string) (Config, error) {
 	}
 	if p := strings.TrimPrefix(u.Path, "/"); p != "" {
 		if cfg.DB, err = database(p); err != nil {
-			return Config{}, err
+			return err
 		}
 	}
-	return cfg, nil
+	return nil
 }
 
 func port(s string) (int, error) {
