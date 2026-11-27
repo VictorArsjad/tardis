@@ -77,33 +77,22 @@ func Dial(ctx context.Context, cfg config.Config) (*executor.Redis, error) {
 	for _, c := range cmds {
 		if res := ex.Do(ctx, c); res.Err != nil {
 			ex.Close()
-			return nil, &Error{Addr: cfg.Addr(), msg: describe(res.Err, cfg)}
+			return nil, fmt.Errorf("cannot connect to %s: %s", cfg.Addr(), describe(res, cfg.TLS))
 		}
 	}
 	return ex, nil
 }
 
-// Error is a connection failure, formatted for one line on stderr.
-type Error struct {
-	Addr string
-	msg  string
-}
-
-func (e *Error) Error() string { return "cannot connect to " + e.Addr + ": " + e.msg }
-
-// describe names the cause (refused, timeout, auth, TLS) on a single line
-// without the password.
-func describe(err error, cfg config.Config) string {
-	s := err.Error()
+// describe names the cause (refused, timeout, auth, TLS) on a single line. It
+// classifies on the reply error but quotes the record's text, which the
+// executor has already redacted, so the password cannot appear.
+func describe(res executor.Result, tlsOn bool) string {
+	err, s := res.Err, res.Record.Err
 	var netErr net.Error
-	var hostErr x509.HostnameError
-	var unknownAuth x509.UnknownAuthorityError
-	var certInvalid x509.CertificateInvalidError
 	switch {
-	case errors.As(err, &hostErr), errors.As(err, &unknownAuth), errors.As(err, &certInvalid),
-		strings.Contains(s, "tls:"), strings.Contains(s, "x509:"):
+	case strings.Contains(s, "tls:"), strings.Contains(s, "x509:"):
 		s = "TLS handshake failed: " + s
-	case cfg.TLS && (errors.Is(err, io.EOF) || strings.Contains(s, "connection reset")):
+	case tlsOn && (errors.Is(err, io.EOF) || strings.Contains(s, "connection reset")):
 		s = "TLS handshake failed: the server closed the connection (does it speak TLS on this port?)"
 	case isAuth(s):
 		s = "authentication failed: " + s
@@ -111,9 +100,6 @@ func describe(err error, cfg config.Config) string {
 		s = "timed out"
 	case strings.Contains(s, "connection refused"):
 		s = "connection refused"
-	}
-	if cfg.Password != "" {
-		s = strings.ReplaceAll(s, cfg.Password, "***")
 	}
 	return oneLine(s)
 }
