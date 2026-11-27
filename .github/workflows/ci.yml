@@ -1,6 +1,9 @@
 name: ci
 on:
+  # Branch pushes run only for the long-lived branches; ticket branches are
+  # covered by pull_request, so a PR isn't built twice.
   push:
+    branches: [main, v1]
   pull_request:
 concurrency:
   group: ci-${{ github.ref }}
