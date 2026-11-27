@@ -37,6 +37,13 @@ jobs:
       - run: make test-integration
   budget:
     runs-on: ubuntu-latest
+    # tardis needs a server to start its UI; scripts/budget.sh defaults to 127.0.0.1:6379.
+    services:
+      redis:
+        image: redis:7.4
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 1s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

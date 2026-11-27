@@ -38,5 +38,9 @@ test-integration: test-up
 	go test -count=1 -tags integration ./...; \
 	status=$$?; $(COMPOSE) down -v; exit $$status
 
+# Starts only the plain compose server (:16379); the budget script needs a
+# Redis because tardis will not start its UI without a connection.
 budget:
-	scripts/budget.sh
+	$(COMPOSE) up -d --wait plain; \
+	TARDIS_BUDGET_ADDR=127.0.0.1:16379 scripts/budget.sh; \
+	status=$$?; $(COMPOSE) down -v; exit $$status
