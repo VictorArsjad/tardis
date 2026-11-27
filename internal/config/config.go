@@ -79,8 +79,10 @@ var options = map[string]option{
 	"--tls":      {false, func(c *Config, _ string) error { c.TLS = true; return nil }},
 	"--insecure": {false, func(c *Config, _ string) error { c.Insecure = true; return nil }},
 	"--readonly": {false, func(c *Config, _ string) error { c.ReadOnly = true; return nil }},
-	"--version":  {false, func(c *Config, _ string) error { c.Version = true; return nil }},
-	"--help":     {false, func(c *Config, _ string) error { c.Help = true; return nil }},
+	// --version and --help are answered by Resolve before any connection data
+	// is looked at; they take no part in building the Config.
+	"--version": {false, func(*Config, string) error { return nil }},
+	"--help":    {false, func(*Config, string) error { return nil }},
 }
 
 // given is one flag as typed: its table entry and its argument.
@@ -94,6 +96,8 @@ type given struct {
 type cmdline struct {
 	flags        []given
 	passwordFlag bool
+	version      bool
+	help         bool
 	url          string
 	hasURL       bool
 }
@@ -105,6 +109,9 @@ func Resolve(args []string, env map[string]string) (Config, []string, error) {
 	c, err := parseArgs(args)
 	if err != nil {
 		return Config{}, nil, err
+	}
+	if c.version || c.help {
+		return Config{Version: c.version, Help: c.help}, nil, nil
 	}
 	var warns []string
 	cfg := Config{Host: defaultHost, Port: defaultPort}
@@ -166,6 +173,8 @@ func parseArgs(args []string) (cmdline, error) {
 		}
 		c.flags = append(c.flags, given{opt, val})
 		c.passwordFlag = c.passwordFlag || name == "-a"
+		c.version = c.version || name == "--version"
+		c.help = c.help || name == "--help"
 	}
 	return c, nil
 }

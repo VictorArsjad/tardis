@@ -97,3 +97,10 @@ func TestCONN9_RefusedViaURLNeverEchoesPassword(t *testing.T) {
 		t.Errorf("%+v", o)
 	}
 }
+
+func TestCONN10_VersionWorksWithBrokenREDIS_URL(t *testing.T) {
+	o := runWith([]string{"--version"}, map[string]string{"REDIS_URL": "garbage", "TERM": "dumb"})
+	if o.code != 0 || o.stdout != "tardis vdev\n" || o.stderr != "" {
+		t.Errorf("%+v", o)
+	}
+}

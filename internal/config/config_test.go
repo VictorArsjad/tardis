@@ -180,3 +180,26 @@ func TestConfig_Addr(t *testing.T) {
 		}
 	}
 }
+
+// --version and --help answer before any connection data is looked at, so a
+// broken REDIS_URL or positional URL must not turn them into an error.
+func TestCONN10_VersionAndHelpIgnoreBadConnectionInput(t *testing.T) {
+	for _, flag := range []string{"--version", "--help"} {
+		for name, in := range map[string]struct {
+			args []string
+			env  map[string]string
+		}{
+			"bad REDIS_URL":  {[]string{flag}, map[string]string{"REDIS_URL": "garbage"}},
+			"bad positional": {[]string{"ftp://h", flag}, nil},
+			"bad flag value": {[]string{flag, "-p", "nope"}, nil},
+		} {
+			cfg, _, err := config.Resolve(in.args, in.env)
+			if err != nil {
+				t.Errorf("%s with %s: err = %v", flag, name, err)
+			}
+			if !cfg.Version && !cfg.Help {
+				t.Errorf("%s with %s: neither Version nor Help set: %+v", flag, name, cfg)
+			}
+		}
+	}
+}
