@@ -169,3 +169,20 @@ func TestCMD4_DisplayShortensArgsOver128BytesButFullKeepsThem(t *testing.T) {
 		t.Errorf("Display = %q", d)
 	}
 }
+
+// The command bar reads the last command the user caused, never a background one.
+func TestLastUserSkipsAutoRecords(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
+	f.Script("TTL", executor.Reply{Value: int64(1)}, 0)
+	if _, ok := f.LastUser(); ok {
+		t.Fatal("empty history has no last user record")
+	}
+	ctx := context.Background()
+	f.Do(ctx, executor.Cmd{Args: []any{"PING"}})
+	f.Do(ctx, executor.Cmd{Args: []any{"TTL", "k"}, Auto: true})
+	r, ok := f.LastUser()
+	if !ok || r.Display() != "PING" {
+		t.Errorf("LastUser = %v, %v; want PING", r.Display(), ok)
+	}
+}

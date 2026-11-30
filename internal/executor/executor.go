@@ -83,6 +83,8 @@ type Executor interface {
 	Do(ctx context.Context, c Cmd) Result
 	Pipeline(ctx context.Context, cmds []Cmd) []Result
 	Records() []Record
+	// LastUser is the newest record that is not Auto: the command bar shows it.
+	LastUser() (Record, bool)
 }
 
 // recorder is shared by every implementation so they record identically.
@@ -92,6 +94,15 @@ type recorder struct {
 	next   int
 	secret string
 	pipes  int
+	user   Record // newest non-Auto record
+	hasUsr bool
+}
+
+// LastUser returns the newest record whose command the user caused.
+func (r *recorder) LastUser() (Record, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.user, r.hasUsr
 }
 
 // nextPipeline returns a fresh pipeline id (never 0).
@@ -132,6 +143,9 @@ func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) R
 		rec.Err = mask(rep.Err.Error(), secret)
 	}
 	r.mu.Lock()
+	if !rec.Auto {
+		r.user, r.hasUsr = rec, true
+	}
 	if len(r.recs) < HistoryCap {
 		r.recs = append(r.recs, rec)
 	} else {

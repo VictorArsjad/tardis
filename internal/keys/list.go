@@ -39,13 +39,11 @@ var (
 // flash queue (ticket 05) consumes it; this package never draws it.
 type FlashMsg struct{ Text string }
 
-// PageMsg is the result of loading one page. Record is the SCAN call, for
-// the command bar.
+// PageMsg is the result of loading one page.
 type PageMsg struct {
 	gen    int
 	items  []item
 	cursor string
-	Record executor.Record
 	err    error
 }
 
@@ -231,16 +229,14 @@ func loadPage(ex executor.Executor, gen int, cursor string, room int, auto bool)
 	return func() tea.Msg {
 		ctx := context.Background()
 		var names []string
-		var rec executor.Record
 		for range maxEmptyPages {
 			res := ex.Do(ctx, executor.Cmd{Args: []any{"SCAN", cursor, "COUNT", scanCount}, Auto: auto})
-			rec = res.Record
 			if res.Err != nil {
-				return PageMsg{gen: gen, Record: rec, err: res.Err}
+				return PageMsg{gen: gen, err: res.Err}
 			}
 			next, got, err := parseScan(res.Value)
 			if err != nil {
-				return PageMsg{gen: gen, Record: rec, err: err}
+				return PageMsg{gen: gen, err: err}
 			}
 			cursor, names = next, got
 			if len(names) > 0 || cursor == "0" {
@@ -250,7 +246,7 @@ func loadPage(ex executor.Executor, gen int, cursor string, room int, auto bool)
 		if len(names) > room {
 			names = names[:max(0, room)]
 		}
-		return PageMsg{gen: gen, Record: rec, cursor: cursor, items: describe(ctx, ex, names)}
+		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, names)}
 	}
 }
 

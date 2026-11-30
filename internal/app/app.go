@@ -84,29 +84,42 @@ func (m Model) resize(w, h int) Model {
 // the hint and command bars.
 func (m Model) frameHeight() int { return max(3, m.h-lineCount(m.headerView())-2) }
 
-type recordedMsg struct{ rec executor.Record }
+// pingedMsg is the PING reply; the command bar reads the executor, not the msg.
+type pingedMsg struct{}
 
-func (m Model) call(c executor.Cmd) tea.Cmd {
+func (m Model) ping() tea.Cmd {
 	return func() tea.Msg {
-		return recordedMsg{m.exec.Do(context.Background(), c).Record}
+		m.exec.Do(context.Background(), executor.Cmd{Args: []any{"PING"}})
+		return pingedMsg{}
 	}
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.call(executor.Cmd{Args: []any{"PING"}}), m.refresh())
+	return tea.Batch(m.ping(), m.refresh())
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m2, cmd := m.update(msg)
+	return m2.syncBar(), cmd
+}
+
+// syncBar points the command bar at the executor's last user-caused command,
+// whichever message just arrived: one path for every Redis call.
+func (m Model) syncBar() Model {
+	if r, ok := m.exec.LastUser(); ok {
+		m.last = &r
+	}
+	return m
+}
+
+func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	if m2, cmd, ok := m.updateHeader(msg); ok {
 		return m2, cmd
 	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m = m.resize(msg.Width, msg.Height)
-	case recordedMsg:
-		if !msg.rec.Auto { // background refreshes must not hide the user's command
-			m.last = &msg.rec
-		}
+	case pingedMsg:
 		if !m.started { // first reply: the connection works, load the keys
 			m.started = true
 			var c tea.Cmd
@@ -114,9 +127,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, c
 		}
 	case keys.PageMsg:
-		if !msg.Record.Auto { // the user's SCAN (m, ctrl-r) goes to the bar, the background page does not
-			m.last = &msg.Record
-		}
 		var c tea.Cmd
 		m.keys, c = m.keys.Update(msg)
 		return m, c
