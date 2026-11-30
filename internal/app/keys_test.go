@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -263,7 +264,7 @@ func TestKEYS10_NonUTF8NameEscapedAndSelectable(t *testing.T) {
 	if !reverseOn.MatchString(row) {
 		t.Errorf("escaped key should be the selected row: %q", row)
 	}
-	if strings.ContainsAny(screen(m), "\xff\x00") {
+	if !utf8.ValidString(screen(m)) || strings.Contains(screen(m), "\x00") {
 		t.Error("raw bytes leaked to the screen")
 	}
 }
