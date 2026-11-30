@@ -39,61 +39,69 @@ func (m Message) For() time.Duration {
 
 type entry struct {
 	Message
-	shown time.Time // zero until the message reaches the front
+	shown time.Time // when the message reached the front
 }
 
-// Queue shows one message at a time; the others wait their turn.
+// Queue shows one message at a time; the others wait their turn. It is a
+// plain value: methods return the new queue and never change the receiver, so
+// copies of the owning model cannot share state. Only the owner's Update
+// replaces its queue (Push, Expire); View code reads with Front.
 type Queue struct{ q []entry }
 
-func New() *Queue { return &Queue{} }
-
 // Len is the number of messages waiting or showing.
-func (q *Queue) Len() int { return len(q.q) }
+func (q Queue) Len() int { return len(q.q) }
 
-// Push adds a message. A message equal to the last one queued (same level and
-// text) is dropped, so a failure that repeats does not pile up. When the queue
-// is full the oldest waiting message is dropped.
-func (q *Queue) Push(now time.Time, l Level, text string) {
-	q.advance(now)
-	if n := len(q.q); n > 0 && q.q[n-1].Message == (Message{l, text}) {
-		return
-	}
-	if len(q.q) >= maxQueued {
-		q.q = append(q.q[:1], q.q[2:]...) // keep the one on screen
-	}
-	q.q = append(q.q, entry{Message: Message{l, text}})
-	q.advance(now)
-}
-
-// Current is the message to show at time now.
-func (q *Queue) Current(now time.Time) (Message, bool) {
-	q.advance(now)
+// Front is the message to show. It is a pure read: it does not look at the
+// clock, so a message stays until Expire removes it.
+func (q Queue) Front() (Message, bool) {
 	if len(q.q) == 0 {
 		return Message{}, false
 	}
 	return q.q[0].Message, true
 }
 
-// NextChange says how long from now until the screen text changes, so the
-// caller can schedule a repaint.
-func (q *Queue) NextChange(now time.Time) (time.Duration, bool) {
-	q.advance(now)
+// Deadline is when the front message ends, for scheduling the Expire call.
+func (q Queue) Deadline() (time.Time, bool) {
 	if len(q.q) == 0 {
-		return 0, false
+		return time.Time{}, false
 	}
-	return q.q[0].shown.Add(q.q[0].For()).Sub(now), true
+	return q.q[0].shown.Add(q.q[0].For()), true
 }
 
-// advance drops expired messages and stamps the new front.
-func (q *Queue) advance(now time.Time) {
-	for len(q.q) > 0 {
-		f := &q.q[0]
-		if f.shown.IsZero() {
-			f.shown = now
-		}
-		if now.Before(f.shown.Add(f.For())) {
-			return
-		}
-		q.q = q.q[1:]
+// Push adds a message. A message equal to the last one queued (same level and
+// text) is dropped, so a failure that repeats does not pile up. When the queue
+// is full the oldest waiting message is dropped. A message pushed onto an
+// empty queue is stamped as shown at now.
+func (q Queue) Push(now time.Time, l Level, text string) Queue {
+	n := len(q.q)
+	if n > 0 && q.q[n-1].Message == (Message{l, text}) {
+		return q
 	}
+	out := make([]entry, 0, n+1)
+	out = append(out, q.q...)
+	if len(out) >= maxQueued {
+		out = append(out[:1], out[2:]...) // keep the one on screen
+	}
+	e := entry{Message: Message{l, text}}
+	if len(out) == 0 {
+		e.shown = now
+	}
+	return Queue{append(out, e)}
+}
+
+// Expire drops messages whose time is up at now; the next one is stamped as
+// shown at now.
+func (q Queue) Expire(now time.Time) Queue {
+	rest := q.q
+	for len(rest) > 0 {
+		if rest[0].shown.IsZero() {
+			rest = append([]entry(nil), rest...)
+			rest[0].shown = now
+		}
+		if now.Before(rest[0].shown.Add(rest[0].For())) {
+			break
+		}
+		rest = rest[1:]
+	}
+	return Queue{rest}
 }

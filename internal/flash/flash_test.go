@@ -10,8 +10,10 @@ import (
 
 var t0 = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-func current(q *flash.Queue, at time.Time) string {
-	m, ok := q.Current(at)
+// at expires what is due at the given time, then reads the front message.
+func at(q *flash.Queue, now time.Time) string {
+	*q = q.Expire(now)
+	m, ok := q.Front()
 	if !ok {
 		return ""
 	}
@@ -19,64 +21,64 @@ func current(q *flash.Queue, at time.Time) string {
 }
 
 func TestHELP5_InfoShownForAboutThreeSeconds(t *testing.T) {
-	q := flash.New()
-	q.Push(t0, flash.Info, "key deleted")
-	if got := current(q, t0); got != "key deleted" {
+	var q flash.Queue
+	q = q.Push(t0, flash.Info, "key deleted")
+	if got := at(&q, t0); got != "key deleted" {
 		t.Fatalf("at push: %q", got)
 	}
-	if got := current(q, t0.Add(2900*time.Millisecond)); got != "key deleted" {
+	if got := at(&q, t0.Add(2900*time.Millisecond)); got != "key deleted" {
 		t.Errorf("at 2.9s: %q, want still shown", got)
 	}
-	if got := current(q, t0.Add(3*time.Second)); got != "" {
+	if got := at(&q, t0.Add(3*time.Second)); got != "" {
 		t.Errorf("at 3s: %q, want gone", got)
 	}
 }
 
 func TestHELP5_ErrorShownForAboutSixSeconds(t *testing.T) {
-	q := flash.New()
-	q.Push(t0, flash.Error, "boom")
-	if got := current(q, t0.Add(5900*time.Millisecond)); got != "boom" {
+	var q flash.Queue
+	q = q.Push(t0, flash.Error, "boom")
+	if got := at(&q, t0.Add(5900*time.Millisecond)); got != "boom" {
 		t.Errorf("at 5.9s: %q, want still shown", got)
 	}
-	if got := current(q, t0.Add(6*time.Second)); got != "" {
+	if got := at(&q, t0.Add(6*time.Second)); got != "" {
 		t.Errorf("at 6s: %q, want gone", got)
 	}
 }
 
 func TestHELP5_QueuedMessagesShowOneAfterAnother(t *testing.T) {
-	q := flash.New()
-	q.Push(t0, flash.Info, "first")
-	q.Push(t0, flash.Info, "second")
-	if got := current(q, t0.Add(time.Second)); got != "first" {
+	var q flash.Queue
+	q = q.Push(t0, flash.Info, "first")
+	q = q.Push(t0, flash.Info, "second")
+	if got := at(&q, t0.Add(time.Second)); got != "first" {
 		t.Errorf("at 1s: %q", got)
 	}
-	if got := current(q, t0.Add(3*time.Second)); got != "second" {
+	if got := at(&q, t0.Add(3*time.Second)); got != "second" {
 		t.Errorf("at 3s: %q", got)
 	}
-	if got := current(q, t0.Add(5900*time.Millisecond)); got != "second" {
+	if got := at(&q, t0.Add(5900*time.Millisecond)); got != "second" {
 		t.Errorf("second must get its own full 3s, at 5.9s: %q", got)
 	}
-	if got := current(q, t0.Add(6*time.Second)); got != "" {
+	if got := at(&q, t0.Add(6*time.Second)); got != "" {
 		t.Errorf("at 6s: %q", got)
 	}
 }
 
-func TestHELP5_NextChangeSaysWhenToRepaint(t *testing.T) {
-	q := flash.New()
-	if _, ok := q.NextChange(t0); ok {
-		t.Fatal("empty queue has no next change")
+func TestHELP5_DeadlineSaysWhenToExpire(t *testing.T) {
+	var q flash.Queue
+	if _, ok := q.Deadline(); ok {
+		t.Fatal("empty queue has no deadline")
 	}
-	q.Push(t0, flash.Error, "boom")
-	d, ok := q.NextChange(t0.Add(time.Second))
-	if !ok || d != 5*time.Second {
-		t.Errorf("NextChange = %v, %v; want 5s", d, ok)
+	q = q.Push(t0, flash.Error, "boom")
+	d, ok := q.Deadline()
+	if !ok || !d.Equal(t0.Add(6*time.Second)) {
+		t.Errorf("Deadline = %v, %v; want t0+6s", d, ok)
 	}
 }
 
 func TestHELP5_QueueIsBounded(t *testing.T) {
-	q := flash.New()
+	var q flash.Queue
 	for i := 0; i < 50; i++ {
-		q.Push(t0, flash.Info, "m")
+		q = q.Push(t0, flash.Info, "m"+string(rune('a'+i%26)))
 	}
 	if n := q.Len(); n > 8 {
 		t.Errorf("Len = %d, want a small cap", n)
@@ -84,12 +86,25 @@ func TestHELP5_QueueIsBounded(t *testing.T) {
 }
 
 func TestHELP5_PushDropsRepeatOfTheLastMessage(t *testing.T) {
-	q := flash.New()
-	q.Push(t0, flash.Warn, "INFO: LOADING")
-	q.Push(t0, flash.Warn, "INFO: LOADING")
-	q.Push(t0, flash.Error, "INFO: LOADING") // other level: kept
-	q.Push(t0, flash.Error, "other")
+	var q flash.Queue
+	q = q.Push(t0, flash.Warn, "INFO: LOADING")
+	q = q.Push(t0, flash.Warn, "INFO: LOADING")
+	q = q.Push(t0, flash.Error, "INFO: LOADING") // other level: kept
+	q = q.Push(t0, flash.Error, "other")
 	if n := q.Len(); n != 3 {
 		t.Errorf("Len = %d, want 3 (one repeat dropped)", n)
+	}
+}
+
+func TestHELP5_FrontAndPushDoNotChangeTheReceiver(t *testing.T) {
+	var q flash.Queue
+	q = q.Push(t0, flash.Info, "a")
+	_ = q.Push(t0, flash.Info, "b")
+	_, _ = q.Front()
+	if q.Len() != 1 {
+		t.Errorf("Len = %d, a pushed copy must not leak into the original", q.Len())
+	}
+	if m, _ := q.Front(); m.Text != "a" {
+		t.Errorf("front = %q", m.Text)
 	}
 }

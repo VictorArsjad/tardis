@@ -28,11 +28,11 @@ type (
 
 type headerState struct {
 	state  header.State
-	flash  *flash.Queue
+	flash  flash.Queue
 	dialog bool
 }
 
-func newHeaderState() headerState { return headerState{flash: flash.New()} }
+func newHeaderState() headerState { return headerState{} }
 
 // refresh sends INFO and DBSIZE as auto commands in one pipeline.
 func (m Model) refresh() tea.Cmd {
@@ -53,21 +53,21 @@ func (m Model) nextRefresh() tea.Cmd {
 // the repaint tick only when the queue was empty: while it is not, a tick chain
 // is already running and re-arms itself on flashTickMsg.
 func (m *Model) Flash(l flash.Level, text string) tea.Cmd {
-	now := m.opts.Now()
-	_, running := m.hdr.flash.Current(now)
-	m.hdr.flash.Push(now, l, text)
-	if running {
+	wasEmpty := m.hdr.flash.Len() == 0
+	m.hdr.flash = m.hdr.flash.Push(m.opts.Now(), l, text)
+	if !wasEmpty {
 		return nil
 	}
 	return m.flashRepaint()
 }
 
+// flashRepaint ticks at the front message's deadline, if there is one.
 func (m Model) flashRepaint() tea.Cmd {
-	d, ok := m.hdr.flash.NextChange(m.opts.Now())
+	end, ok := m.hdr.flash.Deadline()
 	if !ok {
 		return nil
 	}
-	return m.opts.Tick(d, func(t time.Time) tea.Msg { return flashTickMsg(t) })
+	return m.opts.Tick(end.Sub(m.opts.Now()), func(t time.Time) tea.Msg { return flashTickMsg(t) })
 }
 
 // updateHeader handles the header's own messages; ok is false for any other.
@@ -89,6 +89,7 @@ func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
 		}
 		return m, tea.Batch(cmds...), true
 	case flashTickMsg:
+		m.hdr.flash = m.hdr.flash.Expire(m.opts.Now())
 		return m, m.flashRepaint(), true
 	default:
 		return m, nil, false
@@ -98,7 +99,7 @@ func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
 
 func (m Model) headerLine() string {
 	var cur *flash.Message
-	if f, ok := m.hdr.flash.Current(m.opts.Now()); ok {
+	if f, ok := m.hdr.flash.Front(); ok {
 		cur = &f
 	}
 	return m.hdr.state.View(m.opts.Addr, m.opts.DB, cur, m.w)
