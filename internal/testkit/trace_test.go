@@ -24,7 +24,7 @@ func TestNFR10_TraceCheckFiresOnForbiddenCommands(t *testing.T) {
 		{"CLIENT", "KILL", "x"}, {"CLIENT", "PAUSE", 10},
 	}
 	for _, args := range forbidden {
-		f := executor.NewFake()
+		f := executor.NewFake(&recTB{})
 		send(f, args...)
 		if v := testkit.ForbiddenSent(f); len(v) != 1 {
 			t.Errorf("%v: want 1 violation, got %v", args, v)
@@ -33,7 +33,7 @@ func TestNFR10_TraceCheckFiresOnForbiddenCommands(t *testing.T) {
 }
 
 func TestNFR10_TraceCheckAllowsSafeCommands(t *testing.T) {
-	f := executor.NewFake()
+	f := executor.NewFake(&recTB{})
 	for _, args := range [][]any{
 		{"PING"}, {"SCAN", 0, "MATCH", "a*"}, {"UNLINK", "k"}, {"CONFIG", "GET", "maxmemory"},
 		{"CLUSTER", "INFO"}, {"CLIENT", "LIST"}, {"ACL", "WHOAMI"}, {"GET", "DEL"},
@@ -66,7 +66,7 @@ func (r *recTB) runCleanups() {
 
 // The deliberate test: a test that sends KEYS must fail at cleanup.
 func TestNFR10_GuardFailsTestThatSentKeys(t *testing.T) {
-	f := executor.NewFake()
+	f := executor.NewFake(&recTB{})
 	tb := &recTB{}
 	testkit.Guard(tb, f)
 	send(f, "KEYS", "*")
@@ -77,12 +77,33 @@ func TestNFR10_GuardFailsTestThatSentKeys(t *testing.T) {
 }
 
 func TestNFR10_GuardQuietWhenClean(t *testing.T) {
-	f := executor.NewFake()
+	f := executor.NewFake(&recTB{})
 	tb := &recTB{}
 	testkit.Guard(tb, f)
 	send(f, "PING")
 	tb.runCleanups()
 	if len(tb.errs) != 0 {
 		t.Fatalf("Guard fired on a clean test: %v", tb.errs)
+	}
+}
+
+// A Fake registers the forbidden-command check itself: no Guard call to forget.
+func TestNFR10_NewFakeGuardsItself(t *testing.T) {
+	tb := &recTB{}
+	f := executor.NewFake(tb)
+	send(f, "KEYS", "*")
+	tb.runCleanups()
+	if len(tb.errs) != 1 || !strings.Contains(tb.errs[0], "KEYS *") {
+		t.Fatalf("NewFake did not guard: %v", tb.errs)
+	}
+}
+
+func TestNFR10_NewFakeQuietWhenClean(t *testing.T) {
+	tb := &recTB{}
+	f := executor.NewFake(tb)
+	send(f, "SCAN", 0, "COUNT", 200)
+	tb.runCleanups()
+	if len(tb.errs) != 0 {
+		t.Fatalf("NewFake guard fired on a clean test: %v", tb.errs)
 	}
 }

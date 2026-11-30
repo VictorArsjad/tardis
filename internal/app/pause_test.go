@@ -19,7 +19,7 @@ func (r *tickRecorder) Tick(d time.Duration, _ func(time.Time) tea.Msg) tea.Cmd 
 
 // Internal test: no dialog exists yet, so the open state is set directly.
 func TestHEAD2_RefreshPausesWhileDialogIsOpen(t *testing.T) {
-	f := executor.NewFake()
+	f := executor.NewFake(t)
 	f.Script("INFO", executor.Reply{Value: "redis_version:7.4.1\r\n"}, time.Millisecond)
 	f.Script("DBSIZE", executor.Reply{Value: int64(1)}, time.Millisecond)
 	clk := &tickRecorder{}

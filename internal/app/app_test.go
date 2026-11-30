@@ -11,7 +11,6 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
-	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
 // run feeds msg to the model, then runs the returned commands to completion
@@ -65,7 +64,6 @@ func (noClock) Tick(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil
 
 func start(t *testing.T, f *executor.Fake) tea.Model {
 	t.Helper()
-	testkit.Guard(t, f)
 	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: noTick})
 	// Init commands run once, as Bubble Tea does at startup.
 	if c := m.Init(); c != nil {
@@ -77,7 +75,7 @@ func start(t *testing.T, f *executor.Fake) tea.Model {
 func screen(m tea.Model) string { return ansi.Strip(m.View().Content) }
 
 func TestCMD1_PingShownInCommandBar(t *testing.T) {
-	f := executor.NewFake()
+	f := executor.NewFake(t)
 	f.Script("PING", executor.Reply{Value: "PONG"}, 1200*time.Microsecond)
 
 	m := start(t, f)
@@ -113,7 +111,7 @@ func TestCMD1_PingShownInCommandBar(t *testing.T) {
 }
 
 func TestCMD1_FailedCommandShowsCross(t *testing.T) {
-	f := executor.NewFake()
+	f := executor.NewFake(t)
 	f.Script("PING", executor.Reply{Err: errors.New("NOAUTH Authentication required.")}, 3*time.Millisecond)
 
 	m := start(t, f)
@@ -129,7 +127,7 @@ func TestCMD1_FailedCommandShowsCross(t *testing.T) {
 }
 
 func TestNFR5_RendersAt80x24WithoutWindowSize(t *testing.T) {
-	f := executor.NewFake()
+	f := executor.NewFake(t)
 	f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
 	m := start(t, f)
 	if n := len(strings.Split(screen(m), "\n")); n != 24 {
@@ -138,7 +136,7 @@ func TestNFR5_RendersAt80x24WithoutWindowSize(t *testing.T) {
 }
 
 func TestNFR15_UpdateDoesNotCallRedis(t *testing.T) {
-	f := executor.NewFake()
+	f := executor.NewFake(t)
 	f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
 	var m tea.Model = app.New(f, app.Options{Addr: "x", Clock: noTick})
 	cmd := m.Init()
@@ -162,7 +160,7 @@ func TestQuitKeys(t *testing.T) {
 		"ctrl-c": {Code: 'c', Mod: tea.ModCtrl},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := executor.NewFake()
+			f := executor.NewFake(t)
 			f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
 			m := start(t, f)
 			m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -176,7 +174,7 @@ func TestQuitKeys(t *testing.T) {
 
 func TestAC1_HeaderShowsSelectedDatabase(t *testing.T) {
 	for _, db := range []int{0, 2} {
-		f := executor.NewFake()
+		f := executor.NewFake(t)
 		f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
 		var m tea.Model = app.New(f, app.Options{Addr: "db.example:6380", DB: db, Clock: noTick})
 		m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
