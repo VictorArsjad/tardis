@@ -452,3 +452,18 @@ func TestCMD1_BarIgnoresAutoKeysCommands(t *testing.T) {
 		t.Errorf("after m the bar = %q", got)
 	}
 }
+
+// The keys load only once PING has worked; a failed PING sends no SCAN.
+func TestKEYS2_NoScanWhenPingFails(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("PING", executor.Reply{Err: errString("NOAUTH Authentication required.")}, 0)
+	f.Script("SCAN", executor.Reply{Value: []any{"0", []any{}}}, 0)
+	m := start(t, f)
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if got := scans(f); len(got) != 0 {
+		t.Errorf("SCAN sent after a failed PING: %v", got)
+	}
+	if !strings.Contains(lastLines(screen(m), 1), "✗ NOAUTH") {
+		t.Errorf("the failed PING should show in the command bar:\n%s", screen(m))
+	}
+}

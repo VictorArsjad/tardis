@@ -59,9 +59,8 @@ type Model struct {
 	last *executor.Record // last recorded command, nil before the first reply
 	hdr  headerState      // header values, refresh pause and flash queue (header.go)
 
-	keys    keys.Model
-	started bool   // the keys list has been asked to load
-	flash   string // stopgap until the flash queue (ticket 05) takes keys.FlashMsg
+	keys  keys.Model
+	flash string // stopgap until the flash queue (ticket 05) takes keys.FlashMsg
 }
 
 // New builds the root model around an executor.
@@ -85,12 +84,12 @@ func (m Model) resize(w, h int) Model {
 func (m Model) frameHeight() int { return max(3, m.h-lineCount(m.headerView())-2) }
 
 // pingedMsg is the PING reply; the command bar reads the executor, not the msg.
-type pingedMsg struct{}
+type pingedMsg struct{ ok bool }
 
 func (m Model) ping() tea.Cmd {
 	return func() tea.Msg {
-		m.exec.Do(context.Background(), executor.Cmd{Args: []any{"PING"}})
-		return pingedMsg{}
+		res := m.exec.Do(context.Background(), executor.Cmd{Args: []any{"PING"}})
+		return pingedMsg{ok: res.Err == nil}
 	}
 }
 
@@ -120,8 +119,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m = m.resize(msg.Width, msg.Height)
 	case pingedMsg:
-		if !m.started { // first reply: the connection works, load the keys
-			m.started = true
+		if msg.ok { // the connection works: load the keys
 			var c tea.Cmd
 			m.keys, c = m.keys.Start()
 			return m, c
