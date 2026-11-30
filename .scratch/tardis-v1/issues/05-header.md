@@ -4,12 +4,12 @@
 
 **Blocked by:** 02 (Regression gate: make check and CI)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Fields from HEAD-1, read with `INFO` and `DBSIZE`.
-- [ ] Refresh about every 5 s, sent as `auto` commands; refresh pauses while a dialog is open (HEAD-2).
-- [ ] A failed refresh shows a flash warning and keeps the last values, marked stale (HEAD-3).
-- [ ] A flash queue shows info for ~3 s and errors for ~6 s at the right end of the header (HELP-5).
-- [ ] Missing fields show `-`.
-- [ ] Golden screen and model tests; one integration test checks the fields against a real server (AC-4).
-- [ ] `make check` passes.
+- [x] Fields from HEAD-1, read with `INFO` and `DBSIZE`.
+- [x] Refresh about every 5 s, sent as `auto` commands; refresh pauses while a dialog is open (HEAD-2).
+- [x] A failed refresh shows a flash warning and keeps the last values, marked stale (HEAD-3).
+- [x] A flash queue shows info for ~3 s and errors for ~6 s at the right end of the header (HELP-5).
+- [x] Missing fields show `-`.
+- [x] Golden screen and model tests; one integration test checks the fields against a real server (AC-4).
+- [x] `make check` passes.
