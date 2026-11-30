@@ -114,7 +114,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, c
 		}
 	case keys.PageMsg:
-		m.last = &msg.Record
+		if !msg.Record.Auto { // the user's SCAN (m, ctrl-r) goes to the bar, the background page does not
+			m.last = &msg.Record
+		}
 		var c tea.Cmd
 		m.keys, c = m.keys.Update(msg)
 		return m, c

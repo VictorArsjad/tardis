@@ -96,9 +96,7 @@ func TestCMD1_PingShownInCommandBar(t *testing.T) {
 	if !strings.Contains(lines[len(lines)-2], "q quit") {
 		t.Errorf("hint bar missing: %q", lines[len(lines)-2])
 	}
-	// The bar shows the last command; since ticket 06 that is the keys SCAN
-	// that follows the PING.
-	if got, want := strings.TrimSpace(lines[len(lines)-1]), "SCAN 0 COUNT 200   ✓ 2 items  1.2ms"; got != want {
+	if got, want := strings.TrimSpace(lines[len(lines)-1]), "PING   ✓ 1 item  1.2ms"; got != want {
 		t.Errorf("command bar = %q, want %q", got, want)
 	}
 
@@ -122,7 +120,7 @@ func TestCMD1_FailedCommandShowsCross(t *testing.T) {
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	lines := strings.Split(screen(m), "\n")
 	got := strings.TrimSpace(lines[len(lines)-1])
-	if !strings.HasPrefix(got, "SCAN 0 COUNT 200   ✗ NOAUTH Authentication required.") || !strings.HasSuffix(got, "3.0ms") {
+	if !strings.HasPrefix(got, "PING   ✗ NOAUTH Authentication required.") || !strings.HasSuffix(got, "3.0ms") {
 		t.Errorf("command bar = %q", got)
 	}
 	if recs := f.Records(); len(recs) == 0 || recs[0].Display != "PING" || recs[0].OK {

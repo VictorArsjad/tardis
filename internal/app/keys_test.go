@@ -146,10 +146,6 @@ func TestKEYS2_FirstPageIsOneScanCount200(t *testing.T) {
 			t.Errorf("column header %s missing:\n%s", h, out)
 		}
 	}
-	lines := strings.Split(out, "\n")
-	if got := strings.TrimSpace(lines[len(lines)-1]); !strings.HasPrefix(got, "SCAN 0 COUNT 200") {
-		t.Errorf("command bar = %q", got)
-	}
 }
 
 func TestKEYS3_TypeAndTTLShareOnePipelinePerPage(t *testing.T) {
@@ -408,4 +404,51 @@ func (e errString) Error() string { return string(e) }
 func lastLines(s string, n int) string {
 	l := strings.Split(s, "\n")
 	return strings.Join(l[len(l)-n:], "\n")
+}
+
+// CMD-3: what the user did is not auto; everything tardis adds is. The first
+// page and the TYPE/TTL/GETRANGE lookups are background; m and ctrl-r are the user's.
+func TestCMD3_KeysBackgroundCommandsAreAuto(t *testing.T) {
+	m, f := startKeys(t, &db{names: numbered(450)})
+	autoOf := func(from int) map[string]bool {
+		out := map[string]bool{}
+		for _, r := range f.Records()[from:] {
+			verb, _, _ := strings.Cut(r.Display, " ")
+			if prev, seen := out[verb]; seen && prev != r.Auto {
+				t.Errorf("%s records disagree on Auto", verb)
+			}
+			out[verb] = r.Auto
+		}
+		return out
+	}
+	for verb, auto := range map[string]bool{"SCAN": true, "TYPE": true, "TTL": true, "GETRANGE": true} {
+		if got := autoOf(1)[verb]; got != auto {
+			t.Errorf("first page: %s Auto = %v, want %v", verb, got, auto)
+		}
+	}
+	n := len(f.Records())
+	m = press(t, m, "m")
+	k := len(f.Records())
+	got := autoOf(n)
+	if got["SCAN"] || !got["TYPE"] || !got["TTL"] || !got["GETRANGE"] {
+		t.Errorf("m: Auto by verb = %v, want SCAN false, the rest true", got)
+	}
+	press(t, m, "ctrl+r")
+	if got := autoOf(k); got["SCAN"] || !got["TYPE"] {
+		t.Errorf("ctrl-r: Auto by verb = %v", got)
+	}
+}
+
+// The command bar shows the last command the user caused: PING at startup,
+// then the SCAN of m.
+func TestCMD1_BarIgnoresAutoKeysCommands(t *testing.T) {
+	m, _ := startKeys(t, &db{names: numbered(450)})
+	bar := func() string { return strings.TrimSpace(lastLines(screen(m), 1)) }
+	if got := bar(); !strings.HasPrefix(got, "PING") {
+		t.Errorf("after the first page the bar should still show PING, got %q", got)
+	}
+	m = press(t, m, "m")
+	if got := bar(); !strings.HasPrefix(got, "SCAN 200 COUNT 200") {
+		t.Errorf("after m the bar = %q", got)
+	}
 }

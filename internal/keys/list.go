@@ -85,11 +85,13 @@ func (m Model) Resize(w, h int) Model {
 }
 
 // Start loads the first page.
-func (m Model) Start() (Model, tea.Cmd) { return m.load() }
+// The page is Auto: the user did not ask for it.
+func (m Model) Start() (Model, tea.Cmd) { return m.load(true) }
 
-func (m Model) load() (Model, tea.Cmd) {
+// load starts a page; auto marks it as background, otherwise the user caused it.
+func (m Model) load(auto bool) (Model, tea.Cmd) {
 	m.loading = true
-	return m, loadPage(m.exec, m.gen, m.cursor, MaxKeys-len(m.items))
+	return m, loadPage(m.exec, m.gen, m.cursor, MaxKeys-len(m.items), auto)
 }
 
 func flash(text string) tea.Cmd { return func() tea.Msg { return FlashMsg{text} } }
@@ -149,12 +151,12 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 		case m.loading || m.done:
 			return m, nil
 		}
-		return m.load()
+		return m.load(false)
 	case "ctrl+r":
 		gen := m.gen + 1
 		m = New(m.exec).Resize(m.w, m.h)
 		m.gen = gen
-		return m.load()
+		return m.load(false)
 	case "enter":
 		if m.sel >= 0 && m.sel < len(m.items) && m.items[m.sel].unsupported {
 			return m, flash(fmt.Sprintf("%s has an unsupported type; tardis cannot open it", EscapeName(m.items[m.sel].name)))
@@ -225,13 +227,13 @@ func pad(s string, w int) string {
 // loadPage runs one SCAN, then one pipeline of TYPE and TTL for its keys
 // (KEYS-3), then, for string keys only, one GETRANGE to tell a HyperLogLog
 // from a plain string. room caps how many keys are looked up.
-func loadPage(ex executor.Executor, gen int, cursor string, room int) tea.Cmd {
+func loadPage(ex executor.Executor, gen int, cursor string, room int, auto bool) tea.Cmd {
 	return func() tea.Msg {
 		ctx := context.Background()
 		var names []string
 		var rec executor.Record
 		for range maxEmptyPages {
-			res := ex.Do(ctx, executor.Cmd{Args: []any{"SCAN", cursor, "COUNT", scanCount}})
+			res := ex.Do(ctx, executor.Cmd{Args: []any{"SCAN", cursor, "COUNT", scanCount}, Auto: auto})
 			rec = res.Record
 			if res.Err != nil {
 				return PageMsg{gen: gen, Record: rec, err: res.Err}
@@ -277,7 +279,7 @@ func describe(ctx context.Context, ex executor.Executor, names []string) []item 
 	}
 	cmds := make([]executor.Cmd, 0, 2*len(names))
 	for _, n := range names {
-		cmds = append(cmds, executor.Cmd{Args: []any{"TYPE", n}}, executor.Cmd{Args: []any{"TTL", n}})
+		cmds = append(cmds, executor.Cmd{Args: []any{"TYPE", n}, Auto: true}, executor.Cmd{Args: []any{"TTL", n}, Auto: true})
 	}
 	res := ex.Pipeline(ctx, cmds)
 	items := make([]item, len(names))
@@ -301,7 +303,7 @@ func describe(ctx context.Context, ex executor.Executor, names []string) []item 
 	if len(strs) > 0 {
 		probe := make([]executor.Cmd, len(strs))
 		for j, i := range strs {
-			probe[j] = executor.Cmd{Args: []any{"GETRANGE", names[i], 0, 3}}
+			probe[j] = executor.Cmd{Args: []any{"GETRANGE", names[i], 0, 3}, Auto: true}
 		}
 		for j, r := range ex.Pipeline(ctx, probe) {
 			if r.Err == nil && fmt.Sprint(r.Value) == "HYLL" {
