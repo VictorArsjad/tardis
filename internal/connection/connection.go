@@ -1,6 +1,6 @@
-// Package connect turns a resolved config into a live executor and checks the
+// Package connection turns a resolved config into a live executor and checks the
 // connection before the UI starts (PRD CONN-2, CONN-5, CONN-9).
-package connect
+package connection
 
 import (
 	"context"

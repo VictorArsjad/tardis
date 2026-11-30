@@ -1,4 +1,4 @@
-package connect_test
+package connection_test
 
 import (
 	"bufio"
@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/VictorArsjad/tardis/internal/config"
-	"github.com/VictorArsjad/tardis/internal/connect"
+	"github.com/VictorArsjad/tardis/internal/connection"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	_ "github.com/VictorArsjad/tardis/internal/testkit"
 )
@@ -121,7 +121,7 @@ func displays(recs []executor.Record) []string {
 func TestCONN5_PasswordAuthConnects(t *testing.T) {
 	cfg := cfgFor(t, serve(t, "s3cret"))
 	cfg.Password = "s3cret"
-	ex, err := connect.Dial(context.Background(), cfg)
+	ex, err := connection.Dial(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestCONN5_PasswordAuthConnects(t *testing.T) {
 func TestAC1_SelectedDatabaseIsInTheTrace(t *testing.T) {
 	cfg := cfgFor(t, serve(t, ""))
 	cfg.DB = 2
-	ex, err := connect.Dial(context.Background(), cfg)
+	ex, err := connection.Dial(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestCONN9_FailuresAreOneLinerNamingTheCause(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 			defer cancel()
-			_, err := connect.Dial(ctx, cfg)
+			_, err := connection.Dial(ctx, cfg)
 			if err == nil {
 				t.Fatal("expected an error")
 			}
@@ -221,7 +221,7 @@ func TestNFR12_PasswordAbsentFromError(t *testing.T) {
 	cfg := cfgFor(t, serve(t, "different"))
 	cfg.Password = pw
 	cfg.User = "alice"
-	_, err := connect.Dial(context.Background(), cfg)
+	_, err := connection.Dial(context.Background(), cfg)
 	if err == nil {
 		t.Fatal("expected authentication to fail")
 	}

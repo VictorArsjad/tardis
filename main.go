@@ -13,7 +13,7 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/config"
-	"github.com/VictorArsjad/tardis/internal/connect"
+	"github.com/VictorArsjad/tardis/internal/connection"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/version"
 )
@@ -45,7 +45,7 @@ func run(args []string, env map[string]string, stdout, stderr io.Writer,
 		return 0
 	}
 
-	ex, err := connect.Dial(context.Background(), cfg)
+	ex, err := connection.Dial(context.Background(), cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, "tardis:", err)
 		return 1
