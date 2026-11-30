@@ -186,3 +186,26 @@ func TestLastUserSkipsAutoRecords(t *testing.T) {
 		t.Errorf("LastUser = %v, %v; want PING", r.Display(), ok)
 	}
 }
+
+// NFR-10: the primitive works on arguments; a key named like a command is fine.
+func TestNFR10_ForbiddenArgs(t *testing.T) {
+	for _, c := range []struct {
+		args []any
+		want bool
+	}{
+		{[]any{"keys", "*"}, true},
+		{[]any{"CONFIG", "set", "maxmemory", 1}, true},
+		{[]any{"CLIENT", "KILL", "x"}, true},
+		{[]any{"CONFIG", "GET", "maxmemory"}, false},
+		{[]any{"GET", "DEL"}, false},
+		{[]any{"CLIENT"}, false},
+		{[]any{}, false},
+	} {
+		if got := executor.ForbiddenArgs(c.args); got != c.want {
+			t.Errorf("ForbiddenArgs(%v) = %v, want %v", c.args, got, c.want)
+		}
+	}
+	if !executor.Forbidden("FLUSHALL") || executor.Forbidden("SCAN 0 COUNT 200") {
+		t.Error("Forbidden(string) must agree with ForbiddenArgs")
+	}
+}

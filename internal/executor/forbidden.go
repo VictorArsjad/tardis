@@ -1,6 +1,9 @@
 package executor
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // The forbidden-command rules live here, not in testkit, so that NewFake can
 // enforce them without importing testkit (testkit already imports executor).
@@ -30,24 +33,34 @@ func set(names ...string) map[string]bool {
 	return m
 }
 
-// Forbidden reports whether a recorded command line is one NFR-10 forbids.
-// Only the leading words are read, which the recorder never shortens.
-func Forbidden(display string) bool {
-	words := strings.Fields(strings.ToUpper(display))
-	if len(words) == 0 {
+// ForbiddenArgs reports whether a command (name first, then arguments) is one
+// NFR-10 forbids. Only the name and the subcommand are read.
+func ForbiddenArgs(args []any) bool {
+	if len(args) == 0 {
 		return false
 	}
-	if forbiddenAlone[words[0]] {
+	name := strings.ToUpper(fmt.Sprint(args[0]))
+	if forbiddenAlone[name] {
 		return true
 	}
-	return len(words) > 1 && forbiddenSub[words[0]][words[1]]
+	return len(args) > 1 && forbiddenSub[name][strings.ToUpper(fmt.Sprint(args[1]))]
 }
 
-// ForbiddenIn returns the display of every record whose command NFR-10 forbids.
+// Forbidden is ForbiddenArgs for a command line such as a Record's Display.
+func Forbidden(line string) bool {
+	words := strings.Fields(line)
+	args := make([]any, len(words))
+	for i, w := range words {
+		args[i] = w
+	}
+	return ForbiddenArgs(args)
+}
+
+// ForbiddenIn returns the command line of every record NFR-10 forbids.
 func ForbiddenIn(recs []Record) []string {
 	var out []string
 	for _, r := range recs {
-		if Forbidden(r.Display()) {
+		if Forbidden(r.Full()) {
 			out = append(out, r.Display())
 		}
 	}

@@ -6,11 +6,9 @@ package testkit
 import "github.com/VictorArsjad/tardis/internal/executor"
 
 // TB is the subset of testing.TB the helpers use, so they can be tested. It
-// is a superset of executor.TB, so any testkit.TB can be given to NewFake.
+// extends executor.TB, so any TB can be given to executor.NewFake.
 type TB interface {
-	Helper()
-	Cleanup(func())
-	Errorf(format string, args ...any)
+	executor.TB
 	Skipf(format string, args ...any)
 	Fatalf(format string, args ...any)
 }

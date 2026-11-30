@@ -33,6 +33,7 @@ func (r *Redis) Do(ctx context.Context, c Cmd) Result {
 func (r *Redis) Pipeline(ctx context.Context, cmds []Cmd) []Result {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
+	id := r.nextPipeline() // before Exec, so ids follow send order
 	pipe := r.client.Pipeline()
 	cs := make([]*redis.Cmd, len(cmds))
 	for i, c := range cmds {
@@ -42,7 +43,6 @@ func (r *Redis) Pipeline(ctx context.Context, cmds []Cmd) []Result {
 	_, _ = pipe.Exec(ctx) // per-command errors are read from each Cmd
 	lat := time.Since(start)
 	out := make([]Result, len(cmds))
-	id := r.nextPipeline()
 	for i, c := range cmds {
 		v, err := cs[i].Result()
 		out[i] = r.recordIn(id, c, normalise(v, err), lat)
