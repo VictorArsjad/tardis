@@ -171,3 +171,33 @@ func TestCMD1_AutoCommandsDoNotReplaceCommandBar(t *testing.T) {
 		t.Errorf("command bar = %q, want the last user command, not INFO/DBSIZE", got)
 	}
 }
+
+func TestHELP5_ManyFlashesShareOneRepaintTickChain(t *testing.T) {
+	f := headerFake()
+	m, c := startClock(t, f)
+	for i := 0; i < 4; i++ {
+		f.Script("INFO", executor.Reply{Err: errors.New("boom " + string(rune('a'+i)))}, time.Millisecond)
+		// Fire the pending refresh tick (the 5 s one), not a flash repaint.
+		for j, d := range c.waits {
+			if d == 5*time.Second {
+				c.fns[0], c.fns[j] = c.fns[j], c.fns[0]
+				c.waits[0], c.waits[j] = c.waits[j], c.waits[0]
+				break
+			}
+		}
+		m = c.fire(t, m, time.Millisecond) // the refresh fails with a new message
+		// c.fns holds the one refresh tick plus the flash repaint ticks.
+		if i == 0 {
+			continue
+		}
+		flashTicks := 0
+		for _, d := range c.waits {
+			if d != 5*time.Second {
+				flashTicks++
+			}
+		}
+		if flashTicks != 1 {
+			t.Fatalf("after %d flashes there are %d repaint ticks pending (waits %v), want 1", i+1, flashTicks, c.waits)
+		}
+	}
+}

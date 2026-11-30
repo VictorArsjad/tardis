@@ -49,10 +49,16 @@ func (m Model) nextRefresh() tea.Cmd {
 	return m.opts.Tick(refreshEvery, func(t time.Time) tea.Msg { return refreshTickMsg(t) })
 }
 
-// Flash queues a message at the right end of the header (HELP-5) and returns
-// the command that repaints when it ends.
+// Flash queues a message at the right end of the header (HELP-5). It returns
+// the repaint tick only when the queue was empty: while it is not, a tick chain
+// is already running and re-arms itself on flashTickMsg.
 func (m *Model) Flash(l flash.Level, text string) tea.Cmd {
-	m.hdr.flash.Push(m.opts.Now(), l, text)
+	now := m.opts.Now()
+	_, running := m.hdr.flash.Current(now)
+	m.hdr.flash.Push(now, l, text)
+	if running {
+		return nil
+	}
 	return m.flashRepaint()
 }
 

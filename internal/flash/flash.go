@@ -50,9 +50,14 @@ func New() *Queue { return &Queue{} }
 // Len is the number of messages waiting or showing.
 func (q *Queue) Len() int { return len(q.q) }
 
-// Push adds a message. When the queue is full the oldest waiting one is dropped.
+// Push adds a message. A message equal to the last one queued (same level and
+// text) is dropped, so a failure that repeats does not pile up. When the queue
+// is full the oldest waiting message is dropped.
 func (q *Queue) Push(now time.Time, l Level, text string) {
 	q.advance(now)
+	if n := len(q.q); n > 0 && q.q[n-1].Message == (Message{l, text}) {
+		return
+	}
 	if len(q.q) >= maxQueued {
 		q.q = append(q.q[:1], q.q[2:]...) // keep the one on screen
 	}

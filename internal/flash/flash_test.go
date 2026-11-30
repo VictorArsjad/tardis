@@ -82,3 +82,14 @@ func TestHELP5_QueueIsBounded(t *testing.T) {
 		t.Errorf("Len = %d, want a small cap", n)
 	}
 }
+
+func TestHELP5_PushDropsRepeatOfTheLastMessage(t *testing.T) {
+	q := flash.New()
+	q.Push(t0, flash.Warn, "INFO: LOADING")
+	q.Push(t0, flash.Warn, "INFO: LOADING")
+	q.Push(t0, flash.Error, "INFO: LOADING") // other level: kept
+	q.Push(t0, flash.Error, "other")
+	if n := q.Len(); n != 3 {
+		t.Errorf("Len = %d, want 3 (one repeat dropped)", n)
+	}
+}
