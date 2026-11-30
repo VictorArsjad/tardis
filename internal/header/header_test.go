@@ -68,3 +68,17 @@ func TestHELP5_FlashIsCutToFitNarrowTerminal(t *testing.T) {
 		t.Errorf("view is %d columns wide, want at most 80", n)
 	}
 }
+
+func TestHEAD1_MalformedDbsizeShowsDashNotZero(t *testing.T) {
+	for name, v := range map[string]any{"string": "oops", "nil": nil, "int": 5} {
+		t.Run(name, func(t *testing.T) {
+			s, err := header.State{}.Apply(ok(info74), ok(v))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := s.View("h:1", 0, nil, 100); !strings.Contains(got, "keys -  ") {
+				t.Errorf("view = %q, want keys -", got)
+			}
+		})
+	}
+}

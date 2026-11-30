@@ -2,6 +2,7 @@ package header
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
@@ -12,8 +13,7 @@ import (
 // refresh failed (HEAD-3).
 type State struct {
 	Info  Info
-	Keys  int
-	known bool // Keys came from a real DBSIZE
+	Keys  string // DBSIZE; empty when missing or malformed, drawn as "-"
 	Stale bool
 }
 
@@ -30,13 +30,11 @@ func (s State) Apply(info, dbsize executor.Result) (State, error) {
 		return s, fmt.Errorf("DBSIZE: %w", dbsize.Err)
 	}
 	text, _ := info.Value.(string)
-	n, isInt := dbsize.Value.(int64)
-	if !isInt {
-		if i, ok := dbsize.Value.(int); ok {
-			n = int64(i)
-		}
+	keys := ""
+	if n, ok := dbsize.Value.(int64); ok { // go-redis returns RESP integers as int64
+		keys = strconv.FormatInt(n, 10)
 	}
-	return State{Info: ParseInfo(text), Keys: int(n), known: true}, nil
+	return State{Info: ParseInfo(text), Keys: keys}, nil
 }
 
 func dash(s string) string {
@@ -49,13 +47,9 @@ func dash(s string) string {
 // View draws the header line for a terminal width: the instance on the left
 // and the current flash, if any, at the right end (HELP-5).
 func (s State) View(addr string, db int, f *flash.Message, width int) string {
-	keys := "-"
-	if s.known {
-		keys = fmt.Sprint(s.Keys)
-	}
 	server := dash(strings.TrimSpace(s.Info.Server + " " + s.Info.Version))
 	left := fmt.Sprintf(" %s  db%d  %s  %s  keys %s  mem %s  clients %s",
-		addr, db, server, dash(s.Info.Role), keys, dash(s.Info.Memory), dash(s.Info.Clients))
+		addr, db, server, dash(s.Info.Role), dash(s.Keys), dash(s.Info.Memory), dash(s.Info.Clients))
 	if s.Stale {
 		left += " (stale)"
 	}
