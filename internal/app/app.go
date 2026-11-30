@@ -101,7 +101,7 @@ func (m Model) render() string {
 	frameH := max(3, m.h-3)
 	frame := frameStyle.Width(m.w).Height(frameH).MaxHeight(frameH).Render("")
 	return strings.Join([]string{
-		headerStyle.Render(m.headerLine()),
+		m.headerLine(),
 		frame,
 		" " + hintStyle.Render("q quit"),
 		" " + cmdStyle.Render(m.commandBar()),

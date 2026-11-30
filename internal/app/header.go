@@ -5,10 +5,12 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/header"
+	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
 // refreshEvery is the header refresh period (HEAD-2). It is a tea.Tick that
@@ -97,10 +99,19 @@ func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
 	return m, nil, true
 }
 
+var flashStyles = map[flash.Level]lipgloss.Style{
+	flash.Info:  lipgloss.NewStyle().Foreground(lipgloss.Color("42")),
+	flash.Warn:  lipgloss.NewStyle().Foreground(lipgloss.Color("214")),
+	flash.Error: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("196")),
+}
+
+// headerLine joins the instance part (left) and the current flash (right end).
+// It only reads the model: expiry happens in Update.
 func (m Model) headerLine() string {
-	var cur *flash.Message
+	left := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
+	right := ""
 	if f, ok := m.hdr.flash.Front(); ok {
-		cur = &f
+		right = flashStyles[f.Level].Render(f.Text) + " "
 	}
-	return m.hdr.state.View(m.opts.Addr, m.opts.DB, cur, m.w)
+	return layout.JoinEnds(left, right, m.w)
 }
