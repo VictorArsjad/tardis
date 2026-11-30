@@ -1,13 +1,9 @@
 package keys
 
 import (
-	"context"
 	"fmt"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
@@ -29,11 +25,6 @@ const CappedText = "list capped, narrow your filter"
 
 // supported are the data types tardis can open (VIEW-1..8).
 var supported = map[string]bool{"string": true, "hash": true, "list": true, "set": true, "zset": true, "stream": true}
-
-var (
-	headStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("241"))
-	selStyle  = lipgloss.NewStyle().Reverse(true)
-)
 
 // FlashMsg asks the root model to show a short message. Whoever owns the
 // flash queue (ticket 05) consumes it; this package never draws it.
@@ -207,135 +198,4 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 	m.sel = max(0, min(m.sel, len(m.items)-1))
 	m.viewport = m.viewport.ensureVisible()
 	return m, nil
-}
-
-// View draws exactly h lines of w cells.
-func (m Model) View() string {
-	kw := max(10, m.w-typeW-ttlW-3)
-	line := func(name, typ, ttl string) string {
-		return " " + pad(name, kw) + " " + pad(typ, typeW) + " " + pad(ttl, ttlW)
-	}
-	lines := []string{headStyle.Render(pad(line("KEY", "TYPE", "TTL"), m.w))}
-	for i := m.top; i < min(len(m.items), m.top+m.rows()); i++ {
-		it := m.items[i]
-		typ, ttl := it.typ, "?"
-		if it.unsupported {
-			typ = unsupportedLabel
-		}
-		if typ == "" {
-			typ = "?"
-		}
-		if it.ttlKnown {
-			ttl = FormatTTL(it.ttl)
-		}
-		row := pad(line(EscapeName(it.name), typ, ttl), m.w)
-		if i == m.sel {
-			row = selStyle.Render(row)
-		}
-		lines = append(lines, row)
-	}
-	if m.loaded && len(m.items) == 0 {
-		lines = append(lines, pad(" (no keys)", m.w))
-	}
-	for len(lines) < m.h {
-		lines = append(lines, strings.Repeat(" ", m.w))
-	}
-	return strings.Join(lines[:m.h], "\n")
-}
-
-// pad cuts s to w cells (with an ellipsis) or pads it with spaces.
-func pad(s string, w int) string {
-	if ansi.StringWidth(s) > w {
-		s = ansi.Truncate(s, w, "…")
-	}
-	return s + strings.Repeat(" ", max(0, w-ansi.StringWidth(s)))
-}
-
-// loadPage runs one SCAN, then one pipeline of TYPE and TTL for its keys
-// (KEYS-3), then, for string keys only, one GETRANGE to tell a HyperLogLog
-// from a plain string. room caps how many keys are looked up.
-func loadPage(ex executor.Executor, req scanReq) tea.Cmd {
-	gen, cursor, room, auto := req.gen, req.cursor, req.room, req.auto
-	return func() tea.Msg {
-		ctx := context.Background()
-		var names []string
-		for range maxEmptyPages {
-			res := ex.Do(ctx, executor.Cmd{Args: []any{"SCAN", cursor, "COUNT", scanCount}, Auto: auto})
-			if res.Err != nil {
-				return PageMsg{gen: gen, err: res.Err}
-			}
-			next, got, err := parseScan(res.Value)
-			if err != nil {
-				return PageMsg{gen: gen, err: err}
-			}
-			cursor, names = next, got
-			if len(names) > 0 || cursor == "0" {
-				break
-			}
-		}
-		if len(names) > room {
-			names = names[:max(0, room)]
-		}
-		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, names)}
-	}
-}
-
-func parseScan(v any) (cursor string, names []string, err error) {
-	top, ok := v.([]any)
-	if !ok || len(top) != 2 {
-		return "", nil, fmt.Errorf("unexpected SCAN reply %v", v)
-	}
-	cursor = fmt.Sprint(top[0])
-	switch ks := top[1].(type) {
-	case []any:
-		for _, k := range ks {
-			names = append(names, fmt.Sprint(k))
-		}
-	case []string:
-		names = ks
-	default:
-		return "", nil, fmt.Errorf("unexpected SCAN keys %v", top[1])
-	}
-	return cursor, names, nil
-}
-
-func describe(ctx context.Context, ex executor.Executor, names []string) []item {
-	if len(names) == 0 {
-		return nil
-	}
-	cmds := make([]executor.Cmd, 0, 2*len(names))
-	for _, n := range names {
-		cmds = append(cmds, executor.Cmd{Args: []any{"TYPE", n}, Auto: true}, executor.Cmd{Args: []any{"TTL", n}, Auto: true})
-	}
-	res := ex.Pipeline(ctx, cmds)
-	items := make([]item, len(names))
-	var strs []int
-	for i, n := range names {
-		it := item{name: n}
-		if r := res[2*i]; r.Err == nil {
-			it.typ = fmt.Sprint(r.Value)
-			it.unsupported = !supported[it.typ]
-		}
-		if r := res[2*i+1]; r.Err == nil {
-			if secs, ok := r.Value.(int64); ok {
-				it.ttl, it.ttlKnown = secs, true
-			}
-		}
-		if it.typ == "string" {
-			strs = append(strs, i)
-		}
-		items[i] = it
-	}
-	if len(strs) > 0 {
-		probe := make([]executor.Cmd, len(strs))
-		for j, i := range strs {
-			probe[j] = executor.Cmd{Args: []any{"GETRANGE", names[i], 0, 3}, Auto: true}
-		}
-		for j, r := range ex.Pipeline(ctx, probe) {
-			if r.Err == nil && fmt.Sprint(r.Value) == "HYLL" {
-				items[strs[j]].unsupported = true
-			}
-		}
-	}
-	return items
 }
