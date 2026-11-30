@@ -32,7 +32,7 @@ for t in unset dumb; do
 		if [ "$t" = unset ]; then unset TERM; else export TERM=dumb; fi
 		run_pty timeout 2 "$out/tardis" -h "${addr%:*}" -p "${addr##*:}" >"$log" 2>&1 || true
 	)
-	if grep -aq "PING" "$log" && grep -aq "$addr" "$log"; then
+	if grep -aq "SCAN 0 COUNT 200" "$log" && grep -aq "$addr" "$log"; then
 		echo "TERM=$t: rendered"
 	else
 		echo "FAIL: TERM=$t did not render"; cat -v "$log" | head -20; exit 1
