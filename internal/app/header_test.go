@@ -56,7 +56,7 @@ func startClock(t *testing.T, f *executor.Fake) (tea.Model, *clock) {
 	t.Helper()
 	testkit.Guard(t, f)
 	c := &clock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
-	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Tick: c.Tick, Now: c.Now})
+	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: c})
 	m, _ = run(t, m, m.Init()())
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
 	return m, c
@@ -102,24 +102,6 @@ func TestHEAD2_RefreshesEveryFiveSecondsWithTick(t *testing.T) {
 	}
 	if len(c.waits) != 1 || c.waits[0] != 5*time.Second {
 		t.Errorf("the next tick must be scheduled, got %v", c.waits)
-	}
-}
-
-func TestHEAD2_RefreshPausesWhileDialogIsOpen(t *testing.T) {
-	f := headerFake()
-	m, c := startClock(t, f)
-	m, _ = run(t, m, app.DialogMsg{Open: true})
-	m = c.fire(t, m, 5*time.Second)
-	if autoCount(f, "INFO") != 1 {
-		t.Errorf("no refresh while a dialog is open, records: %+v", f.Records())
-	}
-	if len(c.fns) != 1 {
-		t.Fatalf("the tick must keep running while paused, pending = %d", len(c.fns))
-	}
-	m, _ = run(t, m, app.DialogMsg{Open: false})
-	_ = c.fire(t, m, 5*time.Second)
-	if autoCount(f, "INFO") != 2 {
-		t.Errorf("refresh must resume after the dialog closes, records: %+v", f.Records())
 	}
 }
 

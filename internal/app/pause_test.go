@@ -1,0 +1,44 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/VictorArsjad/tardis/internal/executor"
+)
+
+type tickRecorder struct{ waits []time.Duration }
+
+func (*tickRecorder) Now() time.Time { return time.Time{} }
+func (r *tickRecorder) Tick(d time.Duration, _ func(time.Time) tea.Msg) tea.Cmd {
+	r.waits = append(r.waits, d)
+	return func() tea.Msg { return nil }
+}
+
+// Internal test: no dialog exists yet, so the open state is set directly.
+func TestHEAD2_RefreshPausesWhileDialogIsOpen(t *testing.T) {
+	f := executor.NewFake()
+	f.Script("INFO", executor.Reply{Value: "redis_version:7.4.1\r\n"}, time.Millisecond)
+	f.Script("DBSIZE", executor.Reply{Value: int64(1)}, time.Millisecond)
+	clk := &tickRecorder{}
+	m := New(f, Options{Addr: "h:1", Clock: clk})
+
+	m.hdr.dialog = true
+	_, cmd, _ := m.updateHeader(refreshTickMsg{})
+	cmd()
+	if n := len(f.Records()); n != 0 {
+		t.Errorf("no refresh while a dialog is open, got %d records", n)
+	}
+	if len(clk.waits) != 1 || clk.waits[0] != refreshEvery {
+		t.Errorf("the tick must keep running while paused, waits = %v", clk.waits)
+	}
+
+	m.hdr.dialog = false
+	_, cmd, _ = m.updateHeader(refreshTickMsg{})
+	cmd()
+	if n := len(f.Records()); n != 2 {
+		t.Errorf("refresh must resume after the dialog closes, got %d records", n)
+	}
+}

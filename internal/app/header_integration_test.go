@@ -22,7 +22,7 @@ func TestAC4_HeaderFieldsFromRealServer(t *testing.T) {
 	defer ex.Close()
 	testkit.Guard(t, ex)
 
-	var m tea.Model = app.New(ex, app.Options{Addr: addr, Tick: noTick})
+	var m tea.Model = app.New(ex, app.Options{Addr: addr, Clock: noTick})
 	m, _ = run(t, m, m.Init()())
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
 

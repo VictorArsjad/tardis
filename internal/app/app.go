@@ -27,15 +27,28 @@ var (
 	frameStyle  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("240"))
 )
 
+// Clock is the model's only view of time: Now for stamps, Tick to schedule a
+// message (tea.Tick in production).
+type Clock interface {
+	Now() time.Time
+	Tick(d time.Duration, fn func(time.Time) tea.Msg) tea.Cmd
+}
+
+type realClock struct{}
+
+func (realClock) Now() time.Time { return time.Now() }
+func (realClock) Tick(d time.Duration, fn func(time.Time) tea.Msg) tea.Cmd {
+	return tea.Tick(d, fn)
+}
+
 // Options are the session facts the root model displays.
 type Options struct {
 	Addr string
 	DB   int // selected database, shown in the header (AC-1)
 
-	// Tick and Now are the clock. Zero values use tea.Tick and time.Now; tests
-	// pass their own so no test waits on real time.
-	Tick func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
-	Now  func() time.Time
+	// Clock is the source of time and ticks. Nil uses the real one; tests pass
+	// their own so no test waits on real time.
+	Clock Clock
 }
 
 // Model is the root model.
@@ -49,11 +62,8 @@ type Model struct {
 
 // New builds the root model around an executor.
 func New(exec executor.Executor, opts Options) Model {
-	if opts.Tick == nil {
-		opts.Tick = tea.Tick
-	}
-	if opts.Now == nil {
-		opts.Now = time.Now
+	if opts.Clock == nil {
+		opts.Clock = realClock{}
 	}
 	return Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState()}
 }

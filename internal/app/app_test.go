@@ -54,14 +54,19 @@ func run(t *testing.T, m tea.Model, msg tea.Msg) (tea.Model, bool) {
 	return m, quit
 }
 
-// noTick never schedules anything: old tests drain commands to completion, and
-// a real tea.Tick would sleep and re-arm forever.
-func noTick(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
+// noTick is a Clock that never schedules anything: old tests drain commands to
+// completion, and a real tea.Tick would sleep and re-arm forever.
+var noTick app.Clock = noClock{}
+
+type noClock struct{}
+
+func (noClock) Now() time.Time                                      { return time.Now() }
+func (noClock) Tick(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
 
 func start(t *testing.T, f *executor.Fake) tea.Model {
 	t.Helper()
 	testkit.Guard(t, f)
-	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Tick: noTick})
+	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: noTick})
 	// Init commands run once, as Bubble Tea does at startup.
 	if c := m.Init(); c != nil {
 		m, _ = run(t, m, c())
@@ -135,7 +140,7 @@ func TestNFR5_RendersAt80x24WithoutWindowSize(t *testing.T) {
 func TestNFR15_UpdateDoesNotCallRedis(t *testing.T) {
 	f := executor.NewFake()
 	f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
-	var m tea.Model = app.New(f, app.Options{Addr: "x", Tick: noTick})
+	var m tea.Model = app.New(f, app.Options{Addr: "x", Clock: noTick})
 	cmd := m.Init()
 	if cmd == nil {
 		t.Fatal("Init must return the PING command")
@@ -173,7 +178,7 @@ func TestAC1_HeaderShowsSelectedDatabase(t *testing.T) {
 	for _, db := range []int{0, 2} {
 		f := executor.NewFake()
 		f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
-		var m tea.Model = app.New(f, app.Options{Addr: "db.example:6380", DB: db, Tick: noTick})
+		var m tea.Model = app.New(f, app.Options{Addr: "db.example:6380", DB: db, Clock: noTick})
 		m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 		header := strings.Split(screen(m), "\n")[0]
 		want := "db.example:6380  db" + string(rune('0'+db))
