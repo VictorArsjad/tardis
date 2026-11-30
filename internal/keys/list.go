@@ -55,9 +55,9 @@ type item struct {
 	unsupported bool
 }
 
-// Model is the keys list.
-type Model struct {
-	exec    executor.Executor
+// scan is the state of one SCAN walk. restart starts a new walk and keeps
+// everything else (ticket 07 adds the filter here), so ctrl-r keeps the filter.
+type scan struct {
 	items   []item
 	seen    map[string]struct{}
 	cursor  string
@@ -65,31 +65,73 @@ type Model struct {
 	capped  bool
 	loading bool
 	loaded  bool // at least one page arrived
-	gen     int  // bumped by ctrl-r so a stale page is dropped
-	sel     int
-	top     int
-	w, h    int
+	gen     int  // bumped by restart so a stale page is dropped
+}
+
+func newScan() scan { return scan{seen: map[string]struct{}{}, cursor: "0"} }
+
+// restart begins a new walk from cursor 0 in a new generation.
+func (s scan) restart() scan {
+	s.items, s.seen = nil, map[string]struct{}{}
+	s.cursor = "0"
+	s.done, s.capped, s.loading, s.loaded = false, false, false, false
+	s.gen++
+	return s
+}
+
+// viewport is the selection and the window onto the items.
+type viewport struct {
+	sel, top int
+	w, h     int
+}
+
+func (v viewport) rows() int { return max(1, v.h-1) }
+
+func (v viewport) ensureVisible() viewport {
+	if v.sel < v.top {
+		v.top = v.sel
+	}
+	if v.sel >= v.top+v.rows() {
+		v.top = v.sel - v.rows() + 1
+	}
+	v.top = max(0, v.top)
+	return v
+}
+
+// scanReq is one page to load.
+type scanReq struct {
+	gen    int
+	cursor string
+	room   int  // how many more keys the list may take
+	auto   bool // background load, not caused by the user
+}
+
+// Model is the keys list.
+type Model struct {
+	exec executor.Executor
+	scan
+	viewport
 }
 
 // New returns an empty list; call Start to load the first page.
 func New(exec executor.Executor) Model {
-	return Model{exec: exec, seen: map[string]struct{}{}, cursor: "0", w: 78, h: 19}
+	return Model{exec: exec, scan: newScan(), viewport: viewport{w: 78, h: 19}}
 }
 
 // Resize sets the body size the list may draw in.
 func (m Model) Resize(w, h int) Model {
 	m.w, m.h = w, h
-	return m.ensureVisible()
+	m.viewport = m.viewport.ensureVisible()
+	return m
 }
 
-// Start loads the first page.
-// The page is Auto: the user did not ask for it.
+// Start loads the first page. The page is Auto: the user did not ask for it.
 func (m Model) Start() (Model, tea.Cmd) { return m.load(true) }
 
 // load starts a page; auto marks it as background, otherwise the user caused it.
 func (m Model) load(auto bool) (Model, tea.Cmd) {
 	m.loading = true
-	return m, loadPage(m.exec, m.gen, m.cursor, MaxKeys-len(m.items), auto)
+	return m, loadPage(m.exec, scanReq{gen: m.gen, cursor: m.cursor, room: MaxKeys - len(m.items), auto: auto})
 }
 
 func flash(text string) tea.Cmd { return func() tea.Msg { return FlashMsg{text} } }
@@ -151,9 +193,8 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 		}
 		return m.load(false)
 	case "ctrl+r":
-		gen := m.gen + 1
-		m = New(m.exec).Resize(m.w, m.h)
-		m.gen = gen
+		m.scan = m.scan.restart()
+		m.sel, m.top = 0, 0
 		return m.load(false)
 	case "enter":
 		if m.sel >= 0 && m.sel < len(m.items) && m.items[m.sel].unsupported {
@@ -164,20 +205,8 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.sel = max(0, min(m.sel, len(m.items)-1))
-	return m.ensureVisible(), nil
-}
-
-func (m Model) rows() int { return max(1, m.h-1) }
-
-func (m Model) ensureVisible() Model {
-	if m.sel < m.top {
-		m.top = m.sel
-	}
-	if m.sel >= m.top+m.rows() {
-		m.top = m.sel - m.rows() + 1
-	}
-	m.top = max(0, m.top)
-	return m
+	m.viewport = m.viewport.ensureVisible()
+	return m, nil
 }
 
 // View draws exactly h lines of w cells.
@@ -225,7 +254,8 @@ func pad(s string, w int) string {
 // loadPage runs one SCAN, then one pipeline of TYPE and TTL for its keys
 // (KEYS-3), then, for string keys only, one GETRANGE to tell a HyperLogLog
 // from a plain string. room caps how many keys are looked up.
-func loadPage(ex executor.Executor, gen int, cursor string, room int, auto bool) tea.Cmd {
+func loadPage(ex executor.Executor, req scanReq) tea.Cmd {
+	gen, cursor, room, auto := req.gen, req.cursor, req.room, req.auto
 	return func() tea.Msg {
 		ctx := context.Background()
 		var names []string
