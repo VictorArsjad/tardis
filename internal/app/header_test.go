@@ -1,0 +1,173 @@
+package app_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/VictorArsjad/tardis/internal/app"
+	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/testkit"
+)
+
+const infoReply = "# Server\r\nredis_version:7.4.1\r\n# Clients\r\nconnected_clients:3\r\n" +
+	"# Memory\r\nused_memory_human:1.00M\r\n# Replication\r\nrole:master\r\n"
+
+// clock is a hand-driven Tick and Now: scheduled ticks are recorded, not
+// slept on, and a test fires them when it wants.
+type clock struct {
+	now   time.Time
+	waits []time.Duration
+	fns   []func(time.Time) tea.Msg
+}
+
+func (c *clock) Tick(d time.Duration, fn func(time.Time) tea.Msg) tea.Cmd {
+	c.waits = append(c.waits, d)
+	c.fns = append(c.fns, fn)
+	return nil
+}
+func (c *clock) Now() time.Time { return c.now }
+
+// fire advances the clock by d and delivers the oldest pending tick.
+func (c *clock) fire(t *testing.T, m tea.Model, d time.Duration) tea.Model {
+	t.Helper()
+	if len(c.fns) == 0 {
+		t.Fatal("no tick is pending")
+	}
+	fn := c.fns[0]
+	c.fns, c.waits = c.fns[1:], c.waits[1:]
+	c.now = c.now.Add(d)
+	m, _ = run(t, m, fn(c.now))
+	return m
+}
+
+func headerFake() *executor.Fake {
+	f := executor.NewFake()
+	f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
+	f.Script("INFO", executor.Reply{Value: infoReply}, time.Millisecond)
+	f.Script("DBSIZE", executor.Reply{Value: int64(42)}, time.Millisecond)
+	return f
+}
+
+func startClock(t *testing.T, f *executor.Fake) (tea.Model, *clock) {
+	t.Helper()
+	testkit.Guard(t, f)
+	c := &clock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Tick: c.Tick, Now: c.Now})
+	m, _ = run(t, m, m.Init()())
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
+	return m, c
+}
+
+func headerLine(m tea.Model) string { return strings.Split(screen(m), "\n")[0] }
+
+func autoCount(f *executor.Fake, name string) int {
+	n := 0
+	for _, r := range f.Records() {
+		if r.Auto && r.Display == name {
+			n++
+		}
+	}
+	return n
+}
+
+func TestAC4_HeaderShowsAllFieldsFromInfoAndDbsize(t *testing.T) {
+	f := headerFake()
+	m, _ := startClock(t, f)
+	want := "127.0.0.1:6379  db0  Redis 7.4.1  master  keys 42  mem 1.00M  clients 3"
+	if got := headerLine(m); !strings.Contains(got, want) {
+		t.Errorf("header = %q\nwant it to contain %q", got, want)
+	}
+	if autoCount(f, "INFO") != 1 || autoCount(f, "DBSIZE") != 1 {
+		t.Errorf("INFO and DBSIZE must be sent once, as auto commands: %+v", f.Records())
+	}
+}
+
+func TestHEAD2_RefreshesEveryFiveSecondsWithTick(t *testing.T) {
+	f := headerFake()
+	m, c := startClock(t, f)
+	if len(c.waits) != 1 || c.waits[0] != 5*time.Second {
+		t.Fatalf("after the first refresh a 5s tick must be scheduled, got %v", c.waits)
+	}
+	f.Script("DBSIZE", executor.Reply{Value: int64(43)}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	if autoCount(f, "INFO") != 2 || autoCount(f, "DBSIZE") != 2 {
+		t.Errorf("a tick must refresh: %+v", f.Records())
+	}
+	if got := headerLine(m); !strings.Contains(got, "keys 43") {
+		t.Errorf("header = %q, want the new key count", got)
+	}
+	if len(c.waits) != 1 || c.waits[0] != 5*time.Second {
+		t.Errorf("the next tick must be scheduled, got %v", c.waits)
+	}
+}
+
+func TestHEAD2_RefreshPausesWhileDialogIsOpen(t *testing.T) {
+	f := headerFake()
+	m, c := startClock(t, f)
+	m, _ = run(t, m, app.DialogMsg{Open: true})
+	m = c.fire(t, m, 5*time.Second)
+	if autoCount(f, "INFO") != 1 {
+		t.Errorf("no refresh while a dialog is open, records: %+v", f.Records())
+	}
+	if len(c.fns) != 1 {
+		t.Fatalf("the tick must keep running while paused, pending = %d", len(c.fns))
+	}
+	m, _ = run(t, m, app.DialogMsg{Open: false})
+	_ = c.fire(t, m, 5*time.Second)
+	if autoCount(f, "INFO") != 2 {
+		t.Errorf("refresh must resume after the dialog closes, records: %+v", f.Records())
+	}
+}
+
+func TestHEAD3_FailedRefreshFlashesWarningAndKeepsStaleValues(t *testing.T) {
+	f := headerFake()
+	m, c := startClock(t, f)
+	f.Script("INFO", executor.Reply{Err: errors.New("LOADING Redis is loading")}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	got := headerLine(m)
+	for _, want := range []string{"keys 42", "clients 3", "(stale)", "LOADING Redis is loading"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("header = %q, want it to contain %q", got, want)
+		}
+	}
+	if !strings.HasSuffix(strings.TrimRight(got, " "), "loading") {
+		t.Errorf("flash must be at the right end: %q", got)
+	}
+	f.Script("INFO", executor.Reply{Value: infoReply}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	if got := headerLine(m); strings.Contains(got, "stale") {
+		t.Errorf("a good refresh clears stale: %q", got)
+	}
+}
+
+func TestHELP5_FlashDisappearsWhenItsTimeIsUp(t *testing.T) {
+	f := headerFake()
+	m, c := startClock(t, f)
+	f.Script("DBSIZE", executor.Reply{Err: errors.New("boom")}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second) // refresh fails, warn flash starts
+	if !strings.Contains(headerLine(m), "boom") {
+		t.Fatalf("flash not shown: %q", headerLine(m))
+	}
+	// One pending tick is the next refresh, the other is the flash expiry.
+	if len(c.waits) != 2 || c.waits[1] != 3*time.Second {
+		t.Fatalf("a repaint must be scheduled for when the flash ends, waits = %v", c.waits)
+	}
+	c.fns, c.waits = c.fns[1:], c.waits[1:] // drop the refresh tick; fire the flash one
+	m = c.fire(t, m, 3*time.Second)
+	if strings.Contains(headerLine(m), "boom") {
+		t.Errorf("flash must be gone after 3s: %q", headerLine(m))
+	}
+}
+
+func TestCMD1_AutoCommandsDoNotReplaceCommandBar(t *testing.T) {
+	f := headerFake()
+	m, _ := startClock(t, f)
+	lines := strings.Split(screen(m), "\n")
+	if got := strings.TrimSpace(lines[len(lines)-1]); !strings.HasPrefix(got, "PING") {
+		t.Errorf("command bar = %q, want the last user command, not INFO/DBSIZE", got)
+	}
+}

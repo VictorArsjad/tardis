@@ -31,6 +31,11 @@ var (
 type Options struct {
 	Addr string
 	DB   int // selected database, shown in the header (AC-1)
+
+	// Tick and Now are the clock. Zero values use tea.Tick and time.Now; tests
+	// pass their own so no test waits on real time.
+	Tick func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
+	Now  func() time.Time
 }
 
 // Model is the root model.
@@ -39,11 +44,18 @@ type Model struct {
 	opts Options
 	w, h int
 	last *executor.Record // last recorded command, nil before the first reply
+	hdr  headerState      // header values, refresh pause and flash queue (header.go)
 }
 
 // New builds the root model around an executor.
 func New(exec executor.Executor, opts Options) Model {
-	return Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight}
+	if opts.Tick == nil {
+		opts.Tick = tea.Tick
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	return Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState()}
 }
 
 type recordedMsg struct{ rec executor.Record }
@@ -55,15 +67,20 @@ func (m Model) call(c executor.Cmd) tea.Cmd {
 }
 
 func (m Model) Init() tea.Cmd {
-	return m.call(executor.Cmd{Args: []any{"PING"}})
+	return tea.Batch(m.call(executor.Cmd{Args: []any{"PING"}}), m.refresh())
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m2, cmd, ok := m.updateHeader(msg); ok {
+		return m2, cmd
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 	case recordedMsg:
-		m.last = &msg.rec
+		if !msg.rec.Auto { // background refreshes must not hide the user's command
+			m.last = &msg.rec
+		}
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
@@ -84,7 +101,7 @@ func (m Model) render() string {
 	frameH := max(3, m.h-3)
 	frame := frameStyle.Width(m.w).Height(frameH).MaxHeight(frameH).Render("")
 	return strings.Join([]string{
-		" " + headerStyle.Render(fmt.Sprintf("%s  db%d", m.opts.Addr, m.opts.DB)),
+		headerStyle.Render(m.headerLine()),
 		frame,
 		" " + hintStyle.Render("q quit"),
 		" " + cmdStyle.Render(m.commandBar()),
