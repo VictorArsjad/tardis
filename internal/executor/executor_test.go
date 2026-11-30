@@ -91,3 +91,37 @@ func TestNFR12_RecordsNeverHoldTheSessionSecret(t *testing.T) {
 		t.Error("reply error lost")
 	}
 }
+
+// KEYS-3: a pipeline's records share an id, so "one round trip" is observable.
+func TestPipelineRecordsShareAnID(t *testing.T) {
+	f := executor.NewFake(t)
+	f.ScriptFunc("TYPE", func(args []any) executor.Reply { return executor.Reply{Value: "hash"} })
+	f.Script("TTL", executor.Reply{Value: int64(5)}, 0)
+	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
+	ctx := context.Background()
+	f.Pipeline(ctx, []executor.Cmd{{Args: []any{"TYPE", "a"}}, {Args: []any{"TTL", "a"}}})
+	f.Do(ctx, executor.Cmd{Args: []any{"PING"}})
+	f.Pipeline(ctx, []executor.Cmd{{Args: []any{"TYPE", "b"}}})
+	r := f.Records()
+	if r[0].Pipeline == 0 || r[0].Pipeline != r[1].Pipeline {
+		t.Errorf("first pipeline records must share a non-zero id: %+v", r[:2])
+	}
+	if r[2].Pipeline != 0 {
+		t.Errorf("a single Do has pipeline id 0, got %d", r[2].Pipeline)
+	}
+	if r[3].Pipeline == r[0].Pipeline || r[3].Pipeline == 0 {
+		t.Errorf("second pipeline needs its own id: %+v", r)
+	}
+}
+
+// Records keep the full command; only Display is shortened (ticket 14 moves
+// the shortening to the log view).
+func TestRecordKeepsFullCommand(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("SET", executor.Reply{Value: "OK"}, 0)
+	long := strings.Repeat("x", 500)
+	res := f.Do(context.Background(), executor.Cmd{Args: []any{"SET", "k", long}})
+	if res.Record.Full != "SET k "+long {
+		t.Errorf("Full = %q", res.Record.Full)
+	}
+}

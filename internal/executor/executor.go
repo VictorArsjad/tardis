@@ -33,11 +33,15 @@ type Reply struct {
 type Record struct {
 	Time    time.Time
 	Display string // password redacted, long arguments shortened
-	OK      bool
-	Err     string
-	Items   int
-	Latency time.Duration
-	Auto    bool
+	Full    string // password redacted, arguments whole (for copying, ticket 14)
+	// Pipeline is shared by the records of one pipeline (one round trip);
+	// 0 means the command was sent alone.
+	Pipeline int
+	OK       bool
+	Err      string
+	Items    int
+	Latency  time.Duration
+	Auto     bool
 }
 
 // Result is a Reply plus the Record the call produced.
@@ -59,6 +63,15 @@ type recorder struct {
 	mu     sync.Mutex
 	recs   []Record
 	secret string
+	pipes  int
+}
+
+// nextPipeline returns a fresh pipeline id (never 0).
+func (r *recorder) nextPipeline() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pipes++
+	return r.pipes
 }
 
 // SetSecret registers the session password. From then on it is replaced by
@@ -71,16 +84,22 @@ func (r *recorder) SetSecret(s string) {
 }
 
 func (r *recorder) record(c Cmd, rep Reply, latency time.Duration) Result {
+	return r.recordIn(0, c, rep, latency)
+}
+
+func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) Result {
 	r.mu.Lock()
 	secret := r.secret
 	r.mu.Unlock()
 	rec := Record{
-		Time:    time.Now(),
-		Display: display(c.Args, secret),
-		OK:      rep.Err == nil,
-		Items:   countItems(rep.Value),
-		Latency: latency,
-		Auto:    c.Auto,
+		Time:     time.Now(),
+		Display:  display(c.Args, secret, maxArgDisplay),
+		Full:     display(c.Args, secret, 0),
+		Pipeline: pipe,
+		OK:       rep.Err == nil,
+		Items:    countItems(rep.Value),
+		Latency:  latency,
+		Auto:     c.Auto,
 	}
 	if rep.Err != nil {
 		rec.Err = mask(rep.Err.Error(), secret)
@@ -122,13 +141,13 @@ func countItems(v any) int {
 }
 
 // display renders args for humans: AUTH secrets are hidden and any argument
-// longer than maxArgDisplay is cut.
-func display(args []any, secret string) string {
+// longer than limit runes is cut (limit 0: never cut).
+func display(args []any, secret string, limit int) string {
 	parts := make([]string, len(args))
 	for i, a := range args {
 		s := mask(fmt.Sprint(a), secret)
-		if r := []rune(s); len(r) > maxArgDisplay {
-			s = string(r[:maxArgDisplay]) + "…"
+		if r := []rune(s); limit > 0 && len(r) > limit {
+			s = string(r[:limit]) + "…"
 		}
 		parts[i] = s
 	}

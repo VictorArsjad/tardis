@@ -19,6 +19,7 @@ type Fake struct {
 
 type scripted struct {
 	reply   Reply
+	fn      func(args []any) Reply // when set, computes the reply from the command
 	latency time.Duration
 }
 
@@ -48,23 +49,42 @@ func NewFake(t TB) *Fake {
 func (f *Fake) Script(name string, r Reply, latency time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.scripts[strings.ToUpper(name)] = scripted{r, latency}
+	f.scripts[strings.ToUpper(name)] = scripted{reply: r, latency: latency}
 }
 
-func (f *Fake) Do(_ context.Context, c Cmd) Result {
+// ScriptFunc sets a reply computed from the command's arguments (for SCAN
+// pages, per-key TYPE and TTL, ...). Latency recorded is 0.
+func (f *Fake) ScriptFunc(name string, fn func(args []any) Reply) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.scripts[strings.ToUpper(name)] = scripted{fn: fn}
+}
+
+func (f *Fake) reply(c Cmd) (Reply, time.Duration) {
 	f.mu.Lock()
 	s, ok := f.scripts[strings.ToUpper(fmt.Sprint(c.Args[0]))]
 	f.mu.Unlock()
-	if !ok {
-		return f.record(c, Reply{Err: errors.New("fake: no scripted reply")}, 0)
+	switch {
+	case !ok:
+		return Reply{Err: errors.New("fake: no scripted reply")}, 0
+	case s.fn != nil:
+		return s.fn(c.Args), s.latency
 	}
-	return f.record(c, s.reply, s.latency)
+	return s.reply, s.latency
 }
 
-func (f *Fake) Pipeline(ctx context.Context, cmds []Cmd) []Result {
+func (f *Fake) Do(_ context.Context, c Cmd) Result {
+	rep, lat := f.reply(c)
+	return f.record(c, rep, lat)
+}
+
+// Pipeline records one record per command, all sharing a pipeline id.
+func (f *Fake) Pipeline(_ context.Context, cmds []Cmd) []Result {
+	id := f.nextPipeline()
 	out := make([]Result, len(cmds))
 	for i, c := range cmds {
-		out[i] = f.Do(ctx, c)
+		rep, lat := f.reply(c)
+		out[i] = f.recordIn(id, c, rep, lat)
 	}
 	return out
 }
