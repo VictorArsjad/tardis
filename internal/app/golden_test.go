@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -18,9 +19,23 @@ func TestGolden_WalkingSkeleton(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			f := executor.NewFake()
 			f.Script("PING", executor.Reply{Value: "PONG"}, 1200*time.Microsecond)
+			f.Script("INFO", executor.Reply{Value: infoReply}, time.Millisecond)
+			f.Script("DBSIZE", executor.Reply{Value: int64(1204)}, time.Millisecond)
 			m := start(t, f)
 			m, _ = run(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			testkit.Golden(t, fmt.Sprintf("testdata/skeleton_%dx%d.golden", size[0], size[1]), screen(m)+"\n")
 		})
 	}
+}
+
+// Golden screen of a failed refresh: old values, (stale) and the warning flash
+// at the right end of the header (HEAD-3, HELP-5).
+func TestGolden_StaleHeaderWithFlash(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	f := headerFake()
+	m, c := startClock(t, f)
+	f.Script("INFO", executor.Reply{Err: errors.New("LOADING dataset")}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 100, Height: 12})
+	testkit.Golden(t, "testdata/header_stale_100x12.golden", screen(m)+"\n")
 }
