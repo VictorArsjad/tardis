@@ -74,7 +74,6 @@ func describe(ctx context.Context, ex executor.Executor, names []string) []item 
 	}
 	res := ex.Pipeline(ctx, cmds)
 	items := make([]item, len(names))
-	var strs []int
 	for i, n := range names {
 		it := item{name: n}
 		if r := res[2*i]; r.Err == nil {
@@ -86,21 +85,34 @@ func describe(ctx context.Context, ex executor.Executor, names []string) []item 
 				it.ttl, it.ttlKnown = secs, true
 			}
 		}
-		if it.typ == "string" {
-			strs = append(strs, i)
-		}
 		items[i] = it
 	}
-	if len(strs) > 0 {
-		probe := make([]executor.Cmd, len(strs))
-		for j, i := range strs {
-			probe[j] = executor.Cmd{Args: []any{"GETRANGE", names[i], 0, 3}, Auto: true}
-		}
-		for j, r := range ex.Pipeline(ctx, probe) {
-			if r.Err == nil && fmt.Sprint(r.Value) == "HYLL" {
-				items[strs[j]].unsupported = true
-			}
+	probeHLL(ctx, ex, items)
+	return items
+}
+
+// hllMagic starts every HyperLogLog value ("HYLL"); TYPE calls them "string".
+const hllMagic = "HYLL"
+
+// probeHLL marks the HyperLogLog keys among items as unsupported (AC-9). It
+// reads the first 4 bytes of each string key in a pipeline of its own: GETRANGE
+// on a key of another type fails with WRONGTYPE, so it may only be sent after
+// TYPE has said "string". Hence the second round trip per page.
+func probeHLL(ctx context.Context, ex executor.Executor, items []item) {
+	var strs []*item
+	var cmds []executor.Cmd
+	for i := range items {
+		if items[i].typ == "string" {
+			strs = append(strs, &items[i])
+			cmds = append(cmds, executor.Cmd{Args: []any{"GETRANGE", items[i].name, 0, len(hllMagic) - 1}, Auto: true})
 		}
 	}
-	return items
+	if len(cmds) == 0 {
+		return
+	}
+	for j, r := range ex.Pipeline(ctx, cmds) {
+		if r.Err == nil && fmt.Sprint(r.Value) == hllMagic {
+			strs[j].unsupported = true
+		}
+	}
 }
