@@ -116,8 +116,8 @@ func press(t *testing.T, m tea.Model, keys ...string) tea.Model {
 func scans(f *executor.Fake) []string {
 	var out []string
 	for _, r := range f.Records() {
-		if strings.HasPrefix(r.Display, "SCAN ") {
-			out = append(out, r.Display)
+		if strings.HasPrefix(r.Display(), "SCAN ") {
+			out = append(out, r.Display())
 		}
 	}
 	return out
@@ -153,7 +153,7 @@ func TestKEYS3_TypeAndTTLShareOnePipelinePerPage(t *testing.T) {
 	pipes := map[int][]string{}
 	for _, r := range f.Records() {
 		if r.Pipeline != 0 {
-			pipes[r.Pipeline] = append(pipes[r.Pipeline], r.Display)
+			pipes[r.Pipeline] = append(pipes[r.Pipeline], r.Display())
 		}
 	}
 	var typeTTL []string
@@ -282,8 +282,8 @@ func TestKEYS7_UnsupportedTypesLabelledAndFlashOnEnter(t *testing.T) {
 		t.Errorf("plain string flagged: %q", row)
 	}
 	for _, r := range f.Records() {
-		if strings.HasPrefix(r.Display, "GETRANGE") && !strings.HasPrefix(r.Display, "GETRANGE s ") && !strings.HasPrefix(r.Display, "GETRANGE hll ") {
-			t.Errorf("GETRANGE sent for a non-string key: %s", r.Display)
+		if strings.HasPrefix(r.Display(), "GETRANGE") && !strings.HasPrefix(r.Display(), "GETRANGE s ") && !strings.HasPrefix(r.Display(), "GETRANGE hll ") {
+			t.Errorf("GETRANGE sent for a non-string key: %s", r.Display())
 		}
 	}
 	m = press(t, m, "j", "enter")
@@ -413,7 +413,7 @@ func TestCMD3_KeysBackgroundCommandsAreAuto(t *testing.T) {
 	autoOf := func(from int) map[string]bool {
 		out := map[string]bool{}
 		for _, r := range f.Records()[from:] {
-			verb, _, _ := strings.Cut(r.Display, " ")
+			verb, _, _ := strings.Cut(r.Display(), " ")
 			if prev, seen := out[verb]; seen && prev != r.Auto {
 				t.Errorf("%s records disagree on Auto", verb)
 			}

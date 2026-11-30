@@ -8,13 +8,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // DefaultTimeout bounds every call that has no earlier deadline.
 const DefaultTimeout = 5 * time.Second
 
-// maxArgDisplay is the longest argument shown in a Record before shortening.
-const maxArgDisplay = 40
+// maxArgDisplay is the longest argument, in bytes, that Record.Display shows
+// before shortening it (CMD-4).
+const maxArgDisplay = 128
+
+// HistoryCap is how many records the history keeps; the oldest fall off (CMD-4).
+const HistoryCap = 5000
 
 // Cmd is one Redis command. Auto marks background calls (header refresh etc.)
 // as opposed to calls the user caused.
@@ -31,17 +36,39 @@ type Reply struct {
 
 // Record is one line of the command history.
 type Record struct {
-	Time    time.Time
-	Display string // password redacted, long arguments shortened
-	Full    string // password redacted, arguments whole (for copying, ticket 14)
+	Time time.Time
+	args []string // password redacted, arguments whole: Full and Display derive from it
+	OK   bool
+	Err  string
+	// Items is the reply's item count.
+	Items int
+	// Latency is the call's latency. Every record of a pipeline carries the
+	// pipeline's total latency (one round trip), so a log must not sum them.
+	Latency time.Duration
+	Auto    bool
 	// Pipeline is shared by the records of one pipeline (one round trip);
 	// 0 means the command was sent alone.
 	Pipeline int
-	OK       bool
-	Err      string
-	Items    int
-	Latency  time.Duration
-	Auto     bool
+}
+
+// Full is the whole command, password redacted, for copying (CMD-5).
+func (r Record) Full() string { return strings.Join(r.args, " ") }
+
+// Display is the command shortened for screens: every argument longer than
+// 128 bytes is cut (on a rune boundary) and ends in an ellipsis (CMD-4).
+func (r Record) Display() string {
+	parts := make([]string, len(r.args))
+	for i, a := range r.args {
+		if len(a) > maxArgDisplay {
+			cut := maxArgDisplay
+			for cut > 0 && !utf8.RuneStart(a[cut]) {
+				cut--
+			}
+			a = a[:cut] + "…"
+		}
+		parts[i] = a
+	}
+	return strings.Join(parts, " ")
 }
 
 // Result is a Reply plus the Record the call produced.
@@ -61,7 +88,8 @@ type Executor interface {
 // recorder is shared by every implementation so they record identically.
 type recorder struct {
 	mu     sync.Mutex
-	recs   []Record
+	recs   []Record // ring: grows to HistoryCap, then next overwrites the oldest
+	next   int
 	secret string
 	pipes  int
 }
@@ -93,8 +121,7 @@ func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) R
 	r.mu.Unlock()
 	rec := Record{
 		Time:     time.Now(),
-		Display:  display(c.Args, secret, maxArgDisplay),
-		Full:     display(c.Args, secret, 0),
+		args:     redact(c.Args, secret),
 		Pipeline: pipe,
 		OK:       rep.Err == nil,
 		Items:    countItems(rep.Value),
@@ -105,7 +132,12 @@ func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) R
 		rec.Err = mask(rep.Err.Error(), secret)
 	}
 	r.mu.Lock()
-	r.recs = append(r.recs, rec)
+	if len(r.recs) < HistoryCap {
+		r.recs = append(r.recs, rec)
+	} else {
+		r.recs[r.next] = rec
+		r.next = (r.next + 1) % HistoryCap
+	}
 	r.mu.Unlock()
 	return Result{Reply: rep, Record: rec}
 }
@@ -122,7 +154,7 @@ func mask(s, secret string) string {
 func (r *recorder) Records() []Record {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return append([]Record(nil), r.recs...)
+	return append(append([]Record(nil), r.recs[r.next:]...), r.recs[:r.next]...)
 }
 
 func countItems(v any) int {
@@ -140,21 +172,17 @@ func countItems(v any) int {
 	}
 }
 
-// display renders args for humans: AUTH secrets are hidden and any argument
-// longer than limit runes is cut (limit 0: never cut).
-func display(args []any, secret string, limit int) string {
+// redact renders args as strings with the session secret masked and AUTH
+// arguments hidden.
+func redact(args []any, secret string) []string {
 	parts := make([]string, len(args))
 	for i, a := range args {
-		s := mask(fmt.Sprint(a), secret)
-		if r := []rune(s); limit > 0 && len(r) > limit {
-			s = string(r[:limit]) + "…"
-		}
-		parts[i] = s
+		parts[i] = mask(fmt.Sprint(a), secret)
 	}
 	if len(parts) > 0 && strings.EqualFold(parts[0], "AUTH") {
 		for i := 1; i < len(parts); i++ {
 			parts[i] = "***"
 		}
 	}
-	return strings.Join(parts, " ")
+	return parts
 }

@@ -87,7 +87,7 @@ func headerRows(m tea.Model) []string {
 func autoCount(f *executor.Fake, name string) int {
 	n := 0
 	for _, r := range f.Records() {
-		if r.Auto && r.Display == name {
+		if r.Auto && r.Display() == name {
 			n++
 		}
 	}

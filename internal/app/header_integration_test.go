@@ -38,8 +38,8 @@ func TestAC4_HeaderFieldsFromRealServer(t *testing.T) {
 		}
 	}
 	for _, r := range ex.Records() {
-		if (r.Display == "INFO" || r.Display == "DBSIZE") && !r.Auto {
-			t.Errorf("%s must be an auto command: %+v", r.Display, r)
+		if (r.Display() == "INFO" || r.Display() == "DBSIZE") && !r.Auto {
+			t.Errorf("%s must be an auto command: %+v", r.Display(), r)
 		}
 	}
 }

@@ -47,8 +47,8 @@ func Forbidden(display string) bool {
 func ForbiddenIn(recs []Record) []string {
 	var out []string
 	for _, r := range recs {
-		if Forbidden(r.Display) {
-			out = append(out, r.Display)
+		if Forbidden(r.Display()) {
+			out = append(out, r.Display())
 		}
 	}
 	return out

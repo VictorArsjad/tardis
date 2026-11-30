@@ -85,8 +85,8 @@ func TestAC5_FirstPageAndMOnAMillionKeys(t *testing.T) {
 	scansSent := func() []string {
 		var s []string
 		for _, r := range ex.Records() {
-			if strings.HasPrefix(r.Display, "SCAN ") {
-				s = append(s, r.Display)
+			if strings.HasPrefix(r.Display(), "SCAN ") {
+				s = append(s, r.Display())
 			}
 		}
 		return s

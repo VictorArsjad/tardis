@@ -160,13 +160,13 @@ func (m Model) commandBar() string {
 	}
 	r := m.last
 	if !r.OK {
-		return fmt.Sprintf("%s   ✗ %s  %s", r.Display, r.Err, latency(r.Latency))
+		return fmt.Sprintf("%s   ✗ %s  %s", r.Display(), r.Err, latency(r.Latency))
 	}
 	noun := "items"
 	if r.Items == 1 {
 		noun = "item"
 	}
-	return fmt.Sprintf("%s   ✓ %d %s  %s", r.Display, r.Items, noun, latency(r.Latency))
+	return fmt.Sprintf("%s   ✓ %d %s  %s", r.Display(), r.Items, noun, latency(r.Latency))
 }
 
 func latency(d time.Duration) string {
