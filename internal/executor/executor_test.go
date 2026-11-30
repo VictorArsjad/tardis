@@ -78,3 +78,22 @@ func TestErrorRecord(t *testing.T) {
 		t.Errorf("record = %+v", res.Record)
 	}
 }
+
+func TestNFR12_RecordsNeverHoldTheSessionSecret(t *testing.T) {
+	f := executor.NewFake()
+	f.SetSecret("s3cret")
+	f.Script("HELLO", executor.Reply{Err: errors.New("WRONGPASS bad s3cret for user")}, 0)
+	res := f.Do(context.Background(), executor.Cmd{Args: []any{"HELLO", "3", "AUTH", "u", "s3cret"}})
+	for _, s := range []string{res.Record.Display, res.Record.Err, f.Records()[0].Display, f.Records()[0].Err} {
+		if strings.Contains(s, "s3cret") {
+			t.Errorf("record leaks the secret: %q", s)
+		}
+	}
+	if res.Record.Err == "" || !strings.Contains(res.Record.Err, "WRONGPASS") {
+		t.Errorf("error text should survive redaction: %q", res.Record.Err)
+	}
+	// The caller still sees the real reply error; only records are redacted.
+	if res.Err == nil {
+		t.Error("reply error lost")
+	}
+}

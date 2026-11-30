@@ -151,3 +151,17 @@ func TestQuitKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestAC1_HeaderShowsSelectedDatabase(t *testing.T) {
+	for _, db := range []int{0, 2} {
+		f := executor.NewFake()
+		f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
+		var m tea.Model = app.New(f, app.Options{Addr: "db.example:6380", DB: db})
+		m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+		header := strings.Split(screen(m), "\n")[0]
+		want := "db.example:6380  db" + string(rune('0'+db))
+		if !strings.Contains(header, want) {
+			t.Errorf("header = %q, want it to contain %q", header, want)
+		}
+	}
+}

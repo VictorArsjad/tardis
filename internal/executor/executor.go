@@ -56,26 +56,47 @@ type Executor interface {
 
 // recorder is shared by every implementation so they record identically.
 type recorder struct {
-	mu   sync.Mutex
-	recs []Record
+	mu     sync.Mutex
+	recs   []Record
+	secret string
+}
+
+// SetSecret registers the session password. From then on it is replaced by
+// *** in every Record's Display and Err (NFR-12, CMD-6), whichever command or
+// server message carried it.
+func (r *recorder) SetSecret(s string) {
+	r.mu.Lock()
+	r.secret = s
+	r.mu.Unlock()
 }
 
 func (r *recorder) record(c Cmd, rep Reply, latency time.Duration) Result {
+	r.mu.Lock()
+	secret := r.secret
+	r.mu.Unlock()
 	rec := Record{
 		Time:    time.Now(),
-		Display: display(c.Args),
+		Display: display(c.Args, secret),
 		OK:      rep.Err == nil,
 		Items:   countItems(rep.Value),
 		Latency: latency,
 		Auto:    c.Auto,
 	}
 	if rep.Err != nil {
-		rec.Err = rep.Err.Error()
+		rec.Err = mask(rep.Err.Error(), secret)
 	}
 	r.mu.Lock()
 	r.recs = append(r.recs, rec)
 	r.mu.Unlock()
 	return Result{Reply: rep, Record: rec}
+}
+
+// mask replaces the session secret in s by ***.
+func mask(s, secret string) string {
+	if secret == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, secret, "***")
 }
 
 // Records returns a copy of the history, oldest first.
@@ -102,10 +123,10 @@ func countItems(v any) int {
 
 // display renders args for humans: AUTH secrets are hidden and any argument
 // longer than maxArgDisplay is cut.
-func display(args []any) string {
+func display(args []any, secret string) string {
 	parts := make([]string, len(args))
 	for i, a := range args {
-		s := fmt.Sprint(a)
+		s := mask(fmt.Sprint(a), secret)
 		if r := []rune(s); len(r) > maxArgDisplay {
 			s = string(r[:maxArgDisplay]) + "…"
 		}
