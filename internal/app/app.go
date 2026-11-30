@@ -133,6 +133,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
+			m.keys.Stop()
 			return m, tea.Quit
 		}
 		m.flash = ""

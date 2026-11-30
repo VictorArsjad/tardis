@@ -12,12 +12,14 @@ import (
 // loadPage runs one SCAN, then one pipeline of TYPE and TTL for its keys
 // (KEYS-3), then, for string keys only, one GETRANGE to tell a HyperLogLog
 // from a plain string. room caps how many keys are looked up.
-func loadPage(ex executor.Executor, req scanReq) tea.Cmd {
+func loadPage(ctx context.Context, ex executor.Executor, req scanReq) tea.Cmd {
 	gen, cursor, room, auto := req.gen, req.cursor, req.room, req.auto
 	return func() tea.Msg {
-		ctx := context.Background()
 		var names []string
 		for range maxEmptyPages {
+			if ctx.Err() != nil {
+				return PageMsg{gen: gen, canceled: true}
+			}
 			res := ex.Do(ctx, executor.Cmd{Args: []any{"SCAN", cursor, "COUNT", scanCount}, Auto: auto})
 			if res.Err != nil {
 				return PageMsg{gen: gen, err: res.Err}
@@ -31,10 +33,15 @@ func loadPage(ex executor.Executor, req scanReq) tea.Cmd {
 				break
 			}
 		}
+		if ctx.Err() != nil {
+			return PageMsg{gen: gen, canceled: true}
+		}
 		if len(names) > room {
 			names = names[:max(0, room)]
 		}
-		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, names)}
+		// A sparse keyspace can answer maxEmptyPages empty pages in a row.
+		sparse := len(names) == 0 && cursor != "0"
+		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, names), sparse: sparse}
 	}
 }
 

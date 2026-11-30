@@ -1,6 +1,7 @@
 package keys
 
 import (
+	"context"
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
@@ -36,6 +37,9 @@ type PageMsg struct {
 	items  []item
 	cursor string
 	err    error
+	// canceled: the walk was stopped (ctrl-r, quit); sparse: it gave up after
+	// maxEmptyPages empty pages and the user should press m.
+	canceled, sparse bool
 }
 
 type item struct {
@@ -55,14 +59,18 @@ type scan struct {
 	done    bool // SCAN returned cursor 0
 	capped  bool
 	loading bool
-	loaded  bool // at least one page arrived
-	gen     int  // bumped by restart so a stale page is dropped
+	loaded  bool               // at least one page arrived
+	gen     int                // bumped by restart so a stale page is dropped
+	cancel  context.CancelFunc // stops the page in flight (restart, quit)
 }
 
 func newScan() scan { return scan{seen: map[string]struct{}{}, cursor: "0"} }
 
 // restart begins a new walk from cursor 0 in a new generation.
 func (s scan) restart() scan {
+	if s.cancel != nil {
+		s.cancel()
+	}
 	s.items, s.seen = nil, map[string]struct{}{}
 	s.cursor = "0"
 	s.done, s.capped, s.loading, s.loaded = false, false, false, false
@@ -121,8 +129,17 @@ func (m Model) Start() (Model, tea.Cmd) { return m.load(true) }
 
 // load starts a page; auto marks it as background, otherwise the user caused it.
 func (m Model) load(auto bool) (Model, tea.Cmd) {
+	var ctx context.Context
+	ctx, m.cancel = context.WithCancel(context.Background())
 	m.loading = true
-	return m, loadPage(m.exec, scanReq{gen: m.gen, cursor: m.cursor, room: MaxKeys - len(m.items), auto: auto})
+	return m, loadPage(ctx, m.exec, scanReq{gen: m.gen, cursor: m.cursor, room: MaxKeys - len(m.items), auto: auto})
+}
+
+// Stop cancels the page in flight; the root model calls it on quit.
+func (m Model) Stop() {
+	if m.cancel != nil {
+		m.cancel()
+	}
 }
 
 func flash(text string) tea.Cmd { return func() tea.Msg { return FlashMsg{text} } }
@@ -142,6 +159,10 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.loading = false
+	m.Stop() // the page is in: release its context
+	if p.canceled {
+		return m, nil
+	}
 	if p.err != nil {
 		return m, flash("SCAN failed: " + p.err.Error())
 	}
@@ -158,6 +179,9 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 	}
 	m.cursor = p.cursor
 	m.done = p.cursor == "0"
+	if p.sparse {
+		return m, flash("no keys in this stretch, press m")
+	}
 	if !m.done && len(m.items) >= MaxKeys {
 		m.capped = true
 		return m, flash(CappedText)

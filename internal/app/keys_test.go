@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
 
@@ -465,5 +466,41 @@ func TestKEYS2_NoScanWhenPingFails(t *testing.T) {
 	}
 	if !strings.Contains(lastLines(screen(m), 1), "✗ NOAUTH") {
 		t.Errorf("the failed PING should show in the command bar:\n%s", screen(m))
+	}
+}
+
+// While a page is loading the list says so.
+func TestKEYS2_ScanningShownWhileLoading(t *testing.T) {
+	f := executor.NewFake(t)
+	(&db{names: numbered(3)}).install(f)
+	var m tea.Model = app.New(f, app.Options{Addr: "x", Clock: noTick})
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	ping := m.Init()().(tea.BatchMsg)[0] // Init also starts the header refresh
+	m, load := m.Update(ping())          // the PING reply starts the page load; hold it back
+	if load == nil || !strings.Contains(screen(m), "scanning…") {
+		t.Fatalf("a loading list should show scanning…:\n%s", screen(m))
+	}
+	m, _ = run(t, m, load())
+	if strings.Contains(screen(m), "scanning…") || !strings.Contains(screen(m), "key:00000") {
+		t.Errorf("scanning… should go once the page is in:\n%s", screen(m))
+	}
+}
+
+// A sparse keyspace can answer 100 empty pages in a row; the walk stops there
+// and tells the user to press m.
+func TestKEYS2_EmptyPageBoundFlashesPressM(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
+	f.Script("SCAN", executor.Reply{Value: []any{"7", []any{}}}, 0)
+	m := start(t, f)
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if n := len(scans(f)); n != 100 {
+		t.Errorf("sent %d SCANs, want the bound of 100", n)
+	}
+	if !strings.Contains(screen(m), "no keys in this stretch, press m") {
+		t.Errorf("flash missing:\n%s", screen(m))
+	}
+	if strings.Contains(screen(m), "scanning…") {
+		t.Error("still scanning after the bound")
 	}
 }

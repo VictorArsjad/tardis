@@ -18,7 +18,12 @@ func (m Model) View() string {
 	line := func(name, typ, ttl string) string {
 		return " " + pad(name, kw) + " " + pad(typ, typeW) + " " + pad(ttl, ttlW)
 	}
-	lines := []string{headStyle.Render(pad(line("KEY", "TYPE", "TTL"), m.w))}
+	head := pad(line("KEY", "TYPE", "TTL"), m.w)
+	if m.loading {
+		const note = " scanning…"
+		head = ansi.Truncate(head, m.w-ansi.StringWidth(note), "") + note
+	}
+	lines := []string{headStyle.Render(head)}
 	for i := m.top; i < min(len(m.items), m.top+m.rows()); i++ {
 		it := m.items[i]
 		typ, ttl := it.typ, "?"
