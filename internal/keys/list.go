@@ -101,8 +101,9 @@ func (v viewport) ensureVisible() viewport {
 type scanReq struct {
 	gen    int
 	cursor string
-	room   int  // how many more keys the list may take
-	auto   bool // background load, not caused by the user
+	room   int                 // how many more keys the list may take
+	auto   bool                // background load, not caused by the user
+	seen   map[string]struct{} // keys already listed; read only
 }
 
 // Model is the keys list.
@@ -132,7 +133,7 @@ func (m Model) load(auto bool) (Model, tea.Cmd) {
 	var ctx context.Context
 	ctx, m.cancel = context.WithCancel(context.Background())
 	m.loading = true
-	return m, loadPage(ctx, m.exec, scanReq{gen: m.gen, cursor: m.cursor, room: MaxKeys - len(m.items), auto: auto})
+	return m, loadPage(ctx, m.exec, scanReq{gen: m.gen, cursor: m.cursor, room: MaxKeys - len(m.items), auto: auto, seen: m.seen})
 }
 
 // Stop cancels the page in flight; the root model calls it on quit.
@@ -189,6 +190,14 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 	return m, nil
 }
 
+// current is the selected item, if the list has one.
+func (m Model) current() (item, bool) {
+	if m.sel < 0 || m.sel >= len(m.items) {
+		return item{}, false
+	}
+	return m.items[m.sel], true
+}
+
 func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 	switch k.String() {
 	case "j", "down":
@@ -212,8 +221,8 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.sel, m.top = 0, 0
 		return m.load(false)
 	case "enter":
-		if m.sel >= 0 && m.sel < len(m.items) && m.items[m.sel].unsupported {
-			return m, flash(fmt.Sprintf("%s has an unsupported type; tardis cannot open it", EscapeName(m.items[m.sel].name)))
+		if it, ok := m.current(); ok && it.unsupported {
+			return m, flash(fmt.Sprintf("%s has an unsupported type; tardis cannot open it", EscapeName(it.name)))
 		}
 		return m, nil
 	default:

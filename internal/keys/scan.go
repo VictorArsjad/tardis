@@ -13,7 +13,7 @@ import (
 // (KEYS-3), then, for string keys only, one GETRANGE to tell a HyperLogLog
 // from a plain string. room caps how many keys are looked up.
 func loadPage(ctx context.Context, ex executor.Executor, req scanReq) tea.Cmd {
-	gen, cursor, room, auto := req.gen, req.cursor, req.room, req.auto
+	gen, cursor, room, auto, seen := req.gen, req.cursor, req.room, req.auto, req.seen
 	return func() tea.Msg {
 		var names []string
 		for range maxEmptyPages {
@@ -36,11 +36,11 @@ func loadPage(ctx context.Context, ex executor.Executor, req scanReq) tea.Cmd {
 		if ctx.Err() != nil {
 			return PageMsg{gen: gen, canceled: true}
 		}
+		sparse := len(names) == 0 && cursor != "0" // maxEmptyPages empty pages in a row
+		names = unseen(names, seen)
 		if len(names) > room {
 			names = names[:max(0, room)]
 		}
-		// A sparse keyspace can answer maxEmptyPages empty pages in a row.
-		sparse := len(names) == 0 && cursor != "0"
 		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, names), sparse: sparse}
 	}
 }
@@ -115,4 +115,17 @@ func probeHLL(ctx context.Context, ex executor.Executor, items []item) {
 			strs[j].unsupported = true
 		}
 	}
+}
+
+// unseen drops the names already in the list (SCAN may repeat a key), so a
+// repeat costs no TYPE or TTL. seen is only read: while a page loads, nothing
+// else writes it (restart swaps in a new map).
+func unseen(names []string, seen map[string]struct{}) []string {
+	out := names[:0:0]
+	for _, n := range names {
+		if _, dup := seen[n]; !dup {
+			out = append(out, n)
+		}
+	}
+	return out
 }

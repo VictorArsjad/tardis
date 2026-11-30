@@ -504,3 +504,20 @@ func TestKEYS2_EmptyPageBoundFlashesPressM(t *testing.T) {
 		t.Error("still scanning after the bound")
 	}
 }
+
+// A key SCAN repeats is not looked up again: no TYPE, TTL or GETRANGE for it.
+func TestKEYS3_DuplicateKeysCostNoLookups(t *testing.T) {
+	m, f := startKeys(t, &db{names: numbered(205), dups: true})
+	press(t, m, "m")
+	for _, verb := range []string{"TYPE", "TTL", "GETRANGE"} {
+		n := 0
+		for _, r := range f.Records() {
+			if strings.HasPrefix(r.Display(), verb+" key:00199") {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s key:00199 sent %d times, want 1", verb, n)
+		}
+	}
+}
