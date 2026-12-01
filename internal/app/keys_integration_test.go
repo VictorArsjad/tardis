@@ -65,7 +65,7 @@ func realApp(t *testing.T, db int) (tea.Model, *executor.Redis) {
 	ex := executor.NewRedis(redis.NewClient(&redis.Options{Addr: testkit.Server(t, testkit.EnvRedis), DB: db}))
 	t.Cleanup(func() { ex.Close() })
 	testkit.Guard(t, ex)
-	var m tea.Model = app.New(ex, app.Options{Addr: "test", DB: db})
+	var m tea.Model = app.New(ex, app.Options{Addr: "test", DB: db, Clock: noTick})
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
 	m, _ = run(t, m, m.Init()())
 	return m, ex
@@ -139,10 +139,9 @@ func BenchmarkAC5_FirstPage(b *testing.B) {
 	defer ex.Close()
 	b.ResetTimer()
 	for b.Loop() {
-		var m tea.Model = app.New(ex, app.Options{Addr: "bench", DB: dbMillion})
-		c := m.Init()
-		msg := c() // PING
-		m, c = m.Update(msg)
+		var m tea.Model = app.New(ex, app.Options{Addr: "bench", DB: dbMillion, Clock: noTick})
+		ping := m.Init()().(tea.BatchMsg)[0] // the header refresh is not timed
+		m, c := m.Update(ping())
 		if msg := c(); msg != nil { // SCAN + TYPE/TTL + GETRANGE
 			m.Update(msg)
 		}

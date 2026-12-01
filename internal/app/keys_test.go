@@ -521,3 +521,22 @@ func TestKEYS3_DuplicateKeysCostNoLookups(t *testing.T) {
 		}
 	}
 }
+
+// The keys list fills the frame under both header layouts: after G the last
+// key sits on the row right above the bottom border.
+func TestHEAD1_KeysListFillsTheFrameUnderEitherHeader(t *testing.T) {
+	for _, rows := range []int{23, 24, 30} {
+		m, _ := startKeys(t, &db{names: numbered(100)})
+		m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: rows})
+		m = press(t, m, "G")
+		lines := strings.Split(screen(m), "\n")
+		if len(lines) != rows {
+			t.Errorf("%d rows: screen has %d lines", rows, len(lines))
+			continue
+		}
+		last, bottom := lines[rows-4], lines[rows-3]
+		if !strings.Contains(last, "key:00099") || !strings.HasPrefix(bottom, "╰") {
+			t.Errorf("%d rows: want key:00099 right above the bottom border:\n%s", rows, strings.Join(lines, "\n"))
+		}
+	}
+}
