@@ -306,7 +306,7 @@ The keys list stays visible and dimmed around the box.
 
 ```
  127.0.0.1:6379  db0  Redis 7.4.1  master  keys 42  mem 1.00M  clients 3
-╭─ db0 ─────────────────────────────────────────────────────────────────────────────╮
+╭─ db0 ────────────────────────────────────────────────────────────────────────────╮
 │ KEY   ┌─ Help: keys list ──────────────────────────────────────────────────┐     │
 │ sessi │ KEY      ACTION               REDIS COMMAND                        │     │
 │ user: │ Enter    open key             TYPE, HLEN/LLEN/…, HSCAN/LRANGE/…    │     │
@@ -323,7 +323,7 @@ The keys list stays visible and dimmed around the box.
 │ item: │ (MEMORY USAGE unavailable here: size column hidden)                │     │
 │ item: │ j/k scroll   Esc close                                             │     │
 │ item: └────────────────────────────────────────────────────────────────────┘     │
-╰───────────────────────────────────────────────────────────────────────────────────╯
+╰──────────────────────────────────────────────────────────────────────────────────╯
  j/k move  Enter open  / filter  : command  ? help  :q quit
 ```
 
