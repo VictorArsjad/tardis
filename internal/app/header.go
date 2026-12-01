@@ -143,26 +143,31 @@ func lineCount(s string) int {
 	return strings.Count(s, "\n") + 1
 }
 
-// rightColumn is rows lines: the flash (the last line is left to (stale) while
-// stale) and (stale) on the last line. Continuation lines sit under the flash text, two
-// columns right of its icon.
+// iconWidth is the flash icon plus the space after it. Wrapped lines are
+// iconWidth narrower and continuation lines are indented by iconWidth, so all
+// flash text lines up.
+const iconWidth = 2
+
+// rightColumn is nrows lines: the flash wrapped over them, and (stale) on the
+// last line. While stale the flash gets one line fewer.
 func (m Model) rightColumn(width, nrows int) []string {
-	rows := make([]string, nrows)
-	lines := nrows
+	flashRows := nrows
 	if m.hdr.state.Stale {
-		lines--
-		rows[nrows-1] = staleStyle.Render("(stale)")
+		flashRows--
 	}
-	if f, ok := m.hdr.flash.Front(); ok && width > 2 {
+	rows := make([]string, nrows)
+	if f, ok := m.hdr.flash.Front(); ok && width > iconWidth {
 		look := flashLooks[f.Level]
-		st := look.style
-		for i, l := range layout.Wrap(f.Text, width-2, lines) {
+		for i, l := range layout.Wrap(f.Text, width-iconWidth, flashRows) {
 			if i == 0 {
-				rows[0] = st.Render(look.icon) + " " + st.Render(l)
+				rows[i] = look.style.Render(look.icon) + " " + look.style.Render(l)
 			} else {
-				rows[i] = "  " + st.Render(l)
+				rows[i] = strings.Repeat(" ", iconWidth) + look.style.Render(l)
 			}
 		}
+	}
+	if m.hdr.state.Stale {
+		rows[nrows-1] = staleStyle.Render("(stale)")
 	}
 	return rows
 }
