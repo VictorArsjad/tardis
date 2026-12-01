@@ -29,5 +29,5 @@ func (m Model) topBorder() string {
 
 // frame is the bordered body, height screen lines including both borders.
 func (m Model) frame(height int) string {
-	return m.topBorder() + "\n" + frameStyle.Width(m.w).Height(height-1).MaxHeight(height-1).Render("")
+	return m.topBorder() + "\n" + frameStyle.Width(m.w).Height(height-1).MaxHeight(height-1).Render(m.keys.View())
 }

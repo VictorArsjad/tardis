@@ -1,0 +1,410 @@
+package app_test
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/VictorArsjad/tardis/internal/executor"
+)
+
+// reverseOn matches an SGR sequence that switches reverse video on.
+var reverseOn = regexp.MustCompile(`\x1b\[[0-9;]*\b7[0-9;]*m`)
+
+// db is a scripted keyspace: SCAN pages through names, TYPE/TTL/GETRANGE
+// answer per key.
+type db struct {
+	names []string
+	types map[string]string // default "string"
+	ttls  map[string]int64  // default -1
+	hll   map[string]bool
+	dups  bool // every page repeats the previous page's last key
+}
+
+func numbered(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("key:%05d", i)
+	}
+	return out
+}
+
+func (d *db) install(f *executor.Fake) {
+	scriptServer(f)
+	f.ScriptFunc("SCAN", func(args []any) executor.Reply {
+		cur, _ := strconv.Atoi(fmt.Sprint(args[1]))
+		count, _ := strconv.Atoi(fmt.Sprint(args[3]))
+		end := min(cur+count, len(d.names))
+		page := []any{}
+		if d.dups && cur > 0 {
+			page = append(page, d.names[cur-1])
+		}
+		for _, n := range d.names[cur:end] {
+			page = append(page, n)
+		}
+		next := "0"
+		if end < len(d.names) {
+			next = strconv.Itoa(end)
+		}
+		return executor.Reply{Value: []any{next, page}}
+	})
+	f.ScriptFunc("TYPE", func(args []any) executor.Reply {
+		if t, ok := d.types[fmt.Sprint(args[1])]; ok {
+			return executor.Reply{Value: t}
+		}
+		return executor.Reply{Value: "string"}
+	})
+	f.ScriptFunc("TTL", func(args []any) executor.Reply {
+		if t, ok := d.ttls[fmt.Sprint(args[1])]; ok {
+			return executor.Reply{Value: t}
+		}
+		return executor.Reply{Value: int64(-1)}
+	})
+	f.ScriptFunc("GETRANGE", func(args []any) executor.Reply {
+		if d.hll[fmt.Sprint(args[1])] {
+			return executor.Reply{Value: "HYLL"}
+		}
+		return executor.Reply{Value: "abc"}
+	})
+}
+
+// scriptServer answers what the app asks besides the keys: PING and the
+// header's INFO and DBSIZE, so no header warning gets in the way.
+func scriptServer(f *executor.Fake) {
+	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
+	f.Script("INFO", executor.Reply{Value: infoReply}, 0)
+	f.Script("DBSIZE", executor.Reply{Value: int64(1204)}, 0)
+}
+
+func startKeys(t *testing.T, d *db) (tea.Model, *executor.Fake) {
+	t.Helper()
+	f := executor.NewFake(t)
+	d.install(f)
+	m := start(t, f)
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	return m, f
+}
+
+func press(t *testing.T, m tea.Model, keys ...string) tea.Model {
+	t.Helper()
+	for _, k := range keys {
+		var msg tea.KeyPressMsg
+		switch k {
+		case "ctrl+r":
+			msg = tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}
+		case "up":
+			msg = tea.KeyPressMsg{Code: tea.KeyUp}
+		case "down":
+			msg = tea.KeyPressMsg{Code: tea.KeyDown}
+		case "enter":
+			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+		default:
+			r := []rune(k)[0]
+			msg = tea.KeyPressMsg{Code: r, Text: k}
+		}
+		m, _ = run(t, m, msg)
+	}
+	return m
+}
+
+// scans returns the displays of every SCAN sent.
+func scans(f *executor.Fake) []string {
+	var out []string
+	for _, r := range f.Records() {
+		if strings.HasPrefix(r.Display, "SCAN ") {
+			out = append(out, r.Display)
+		}
+	}
+	return out
+}
+
+func rowWith(out, s string) string {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, s) {
+			return l
+		}
+	}
+	return ""
+}
+
+func TestKEYS2_FirstPageIsOneScanCount200(t *testing.T) {
+	m, f := startKeys(t, &db{names: numbered(500)})
+	if got := scans(f); len(got) != 1 || got[0] != "SCAN 0 COUNT 200" {
+		t.Fatalf("scans = %v", got)
+	}
+	out := screen(m)
+	if !strings.Contains(out, "key:00000") || strings.Contains(out, "key:00200") {
+		t.Errorf("first page not shown:\n%s", out)
+	}
+	for _, h := range []string{"KEY", "TYPE", "TTL"} {
+		if !strings.Contains(out, h) {
+			t.Errorf("column header %s missing:\n%s", h, out)
+		}
+	}
+	lines := strings.Split(out, "\n")
+	if got := strings.TrimSpace(lines[len(lines)-1]); !strings.HasPrefix(got, "SCAN 0 COUNT 200") {
+		t.Errorf("command bar = %q", got)
+	}
+}
+
+func TestKEYS3_TypeAndTTLShareOnePipelinePerPage(t *testing.T) {
+	_, f := startKeys(t, &db{names: numbered(3)})
+	pipes := map[int][]string{}
+	for _, r := range f.Records() {
+		if r.Pipeline != 0 {
+			pipes[r.Pipeline] = append(pipes[r.Pipeline], r.Display)
+		}
+	}
+	var typeTTL []string
+	for _, cmds := range pipes {
+		if strings.HasPrefix(cmds[0], "TYPE") {
+			typeTTL = cmds
+		}
+	}
+	want := "TYPE key:00000,TTL key:00000,TYPE key:00001,TTL key:00001,TYPE key:00002,TTL key:00002"
+	if got := strings.Join(typeTTL, ","); got != want {
+		t.Errorf("TYPE+TTL pipeline = %q, want %q", got, want)
+	}
+}
+
+func TestKEYS5_TTLColumn(t *testing.T) {
+	d := &db{
+		names: []string{"a", "b", "c"},
+		types: map[string]string{"b": "hash", "c": "zset"},
+		ttls:  map[string]int64{"b": 7200},
+	}
+	m, _ := startKeys(t, d)
+	out := screen(m)
+	for key, want := range map[string][]string{
+		"a": {"string", "-1 (none)"}, "b": {"hash", "7200 (2h)"}, "c": {"zset", "-1 (none)"},
+	} {
+		row := rowWith(out, " "+key+" ")
+		if row == "" {
+			row = rowWith(out, key+"  ")
+		}
+		for _, w := range want {
+			if !strings.Contains(row, w) {
+				t.Errorf("row for %s = %q, want %q", key, row, w)
+			}
+		}
+	}
+}
+
+func TestKEYS8_MLoadsNextPageFromReturnedCursor(t *testing.T) {
+	m, f := startKeys(t, &db{names: numbered(450)})
+	m = press(t, m, "G")
+	if !strings.Contains(screen(m), "key:00199") {
+		t.Fatalf("G should reach the last loaded key:\n%s", screen(m))
+	}
+	m = press(t, m, "m", "G")
+	if got := scans(f); len(got) != 2 || got[1] != "SCAN 200 COUNT 200" {
+		t.Errorf("scans = %v", got)
+	}
+	if !strings.Contains(screen(m), "key:00399") {
+		t.Errorf("second page not appended:\n%s", screen(m))
+	}
+}
+
+func TestKEYS8_MAtEndOfKeyspaceSendsNothing(t *testing.T) {
+	m, f := startKeys(t, &db{names: numbered(5)})
+	press(t, m, "m")
+	if got := scans(f); len(got) != 1 {
+		t.Errorf("cursor 0 means done, scans = %v", got)
+	}
+}
+
+func TestKEYS8_CtrlRRestartsFromCursorZero(t *testing.T) {
+	m, f := startKeys(t, &db{names: numbered(450)})
+	m = press(t, m, "m", "ctrl+r", "G")
+	got := scans(f)
+	if len(got) != 3 || got[2] != "SCAN 0 COUNT 200" {
+		t.Errorf("scans = %v", got)
+	}
+	out := screen(m)
+	if !strings.Contains(out, "key:00199") || strings.Contains(out, "key:00200") {
+		t.Errorf("list should hold only the first page again:\n%s", out)
+	}
+}
+
+func TestKEYS9_ListCappedAt10000WithFlash(t *testing.T) {
+	m, f := startKeys(t, &db{names: numbered(10600)})
+	for i := 0; i < 60; i++ {
+		m = press(t, m, "m")
+	}
+	if out := screen(m); !strings.Contains(out, "list capped, narrow your filter") {
+		t.Errorf("flash missing:\n%s", out)
+	}
+	m = press(t, m, "G")
+	if out := screen(m); !strings.Contains(out, "key:09999") || strings.Contains(out, "key:10000") {
+		t.Errorf("list should stop at 10,000 keys:\n%s", out)
+	}
+	n := len(scans(f))
+	m = press(t, m, "m")
+	if !strings.Contains(screen(m), "list capped") {
+		t.Error("m past the cap should repeat the flash")
+	}
+	if len(scans(f)) != n {
+		t.Error("m past the cap must not send another SCAN")
+	}
+}
+
+func TestKEYS10_NonUTF8NameEscapedAndSelectable(t *testing.T) {
+	bin := "bin\xff\x00z"
+	m, _ := startKeys(t, &db{names: []string{"a", bin, "c"}})
+	m = press(t, m, "j")
+	row := rowWith(rawScreen(m), `bin\xff\x00z`)
+	if row == "" {
+		t.Fatalf("escaped name not shown:\n%s", screen(m))
+	}
+	if !reverseOn.MatchString(row) {
+		t.Errorf("escaped key should be the selected row: %q", row)
+	}
+	if strings.ContainsAny(screen(m), "\xff\x00") {
+		t.Error("raw bytes leaked to the screen")
+	}
+}
+
+func TestKEYS7_UnsupportedTypesLabelledAndFlashOnEnter(t *testing.T) {
+	d := &db{
+		names: []string{"s", "mod", "hll"},
+		types: map[string]string{"mod": "ReJSON-RL"},
+		hll:   map[string]bool{"hll": true},
+	}
+	m, f := startKeys(t, d)
+	out := screen(m)
+	for _, k := range []string{"mod", "hll"} {
+		if row := rowWith(out, k); !strings.Contains(row, "unsupported type") {
+			t.Errorf("%s row = %q, want unsupported type", k, row)
+		}
+	}
+	if row := rowWith(out, "string"); strings.Contains(row, "unsupported") {
+		t.Errorf("plain string flagged: %q", row)
+	}
+	for _, r := range f.Records() {
+		if strings.HasPrefix(r.Display, "GETRANGE") && !strings.HasPrefix(r.Display, "GETRANGE s ") && !strings.HasPrefix(r.Display, "GETRANGE hll ") {
+			t.Errorf("GETRANGE sent for a non-string key: %s", r.Display)
+		}
+	}
+	m = press(t, m, "j", "enter")
+	if !strings.Contains(screen(m), "unsupported type") || !strings.Contains(lastLines(screen(m), 2), "unsupported type") {
+		t.Errorf("Enter on a module key should flash:\n%s", screen(m))
+	}
+}
+
+func TestAC9_HyperLogLogIsUnsupported(t *testing.T) {
+	m, _ := startKeys(t, &db{names: []string{"visitors"}, hll: map[string]bool{"visitors": true}})
+	if row := rowWith(screen(m), "visitors"); !strings.Contains(row, "unsupported type") {
+		t.Errorf("HLL row = %q", row)
+	}
+}
+
+func TestKEYS_SelectionIsFullWidthHighlight(t *testing.T) {
+	m, _ := startKeys(t, &db{names: []string{"alpha", "beta"}})
+	m = press(t, m, "j")
+	row := rawRow(m, "beta")
+	loc := reverseOn.FindStringIndex(row)
+	if loc == nil {
+		t.Fatalf("beta is not highlighted: %q", row)
+	}
+	if reverseOn.MatchString(rawRow(m, "alpha")) {
+		t.Error("alpha must not be highlighted")
+	}
+	// From the highlight to the right border: the whole 78-cell body.
+	if w := visibleWidth(row[loc[0]:strings.LastIndex(row, "│")]); w != 78 {
+		t.Errorf("highlight spans %d cells, want the full 78-cell body", w)
+	}
+}
+
+func TestKEYS_Navigation(t *testing.T) {
+	m, _ := startKeys(t, &db{names: numbered(100)})
+	selected := func() string {
+		for _, l := range strings.Split(rawScreen(m), "\n") {
+			if reverseOn.MatchString(l) {
+				return l
+			}
+		}
+		return ""
+	}
+	if !strings.Contains(selected(), "key:00000") {
+		t.Fatalf("first row should start selected: %q", selected())
+	}
+	m = press(t, m, "j", "j", "k")
+	if !strings.Contains(selected(), "key:00001") {
+		t.Errorf("j j k: %q", selected())
+	}
+	m = press(t, m, "down", "down", "up")
+	if !strings.Contains(selected(), "key:00002") {
+		t.Errorf("down down up: %q", selected())
+	}
+	m = press(t, m, "G")
+	if !strings.Contains(selected(), "key:00099") {
+		t.Errorf("G: %q", selected())
+	}
+	m = press(t, m, "j") // stays on the last row
+	if !strings.Contains(selected(), "key:00099") {
+		t.Errorf("j past the end: %q", selected())
+	}
+	m = press(t, m, "g")
+	if !strings.Contains(selected(), "key:00000") {
+		t.Errorf("g: %q", selected())
+	}
+	m = press(t, m, "k")
+	if !strings.Contains(selected(), "key:00000") {
+		t.Errorf("k before the start: %q", selected())
+	}
+}
+
+func TestKEYS2_ScanDuplicatesAreListedOnce(t *testing.T) {
+	m, _ := startKeys(t, &db{names: numbered(205), dups: true})
+	m = press(t, m, "m", "G")
+	out := screen(m)
+	if n := strings.Count(out, "key:00199"); n != 1 {
+		t.Errorf("key:00199 shown %d times:\n%s", n, out)
+	}
+}
+
+func TestKEYS2_EmptyScanPageKeepsScanning(t *testing.T) {
+	f := executor.NewFake(t)
+	scriptServer(f)
+	calls := 0
+	f.ScriptFunc("SCAN", func(args []any) executor.Reply {
+		calls++
+		if calls < 3 {
+			return executor.Reply{Value: []any{strconv.Itoa(calls), []any{}}}
+		}
+		return executor.Reply{Value: []any{"0", []any{"late"}}}
+	})
+	f.Script("TYPE", executor.Reply{Value: "string"}, 0)
+	f.Script("TTL", executor.Reply{Value: int64(-1)}, 0)
+	f.Script("GETRANGE", executor.Reply{Value: "abc"}, 0)
+	m := start(t, f)
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if !strings.Contains(screen(m), "late") {
+		t.Errorf("first page should wait for a non-empty SCAN reply:\n%s", screen(m))
+	}
+}
+
+func TestKEYS2_ScanErrorIsShownAndListStaysUsable(t *testing.T) {
+	f := executor.NewFake(t)
+	scriptServer(f)
+	f.Script("SCAN", executor.Reply{Err: errString("NOPERM no permissions to run scan")}, 0)
+	m := start(t, f)
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if !strings.Contains(screen(m), "NOPERM") {
+		t.Errorf("error should reach the screen:\n%s", screen(m))
+	}
+	press(t, m, "j", "G", "m") // no panic on an empty list
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func lastLines(s string, n int) string {
+	l := strings.Split(s, "\n")
+	return strings.Join(l[len(l)-n:], "\n")
+}

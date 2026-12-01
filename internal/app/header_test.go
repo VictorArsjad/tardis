@@ -54,6 +54,7 @@ func headerFake(t *testing.T) *executor.Fake {
 	f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
 	f.Script("INFO", executor.Reply{Value: infoReply}, time.Millisecond)
 	f.Script("DBSIZE", executor.Reply{Value: int64(42)}, time.Millisecond)
+	f.Script("SCAN", executor.Reply{Value: []any{"0", []any{}}}, time.Millisecond)
 	return f
 }
 

@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/keys"
 )
 
 // Fallback size used until the terminal reports one (TERM unset or dumb).
@@ -57,6 +58,10 @@ type Model struct {
 	w, h int
 	last *executor.Record // last recorded command, nil before the first reply
 	hdr  headerState      // header values, refresh pause and flash queue (header.go)
+
+	keys    keys.Model
+	started bool   // the keys list has been asked to load
+	flash   string // stopgap until the flash queue (ticket 05) takes keys.FlashMsg
 }
 
 // New builds the root model around an executor.
@@ -64,8 +69,20 @@ func New(exec executor.Executor, opts Options) Model {
 	if opts.Clock == nil {
 		opts.Clock = realClock{}
 	}
-	return Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState()}
+	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec)}
+	return m.resize(defaultWidth, defaultHeight)
 }
+
+// resize sets the window size and gives the keys list the bordered body.
+func (m Model) resize(w, h int) Model {
+	m.w, m.h = w, h
+	m.keys = m.keys.Resize(max(1, w-2), max(1, m.frameHeight()-2))
+	return m
+}
+
+// frameHeight is the frame, borders included: the screen less the header and
+// the hint and command bars.
+func (m Model) frameHeight() int { return max(3, m.h-lineCount(m.headerView())-2) }
 
 type recordedMsg struct{ rec executor.Record }
 
@@ -85,16 +102,33 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.w, m.h = msg.Width, msg.Height
+		m = m.resize(msg.Width, msg.Height)
 	case recordedMsg:
 		if !msg.rec.Auto { // background refreshes must not hide the user's command
 			m.last = &msg.rec
 		}
+		if !m.started { // first reply: the connection works, load the keys
+			m.started = true
+			var c tea.Cmd
+			m.keys, c = m.keys.Start()
+			return m, c
+		}
+	case keys.PageMsg:
+		m.last = &msg.Record
+		var c tea.Cmd
+		m.keys, c = m.keys.Update(msg)
+		return m, c
+	case keys.FlashMsg:
+		m.flash = msg.Text
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
 		}
+		m.flash = ""
+		var c tea.Cmd
+		m.keys, c = m.keys.Update(msg)
+		return m, c
 	}
 	return m, nil
 }
@@ -107,9 +141,11 @@ func (m Model) View() tea.View {
 
 func (m Model) render() string {
 	hdr := m.headerView()
-	// header + border(2 + body) + hint(1) + command bar(1)
-	frame := m.frame(max(3, m.h-lineCount(hdr)-2))
-	parts := []string{frame, " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
+	hint := hintStyle.Render("q quit")
+	if m.flash != "" {
+		hint = hintStyle.Render(m.flash)
+	}
+	parts := []string{m.frame(m.frameHeight()), " " + hint, " " + cmdStyle.Render(m.commandBar())}
 	if hdr != "" {
 		parts = append([]string{hdr}, parts...)
 	}

@@ -77,6 +77,7 @@ func screen(m tea.Model) string { return ansi.Strip(m.View().Content) }
 func TestCMD1_PingShownInCommandBar(t *testing.T) {
 	f := executor.NewFake(t)
 	f.Script("PING", executor.Reply{Value: "PONG"}, 1200*time.Microsecond)
+	f.Script("SCAN", executor.Reply{Value: []any{"0", []any{}}}, 1200*time.Microsecond)
 
 	m := start(t, f)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -95,7 +96,9 @@ func TestCMD1_PingShownInCommandBar(t *testing.T) {
 	if !strings.Contains(lines[len(lines)-2], "q quit") {
 		t.Errorf("hint bar missing: %q", lines[len(lines)-2])
 	}
-	if got, want := strings.TrimSpace(lines[len(lines)-1]), "PING   ✓ 1 item  1.2ms"; got != want {
+	// The bar shows the last command; since ticket 06 that is the keys SCAN
+	// that follows the PING.
+	if got, want := strings.TrimSpace(lines[len(lines)-1]), "SCAN 0 COUNT 200   ✓ 2 items  1.2ms"; got != want {
 		t.Errorf("command bar = %q, want %q", got, want)
 	}
 
@@ -105,7 +108,7 @@ func TestCMD1_PingShownInCommandBar(t *testing.T) {
 			recs = append(recs, r)
 		}
 	}
-	if len(recs) != 1 || recs[0].Display != "PING" || !recs[0].OK || recs[0].Items != 1 {
+	if len(recs) < 1 || recs[0].Display != "PING" || !recs[0].OK || recs[0].Items != 1 {
 		t.Errorf("records = %+v", recs)
 	}
 }
@@ -113,12 +116,13 @@ func TestCMD1_PingShownInCommandBar(t *testing.T) {
 func TestCMD1_FailedCommandShowsCross(t *testing.T) {
 	f := executor.NewFake(t)
 	f.Script("PING", executor.Reply{Err: errors.New("NOAUTH Authentication required.")}, 3*time.Millisecond)
+	f.Script("SCAN", executor.Reply{Err: errors.New("NOAUTH Authentication required.")}, 3*time.Millisecond)
 
 	m := start(t, f)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	lines := strings.Split(screen(m), "\n")
 	got := strings.TrimSpace(lines[len(lines)-1])
-	if !strings.HasPrefix(got, "PING   ✗ NOAUTH Authentication required.") || !strings.HasSuffix(got, "3.0ms") {
+	if !strings.HasPrefix(got, "SCAN 0 COUNT 200   ✗ NOAUTH Authentication required.") || !strings.HasSuffix(got, "3.0ms") {
 		t.Errorf("command bar = %q", got)
 	}
 	if recs := f.Records(); len(recs) == 0 || recs[0].Display != "PING" || recs[0].OK {
@@ -185,3 +189,11 @@ func TestAC1_HeaderShowsSelectedDatabase(t *testing.T) {
 		}
 	}
 }
+
+// rawScreen is the screen with its styling kept, to look at highlights.
+func rawScreen(m tea.Model) string { return m.View().Content }
+
+func rawRow(m tea.Model, s string) string { return rowWith(rawScreen(m), s) }
+
+// visibleWidth counts the cells of a styled line.
+func visibleWidth(s string) int { return ansi.StringWidth(s) }

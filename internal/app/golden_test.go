@@ -21,6 +21,7 @@ func TestGolden_WalkingSkeleton(t *testing.T) {
 			f.Script("PING", executor.Reply{Value: "PONG"}, 1200*time.Microsecond)
 			f.Script("INFO", executor.Reply{Value: infoReply}, time.Millisecond)
 			f.Script("DBSIZE", executor.Reply{Value: int64(1204)}, time.Millisecond)
+			f.Script("SCAN", executor.Reply{Value: []any{"0", []any{}}}, 1200*time.Microsecond)
 			m := start(t, f)
 			m, _ = run(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			testkit.Golden(t, fmt.Sprintf("testdata/skeleton_%dx%d.golden", size[0], size[1]), screen(m)+"\n")
@@ -50,4 +51,23 @@ func TestGolden_HeaderFlashAndStale80x24(t *testing.T) {
 	f.Script("INFO", executor.Reply{Err: errors.New("LOADING Redis is loading the dataset in memory")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
 	testkit.Golden(t, "testdata/header_flash_stale_80x24.golden", screen(m)+"\n")
+}
+
+// Golden screens of the keys list: mixed types, TTLs, a binary name, an
+// unsupported type, the second key selected.
+func TestGolden_KeysList(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	d := &db{
+		names: []string{"session:1042", "user:1042", "queue:jobs", "bin\xff\x00key", "stats:json", "a-key-name-that-is-much-too-long-to-fit-in-the-first-column-of-an-80-column-terminal"},
+		types: map[string]string{"user:1042": "hash", "queue:jobs": "list", "stats:json": "ReJSON-RL"},
+		ttls:  map[string]int64{"session:1042": 7200, "user:1042": 45},
+	}
+	for _, size := range [][2]int{{80, 24}, {120, 40}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m, _ := startKeys(t, d)
+			m, _ = run(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			m = press(t, m, "j")
+			testkit.Golden(t, fmt.Sprintf("testdata/keys_%dx%d.golden", size[0], size[1]), screen(m)+"\n")
+		})
+	}
 }
