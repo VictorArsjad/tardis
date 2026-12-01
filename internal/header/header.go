@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
 // State is what the header knows: the last good values and whether the last
@@ -56,30 +56,30 @@ func (s State) View(addr string, db int) string {
 	return left
 }
 
-// Rows is the 3-line layout: two aligned, labelled columns (Server, Version,
-// Role; then Keys, Memory, Clients). Each row starts with one space and has
-// no trailing padding.
-func (s State) Rows(addr string, db int) []string {
-	col1 := []string{
-		label("Server:") + fmt.Sprintf("%s db%d", addr, db),
-		label("Version:") + dash(strings.TrimSpace(s.Info.Server+" "+s.Info.Version)),
-		label("Role:") + dash(s.Info.Role),
+// columnGap is the number of columns between the two header columns.
+const columnGap = 4
+
+// Columns are the two labelled columns of the header, one string per row:
+// Server, Version, Role; then Keys, Memory, Clients. Labels are padded so the
+// values line up. Each row of the first column starts with one space.
+func (s State) Columns(addr string, db int) (first, second []string) {
+	first = []string{
+		" " + label("Server:") + fmt.Sprintf("%s db%d", addr, db),
+		" " + label("Version:") + dash(strings.TrimSpace(s.Info.Server+" "+s.Info.Version)),
+		" " + label("Role:") + dash(s.Info.Role),
 	}
-	col2 := []string{
+	second = []string{
 		label("Keys:") + dash(s.Keys),
 		label("Memory:") + dash(s.Info.Memory),
 		label("Clients:") + dash(s.Info.Clients),
 	}
-	w := 0
-	for _, c := range col1 {
-		w = max(w, utf8.RuneCountInString(c))
-	}
-	rows := make([]string, 3)
-	for i := range rows {
-		pad := strings.Repeat(" ", w-utf8.RuneCountInString(col1[i])+4)
-		rows[i] = " " + col1[i] + pad + col2[i]
-	}
-	return rows
+	return first, second
+}
+
+// Rows joins Columns into screen rows, aligned by screen columns.
+func (s State) Rows(addr string, db int) []string {
+	first, second := s.Columns(addr, db)
+	return layout.JoinBlocks(first, second, layout.MaxWidth(first)+columnGap+layout.MaxWidth(second), columnGap)
 }
 
 // label pads a label so the values line up ("Version:" is the longest).

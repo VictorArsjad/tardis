@@ -2,6 +2,7 @@ package header_test
 
 import (
 	"errors"
+	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
 
@@ -91,5 +92,21 @@ func TestHEAD1_RowsShowDashForMissingValues(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("row %d = %q\nwant    %q", i, got[i], want[i])
 		}
+	}
+}
+
+func TestHEAD1_RowsAlignByScreenColumnsWithWideRunes(t *testing.T) {
+	s, _ := header.State{}.Apply(ok(info74), ok(int64(42)))
+	rows := s.Rows("日本語:6379", 0) // 3 wide runes are 6 columns
+	col := func(row, label string) int {
+		i := strings.Index(row, label)
+		if i < 0 {
+			t.Fatalf("row %q has no %q", row, label)
+		}
+		return ansi.StringWidth(row[:i])
+	}
+	a, b, c := col(rows[0], "Keys:"), col(rows[1], "Memory:"), col(rows[2], "Clients:")
+	if a != b || b != c {
+		t.Errorf("second column starts at columns %d, %d, %d; want one column\n%s", a, b, c, strings.Join(rows, "\n"))
 	}
 }
