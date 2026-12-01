@@ -73,13 +73,9 @@ func New(exec executor.Executor, opts Options) Model {
 // resize sets the window size and gives the keys list the bordered body.
 func (m Model) resize(w, h int) Model {
 	m.w, m.h = w, h
-	m.keys = m.keys.Resize(max(1, w-2), max(1, m.frameHeight()-2))
+	m.keys = m.keys.Resize(m.bodySize())
 	return m
 }
-
-// frameHeight is the frame, borders included: the screen less the header and
-// the hint and command bars.
-func (m Model) frameHeight() int { return max(3, m.h-lineCount(m.headerView())-2) }
 
 // pingedMsg is the PING reply; the command bar reads the executor, not the msg.
 type pingedMsg struct{ ok bool }
@@ -150,7 +146,8 @@ func (m Model) View() tea.View {
 
 func (m Model) render() string {
 	hdr := m.headerView()
-	parts := []string{m.frame(m.frameHeight()), " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
+	// Under the frame: the barRows lines.
+	parts := []string{m.frame(m.frameHeight(hdr)), " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
 	if hdr != "" {
 		parts = append([]string{hdr}, parts...)
 	}

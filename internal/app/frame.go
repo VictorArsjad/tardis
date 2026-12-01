@@ -8,12 +8,28 @@ import (
 	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
+const (
+	borderCells = 2 // cells the frame's border takes, across and down
+	barRows     = 2 // the hint bar and the command bar under the frame
+)
+
 var (
 	borderColor = lipgloss.Color("240")
 	borderFG    = lipgloss.NewStyle().Foreground(borderColor)
 	// frameStyle draws the sides and bottom of the frame; topBorder draws the top.
 	frameStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder(), false, true, true).BorderForeground(borderColor)
 )
+
+// frameHeight is the frame's height, borders included, on the screen under the
+// header hdr and above the bars. It never drops below one body line.
+func (m Model) frameHeight(hdr string) int {
+	return max(borderCells+1, m.h-lineCount(hdr)-barRows)
+}
+
+// bodySize is the room inside the frame, what the keys list draws in.
+func (m Model) bodySize() (w, h int) {
+	return max(1, m.w-borderCells), m.frameHeight(m.headerView()) - borderCells
+}
 
 // topBorder is the frame's top line: the database title, scanning… while a
 // SCAN page is loading (KEYS-12) and, while one is showing, the current flash

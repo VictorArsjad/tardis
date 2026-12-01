@@ -116,9 +116,10 @@ type Model struct {
 	viewport
 }
 
-// New returns an empty list; call Start to load the first page.
+// New returns an empty list; give it a size with Resize and call Start to load
+// the first page.
 func New(exec executor.Executor) Model {
-	return Model{exec: exec, scan: newScan(), viewport: viewport{w: 78, h: 19}}
+	return Model{exec: exec, scan: newScan()}
 }
 
 // Scanning reports whether a SCAN page is in flight (KEYS-12).
