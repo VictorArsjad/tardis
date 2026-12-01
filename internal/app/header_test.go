@@ -58,9 +58,14 @@ func headerFake() *executor.Fake {
 
 func startClock(t *testing.T, f *executor.Fake) (tea.Model, *clock) {
 	t.Helper()
+	return startClockAt(t, f, "127.0.0.1:6379")
+}
+
+func startClockAt(t *testing.T, f *executor.Fake, addr string) (tea.Model, *clock) {
+	t.Helper()
 	testkit.Guard(t, f)
 	c := &clock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
-	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: c})
+	var m tea.Model = app.New(f, app.Options{Addr: addr, Clock: c})
 	m, _ = run(t, m, m.Init()())
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
 	return m, c
@@ -323,6 +328,22 @@ func TestHEAD1_BodyHeightFollowsHeaderHeight(t *testing.T) {
 	}
 }
 
+// longAddr is long enough that the header does not fit in 80 columns.
+const longAddr = "redis-primary.payments.svc.cluster.local:6379"
+
+// staleAt fails one refresh at the given height, 80 columns wide, with a long
+// address, and returns the screen lines.
+func staleAt(t *testing.T, height int) []string {
+	t.Helper()
+	f := headerFake()
+	f.Script("DBSIZE", executor.Reply{Value: int64(1204)}, time.Millisecond)
+	m, c := startClockAt(t, f, longAddr)
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: height})
+	f.Script("INFO", executor.Reply{Err: errors.New("LOADING dataset")}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	return strings.Split(screen(m), "\n")
+}
+
 func assertFits(t *testing.T, lines []string, width, height int) {
 	t.Helper()
 	if len(lines) != height {
@@ -332,6 +353,22 @@ func assertFits(t *testing.T, lines []string, width, height int) {
 		if w := ansi.StringWidth(l); w > width {
 			t.Errorf("line %d is %d columns, want at most %d: %q", i, w, width, l)
 		}
+	}
+}
+
+func TestHEAD3_StaleVisibleInNarrowFallbackHeader(t *testing.T) {
+	lines := staleAt(t, 23)
+	assertFits(t, lines, 80, 23)
+	if l := strings.TrimRight(lines[0], " "); !strings.HasSuffix(l, "… (stale)") {
+		t.Errorf("header = %q, want it cut with … and ending in (stale)", l)
+	}
+}
+
+func TestHEAD3_StaleVisibleWithLongAddress(t *testing.T) {
+	lines := staleAt(t, 24)
+	assertFits(t, lines, 80, 24)
+	if l := strings.TrimRight(lines[2], " "); !strings.HasSuffix(l, "(stale)") {
+		t.Errorf("header row 3 = %q, want (stale) at its end\n%s", l, strings.Join(lines[:3], "\n"))
 	}
 }
 

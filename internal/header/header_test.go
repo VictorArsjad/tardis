@@ -44,12 +44,15 @@ func TestHEAD3_FailedRefreshKeepsValuesAndMarksStale(t *testing.T) {
 		t.Fatalf("err = %v, want it to carry the server message", err)
 	}
 	got := s2.View("h:1", 0)
-	if !strings.Contains(got, "keys 7") || !strings.Contains(got, "(stale)") {
-		t.Errorf("view = %q, want old key count and (stale)", got)
+	if !strings.Contains(got, "keys 7") || !s2.Stale {
+		t.Errorf("view = %q, stale = %v; want old key count and stale", got, s2.Stale)
+	}
+	if strings.Contains(got, "stale") { // the app draws the one (stale) mark
+		t.Errorf("view = %q, must not draw the stale mark itself", got)
 	}
 	s3, err := s2.Apply(ok(info74), ok(int64(9)))
-	if err != nil || strings.Contains(s3.View("h:1", 0), "stale") {
-		t.Errorf("a good refresh must clear stale: %v %q", err, s3.View("h:1", 0))
+	if err != nil || s3.Stale {
+		t.Errorf("a good refresh must clear stale: %v %v", err, s3.Stale)
 	}
 }
 

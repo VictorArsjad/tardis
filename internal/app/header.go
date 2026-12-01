@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
@@ -121,23 +122,32 @@ const (
 // header). It is the one place the header layout is chosen, and render sizes
 // the body from what it returns. It only reads the model: flash expiry happens
 // in Update. The flash is not here: it is in the frame's top border (see
-// topBorder).
+// topBorder). The (stale) mark is built here only, and stays on screen: the
+// header text is cut to leave room for it (HEAD-3).
 func (m Model) headerView() string {
+	var mark string
+	if m.hdr.state.Stale {
+		mark = staleStyle.Render("(stale)")
+	}
 	if m.h < fullHeaderRows {
-		// Fallback: one line on a short terminal. Ticket 24 (minimal mode)
-		// replaces this condition with the minimal-mode toggle. Minimal mode
-		// has no border, so there the flash goes at the right end of this
-		// one-line header (PRD HELP-5) and topBorder is not drawn.
-		return headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
+		// Fallback: one line on a short terminal. Until ticket 24 (minimal
+		// mode), this fallback keeps the border, so the flash stays in
+		// topBorder.
+		if mark != "" {
+			mark = " " + mark
+		}
+		line := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
+		return ansi.Truncate(line, max(m.w-ansi.StringWidth(mark), 0), "…") + mark
 	}
 	left := m.hdr.state.Rows(m.opts.Addr, m.opts.DB)
 	for i, row := range left {
+		if mark != "" { // a long address must not push the right column off screen
+			row = ansi.Truncate(row, max(m.w-headerGap-ansi.StringWidth(mark), 0), "…")
+		}
 		left[i] = headerStyle.Render(row)
 	}
 	right := make([]string, len(left))
-	if m.hdr.state.Stale {
-		right[len(right)-1] = staleStyle.Render("(stale)")
-	}
+	right[len(right)-1] = mark
 	return strings.Join(layout.JoinBlocks(left, right, m.w, headerGap), "\n")
 }
 

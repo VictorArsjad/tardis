@@ -44,16 +44,12 @@ func dash(s string) string {
 	return s
 }
 
-// View draws the instance part of the header line: no padding, no width. The
-// (stale) is at its end.
+// View draws the instance part of the one-line header: no padding, no width, no
+// stale mark (the app draws that from Stale).
 func (s State) View(addr string, db int) string {
 	server := dash(strings.TrimSpace(s.Info.Server + " " + s.Info.Version))
-	left := fmt.Sprintf(" %s  db%d  %s  %s  keys %s  mem %s  clients %s",
+	return fmt.Sprintf(" %s  db%d  %s  %s  keys %s  mem %s  clients %s",
 		addr, db, server, dash(s.Info.Role), dash(s.Keys), dash(s.Info.Memory), dash(s.Info.Clients))
-	if s.Stale {
-		left += " (stale)"
-	}
-	return left
 }
 
 // columnGap is the number of columns between the two header columns.
