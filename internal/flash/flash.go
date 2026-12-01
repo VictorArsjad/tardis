@@ -1,9 +1,14 @@
-// Package flash is the queue of short messages shown at the right end of the
-// header (HELP-5). It holds no clock: callers pass the time in, so tests and
-// later tickets control it.
+// Package flash is the queue of short messages shown in the title of the
+// frame's top border (HELP-5). It holds no clock: callers pass the time in, so
+// tests and later tickets control it.
 package flash
 
-import "time"
+import (
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+)
 
 // Level is how serious a message is.
 type Level int
@@ -68,11 +73,13 @@ func (q Queue) Deadline() (time.Time, bool) {
 	return q.q[0].shown.Add(q.q[0].For()), true
 }
 
-// Push adds a message. A message equal to the last one queued (same level and
+// Push adds a message. A flash is one line (HELP-5): escape sequences are
+// removed and each run of white space becomes one space. A message equal to the last one queued (same level and
 // text) is dropped, so a failure that repeats does not pile up. When the queue
 // is full the oldest waiting message is dropped. A message pushed onto an
 // empty queue is stamped as shown at now.
 func (q Queue) Push(now time.Time, l Level, text string) Queue {
+	text = strings.Join(strings.Fields(ansi.Strip(text)), " ")
 	n := len(q.q)
 	if n > 0 && q.q[n-1].Message == (Message{l, text}) {
 		return q

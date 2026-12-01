@@ -320,6 +320,29 @@ func TestHEAD1_BodyHeightFollowsHeaderHeight(t *testing.T) {
 	}
 }
 
+func assertFits(t *testing.T, lines []string, width, height int) {
+	t.Helper()
+	if len(lines) != height {
+		t.Errorf("screen has %d lines, want %d", len(lines), height)
+	}
+	for i, l := range lines {
+		if w := ansi.StringWidth(l); w > width {
+			t.Errorf("line %d is %d columns, want at most %d: %q", i, w, width, l)
+		}
+	}
+}
+
+func TestHELP5_MultiLineFlashStaysOneLine(t *testing.T) {
+	f := headerFake()
+	m, c := width80(t, f)
+	f.Script("INFO", executor.Reply{Err: errors.New("ERR first\nsecond\tthird")}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	assertFits(t, strings.Split(screen(m), "\n"), 80, 24)
+	if b := topBorder(m); !strings.HasPrefix(b, "╭─ db0 ── ⚠ INFO: ERR first second third ─") || !strings.HasSuffix(b, "╮") {
+		t.Errorf("border = %q, want the whole flash on one line", b)
+	}
+}
+
 // topBorder is the first screen line that starts the frame.
 func topBorder(m tea.Model) string {
 	for _, l := range strings.Split(screen(m), "\n") {

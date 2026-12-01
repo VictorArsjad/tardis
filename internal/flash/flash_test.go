@@ -108,3 +108,15 @@ func TestHELP5_FrontAndPushDoNotChangeTheReceiver(t *testing.T) {
 		t.Errorf("front = %q", m.Text)
 	}
 }
+
+func TestHELP5_PushKeepsOnlyTheOneLineOfTextShown(t *testing.T) {
+	var q flash.Queue
+	q = q.Push(t0, flash.Error, " \x1b[31mERR\x1b[0m first\r\n\tsecond \n")
+	if m, _ := q.Front(); m.Text != "ERR first second" {
+		t.Errorf("text = %q, want one line without escapes", m.Text)
+	}
+	q = q.Push(t0, flash.Error, "ERR first second") // shows the same: a repeat
+	if n := q.Len(); n != 1 {
+		t.Errorf("Len = %d, want 1: duplicates are compared as shown", n)
+	}
+}
