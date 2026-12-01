@@ -2,15 +2,18 @@ package app_test
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
@@ -340,6 +343,57 @@ func TestHELP5_MultiLineFlashStaysOneLine(t *testing.T) {
 	assertFits(t, strings.Split(screen(m), "\n"), 80, 24)
 	if b := topBorder(m); !strings.HasPrefix(b, "╭─ db0 ── ⚠ INFO: ERR first second third ─") || !strings.HasSuffix(b, "╮") {
 		t.Errorf("border = %q, want the whole flash on one line", b)
+	}
+}
+
+func TestHELP5_BorderKeepsItsColourAfterFlash(t *testing.T) {
+	f := headerFake()
+	m, c := width80(t, f)
+	f.Script("INFO", executor.Reply{Err: errors.New("boom")}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	var line string
+	for _, l := range strings.Split(m.View().Content, "\n") {
+		if strings.Contains(l, "╭") {
+			line = l
+			break
+		}
+	}
+	before, after, found := strings.Cut(line, "boom")
+	if !found {
+		t.Fatalf("no flash in the top border: %q", line)
+	}
+	border := strings.SplitN(lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("x"), "x", 2)[0]
+	// Walk the escapes: every border rune, on both sides of the flash title,
+	// must be drawn while the border colour is the active style.
+	active, runs := "", 0
+	for _, part := range []string{before, after} {
+		for _, tok := range regexp.MustCompile("\x1b\\[[0-9;]*m|[╭─╮]").FindAllString(part, -1) {
+			switch {
+			case tok == "\x1b[m" || tok == "\x1b[0m":
+				active = ""
+			case strings.HasPrefix(tok, "\x1b"):
+				active = tok
+			default:
+				runs++
+				if active != border {
+					t.Fatalf("border rune %q has style %q, want %q in %q", tok, active, border, line)
+				}
+			}
+		}
+	}
+	if runs == 0 || !strings.Contains(after, "╮") {
+		t.Errorf("no border runs after the flash: %q", line)
+	}
+}
+
+func TestHELP5_FlashIconPerLevel(t *testing.T) {
+	for level, icon := range map[flash.Level]string{flash.Info: "ℹ", flash.Warn: "⚠", flash.Error: "✗"} {
+		m, _ := width80(t, headerFake())
+		model := m.(app.Model)
+		model.Flash(level, "msg")
+		if b, want := topBorder(model), "╭─ db0 ── "+icon+" msg ─"; !strings.HasPrefix(b, want) {
+			t.Errorf("level %d: border = %q, want prefix %q", level, b, want)
+		}
 	}
 }
 

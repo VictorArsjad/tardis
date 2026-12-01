@@ -1,6 +1,7 @@
 package layout_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
@@ -56,29 +57,42 @@ func TestMaxWidth(t *testing.T) {
 	}
 }
 
-func TestTopBorder(t *testing.T) {
+func TestHELP5_TopBorder(t *testing.T) {
+	// paint marks the runs TopBorder draws itself, so the cases can show that
+	// titles are left unpainted.
+	paint := func(s ...string) string { return "<" + strings.Join(s, " ") + ">" }
+	plain := func(s ...string) string { return strings.Join(s, " ") }
+	const bold, reset = "\x1b[1m", "\x1b[m"
 	tests := []struct {
-		name   string
-		width  int
-		titles []string
-		want   string
+		name    string
+		width   int
+		titles  []string
+		want    string
+		painted string
 	}{
-		{"no title is a plain line", 6, nil, "╭────╮"},
-		{"one title", 14, []string{"db0"}, "╭─ db0 ──────╮"},
-		{"two titles follow each other", 24, []string{"db0", "⚠ INFO: x"}, "╭─ db0 ── ⚠ INFO: x ───╮"},
-		{"last title is cut with an ellipsis", 14, []string{"db0", "abcdefgh"}, "╭─ db0 ── … ─╮"},
-		{"wide runes are cut by columns", 11, []string{"日本語"}, "╭─ 日本… ─╮"},
-		{"title that fits exactly", 12, []string{"日本語"}, "╭─ 日本語 ─╮"},
-		{"no room for a title drops it", 10, []string{"db0", "abc"}, "╭─ db0 ──╮"},
+		{"width 0 draws nothing", 0, []string{"db0"}, "", "<>"},
+		{"width 1 is a bare line", 1, []string{"db0"}, "─", "<─>"},
+		{"no title is a plain line", 6, nil, "╭────╮", "<╭────╮>"},
+		{"one title", 14, []string{"db0"}, "╭─ db0 ──────╮", "<╭─ >db0< ──────╮>"},
+		{"two titles follow each other", 24, []string{"db0", "⚠ INFO: x"}, "╭─ db0 ── ⚠ INFO: x ───╮", "<╭─ >db0< ── >⚠ INFO: x< ───╮>"},
+		{"last title is cut with an ellipsis", 14, []string{"db0", "abcdefgh"}, "╭─ db0 ── … ─╮", "<╭─ >db0< ── >…< ─╮>"},
+		{"wide runes are cut by columns", 11, []string{"日本語"}, "╭─ 日本… ─╮", "<╭─ >日本…< ─╮>"},
+		{"title that fits exactly", 12, []string{"日本語"}, "╭─ 日本語 ─╮", "<╭─ >日本語< ─╮>"},
+		{"no room for a title drops it", 10, []string{"db0", "abc"}, "╭─ db0 ──╮", "<╭─ >db0< ──╮>"},
+		{"styled title is cut and keeps its reset", 11, []string{bold + "abcdefgh" + reset},
+			"╭─ " + bold + "abcd…" + reset + " ─╮", "<╭─ >" + bold + "abcd…" + reset + "< ─╮>"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := layout.TopBorder(tc.width, tc.titles...)
+			got := layout.TopBorder(tc.width, plain, tc.titles...)
 			if got != tc.want {
 				t.Errorf("TopBorder = %q, want %q", got, tc.want)
 			}
 			if w := ansi.StringWidth(got); w != tc.width {
 				t.Errorf("width = %d, want %d", w, tc.width)
+			}
+			if got := layout.TopBorder(tc.width, paint, tc.titles...); got != tc.painted {
+				t.Errorf("painted = %q, want %q", got, tc.painted)
 			}
 		})
 	}

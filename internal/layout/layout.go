@@ -43,29 +43,26 @@ func JoinBlocks(left, right []string, width, gap int) []string {
 }
 
 // TopBorder is the top line of a frame width columns wide: a corner, each
-// title as "─ title ─", a fill of ─ and the other corner. Widths are screen
-// columns. When the titles do not fit, the one that crosses the edge is cut
-// with an ellipsis, and the ones after it are dropped.
-func TopBorder(width int, titles ...string) string {
+// title as "─ title ─", a fill of ─ and the other corner. paint styles the
+// border's own runs; titles are written as they are, with their own style.
+// Widths are screen columns. When the titles do not fit, the one that crosses
+// the edge is cut with an ellipsis, and the ones after it are dropped.
+func TopBorder(width int, paint func(...string) string, titles ...string) string {
 	if width < 2 {
-		return strings.Repeat("─", max(width, 0))
+		return paint(strings.Repeat("─", max(width, 0)))
 	}
 	const chrome = 4 // "─ " before a title and " ─" after it
 	var b strings.Builder
-	b.WriteString("╭")
-	used := 1
+	edge, used := "╭", 1 // edge is the border not yet written, used counts it
 	for _, t := range titles {
-		room := width - 1 - used // keep the closing corner
-		if room-chrome < 1 {
+		room := width - 1 - used - chrome // keep the closing corner
+		if room < 1 {
 			break
 		}
-		if ansi.StringWidth(t)+chrome > room {
-			t = ansi.Truncate(t, room-chrome, "…")
-		}
-		b.WriteString("─ " + t + " ─")
-		used += ansi.StringWidth(t) + chrome
+		t = ansi.Truncate(t, room, "…")
+		b.WriteString(paint(edge+"─ ") + t)
+		edge, used = " ─", used+ansi.StringWidth(t)+chrome
 	}
-	b.WriteString(strings.Repeat("─", width-1-used))
-	b.WriteString("╮")
+	b.WriteString(paint(edge + strings.Repeat("─", width-1-used) + "╮"))
 	return b.String()
 }

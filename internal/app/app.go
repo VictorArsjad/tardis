@@ -24,8 +24,6 @@ var (
 	headerStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
 	hintStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
 	cmdStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
-	borderFG    = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-	frameStyle  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder(), false, true, true).BorderForeground(lipgloss.Color("240"))
 )
 
 // Clock is the model's only view of time: Now for stamps, Tick to schedule a
@@ -110,9 +108,7 @@ func (m Model) View() tea.View {
 func (m Model) render() string {
 	hdr := m.headerView()
 	// header + border(2 + body) + hint(1) + command bar(1)
-	frameH := max(3, m.h-lineCount(hdr)-2)
-	// The top border line is drawn by topBorder; the style draws the rest.
-	frame := m.topBorder() + "\n" + frameStyle.Width(m.w).Height(frameH-1).MaxHeight(frameH-1).Render("")
+	frame := m.frame(max(3, m.h-lineCount(hdr)-2))
 	parts := []string{frame, " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
 	if hdr != "" {
 		parts = append([]string{hdr}, parts...)

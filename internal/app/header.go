@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -148,19 +147,4 @@ func lineCount(s string) int {
 		return 0
 	}
 	return strings.Count(s, "\n") + 1
-}
-
-// topBorder is the frame's top line: the database title and, while one is
-// showing, the current flash (HELP-5) cut to fit. It is the one owner of the
-// top border; pane titles (ticket 06) are added here.
-func (m Model) topBorder() string {
-	titles := []string{fmt.Sprintf("db%d", m.opts.DB)}
-	if f, ok := m.hdr.flash.Front(); ok {
-		look := flashLooks[f.Level]
-		titles = append(titles, look.style.Render(look.icon+" "+f.Text))
-	}
-	line := layout.TopBorder(m.w, titles...)
-	// A style ends with a reset, which would drop the border colour: restore it.
-	fg := strings.SplitN(borderFG.Render("x"), "x", 2)[0]
-	return fg + strings.ReplaceAll(line, "\x1b[m", "\x1b[m"+fg) + "\x1b[m"
 }
