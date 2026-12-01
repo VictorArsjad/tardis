@@ -28,8 +28,8 @@ func TestGolden_WalkingSkeleton(t *testing.T) {
 	}
 }
 
-// Golden screen of a failed refresh: old values, (stale) and the warning flash
-// at the right end of the header (HEAD-3, HELP-5).
+// Golden screen of a failed refresh below 24 rows: old values and (stale) in the
+// one-line header, the warning flash in the top border (HEAD-3, HELP-5).
 func TestGolden_StaleHeaderWithFlash(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	f := headerFake()
@@ -40,7 +40,8 @@ func TestGolden_StaleHeaderWithFlash(t *testing.T) {
 	testkit.Golden(t, "testdata/header_stale_100x12.golden", screen(m)+"\n")
 }
 
-// Golden 80x24 screen with a flash and (stale) together in the 3-line header.
+// Golden 80x24 screen with (stale) in the 3-line header and the flash in the
+// top border.
 func TestGolden_HeaderFlashAndStale80x24(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	f := headerFake()

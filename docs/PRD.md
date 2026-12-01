@@ -226,19 +226,19 @@ Mockups are illustrative. Widths are about 100 columns or less.
 ### (a) Wide split layout, keys list + hash value (≥ ~100 columns)
 
 ```
- Server:  127.0.0.1:6379 db0    Keys:    18,402   ⚡ loaded 200 keys
+ Server:  127.0.0.1:6379 db0    Keys:    18,402
  Version: Redis 7.2.4           Memory:  41.2M
  Role:    master                Clients: 12
-╭─ KEYS  db0 › user:* ──────────────────┬─ user:1042  hash  HLEN 4  TTL 7200 (2h)  fmt text ─ ℹ loaded 200 keys ───────╮
-│ KEY                      TYPE   TTL   │ FIELD          VALUE                                                         │
-│ session:9a1f             string 3412  │ name           Ana Lopez                                                     │
-│░user:1042░░░░░░░░░░░░░░░░hash░░░7200░░│░email░░░░░░░░░░ana@example.com░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░│
-│ user:1043                hash   -1    │ plan           pro                                                           │
-│ user:1044                hash   -1    │ last_login     1731974400                                                    │
-│ cart:77                  list   86400 │                                                                              │
-│ leaderboard              zset   -1    │                                                                              │
-│ events                   stream -1    │                                                                              │
-╰───────────────────────────────────────┴──────────────────────────────────────────────────────────────────────────────╯
+╭─ KEYS  db0 › user:* ──────────┬─ user:1042  hash  HLEN 4  TTL 7200 (2h)  fmt text ─ ℹ copied ────╮
+│ KEY              TYPE   TTL   │ FIELD          VALUE                                             │
+│ session:9a1f     string 3412  │ name           Ana Lopez                                         │
+│░user:1042░░░░░░░░hash░░░7200░░│░email░░░░░░░░░░ana@example.com░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░│
+│ user:1043        hash   -1    │ plan           pro                                               │
+│ user:1044        hash   -1    │ last_login     1731974400                                        │
+│ cart:77          list   86400 │                                                                  │
+│ leaderboard      zset   -1    │                                                                  │
+│ events           stream -1    │                                                                  │
+╰───────────────────────────────┴──────────────────────────────────────────────────────────────────╯
  j/k move  Enter open  / filter  : command  e edit  d delete  t ttl  ? help  :q quit
  HSCAN user:1042 0 COUNT 200   ✓ 4 items  1.2ms
 ```

@@ -34,7 +34,7 @@ tardis is one small static Go binary with a k9s-style terminal UI. You drop it i
 13. As an SRE, I want the header to refresh about every 5 s, so that the numbers stay current without me asking.
 14. As an SRE, I want a failed refresh to keep the last values marked stale, so that a hiccup doesn't blank the screen.
 15. As an SRE, I want a padlock in the header in read-only mode, so that I always know writes are off.
-16. As a user, I want flash messages in the right column of the header, so that I notice results without them covering data.
+16. As a user, I want flash messages in the title of the top border, so that I notice results without them covering data.
 
 ### Browsing the keyspace
 
