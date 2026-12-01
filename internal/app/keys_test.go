@@ -713,3 +713,65 @@ func TestHEAD1_SelectionStaysVisibleAcross23To24Rows(t *testing.T) {
 		})
 	}
 }
+
+// holdFirstPage starts the app and returns it with the first SCAN page in
+// flight; page runs that load.
+func holdFirstPage(t *testing.T, f *executor.Fake) (m tea.Model, page tea.Cmd) {
+	t.Helper()
+	m = app.New(f, app.Options{Addr: "x", Clock: noTick})
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m, page = m.Update(m.Init()().(tea.BatchMsg)[0]()) // the PING reply
+	if page == nil {
+		t.Fatal("the PING reply should start the first page")
+	}
+	return m, page
+}
+
+// A failed page is no longer in flight: scanning… goes and the error flashes.
+func TestKEYS12_ScanErrorClearsScanning(t *testing.T) {
+	f := executor.NewFake(t)
+	scriptServer(f)
+	f.Script("SCAN", executor.Reply{Err: errString("NOPERM no permissions to run scan")}, 0)
+	m, page := holdFirstPage(t, f)
+	if b := topBorder(m); !strings.Contains(b, "scanning…") {
+		t.Fatalf("loading: border = %q", b)
+	}
+	m, _ = run(t, m, page())
+	if b := topBorder(m); strings.Contains(b, "scanning…") || !strings.Contains(b, "✗ SCAN failed: NOPERM") {
+		t.Errorf("border = %q, want the error flash and no scanning…", b)
+	}
+}
+
+// After ctrl-r the page of the old walk is stale: whether it finished or was
+// cancelled, it must not clear scanning… or put its keys on screen.
+func TestKEYS12_StalePageAfterCtrlRKeepsScanning(t *testing.T) {
+	for name, finishedBefore := range map[string]bool{"finished before ctrl-r": true, "cancelled by ctrl-r": false} {
+		t.Run(name, func(t *testing.T) {
+			f := executor.NewFake(t)
+			(&db{names: numbered(3)}).install(f)
+			m, page := holdFirstPage(t, f)
+			var stale tea.Msg
+			if finishedBefore {
+				stale = page()
+			}
+			m, fresh := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+			if fresh == nil {
+				t.Fatal("ctrl-r should start a new page")
+			}
+			if !finishedBefore {
+				stale = page()
+			}
+			m, _ = run(t, m, stale)
+			if b := topBorder(m); !strings.Contains(b, "scanning…") {
+				t.Errorf("a stale page cleared scanning…: %q", b)
+			}
+			if out := screen(m); strings.Contains(out, "key:") {
+				t.Errorf("a stale page listed its keys:\n%s", out)
+			}
+			m, _ = run(t, m, fresh())
+			if b := topBorder(m); strings.Contains(b, "scanning…") || !strings.Contains(screen(m), "key:00002") {
+				t.Errorf("the new page should land and end scanning…:\n%s", screen(m))
+			}
+		})
+	}
+}
