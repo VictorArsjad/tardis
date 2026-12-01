@@ -61,9 +61,9 @@ Priority: all requirements are v1 unless marked otherwise.
 
 ### 4.2 Header (HEAD)
 
-- **HEAD-1** A header block above the main view shows: `host:port`, Redis or Valkey version, role (master/replica), current database, key count (DBSIZE), used memory, connected clients, and the read-only padlock. At 24 rows or more it is 3 lines: two labelled columns, aligned (`Server` / `Version` / `Role`, then `Keys` / `Memory` / `Clients`), and a right column that takes the rest of the width. The right column holds the flash message (HELP-5) on up to 3 lines and `(stale)` (HEAD-3) on its row 3. Missing values show `-`. Below 24 rows the header is one line with the same fields; the minimal-mode ticket replaces that fallback.
+- **HEAD-1** A header block above the main view shows: `host:port`, Redis or Valkey version, role (master/replica), current database, key count (DBSIZE), used memory, connected clients, and the read-only padlock. At 24 rows or more it is 3 lines: two labelled columns, aligned (`Server` / `Version` / `Role`, then `Keys` / `Memory` / `Clients`), and a right column that holds only `(stale)` (HEAD-3) on its row 3. Missing values show `-`. Below 24 rows the header is one line with the same fields and `(stale)` at its end; the minimal-mode ticket replaces that fallback. Flash messages are not in the header: they show in the top border (HELP-5).
 - **HEAD-2** The header refreshes about every 5 s using `INFO` and `DBSIZE`. Refresh pauses while a dialog is open.
-- **HEAD-3** A failed refresh shows a flash warning and keeps the last values, marked `(stale)`. `(stale)` has its own spot (row 3 of the right column), so it stays visible while a flash is up; a flash that needs 3 lines then gets 2.
+- **HEAD-3** A failed refresh shows a flash warning and keeps the last values, marked `(stale)`. `(stale)` is drawn in the header (row 3 of the right column, or the end of the one-line header), and the warning shows in the top border (HELP-5), so both are visible together.
 - **HEAD-4** The padlock (🔒 or `[RO]` when the terminal cannot render it) is visible only in read-only mode.
 
 ### 4.3 Keyspace (KEYS)
@@ -148,7 +148,7 @@ All writes are hidden in read-only mode (READ-1) and use a confirmation (EDIT-1)
 - **HELP-2** The help screen and the hint bar are generated from the same key definitions, so they cannot disagree.
 - **HELP-3** The hint bar (second-to-last line) shows only keys that are valid in the current view and mode. Write keys do not appear in read-only mode.
 - **HELP-4** The title and breadcrumb come from the navigation stack, e.g. `db0 › user:1042 (hash)`.
-- **HELP-5** Flash messages (info, warn, error) appear in the right column of the header, word-wrapped over up to 3 lines and cut with `…` if still too long, for about 3 s (errors 6 s). Errors are red and warnings yellow.
+- **HELP-5** Flash messages (info, warn, error) appear in the title of the frame's top border, after the database title (`╭─ db0 ── ⚠ INFO: LOADING dataset ───╮`), for about 3 s (errors 6 s). A flash is one line, with a level icon (`ℹ` `⚠` `✗`), and is cut with `…` to fit the border. Errors are red and warnings yellow. In minimal mode there is no border, so the flash shows at the right end of the one-line header.
 
 ### 4.9 Read-only mode (READ)
 
@@ -204,7 +204,7 @@ Database switching is done with `:db <n>`, not a dedicated key, so the command i
 
 Mockups are illustrative. Widths are about 100 columns or less.
 
-**Frame** (k9s style): the border frames only the data, the keys list and the value. The header with instance info (3 lines, or 1 below 24 rows) sits above the border. The hint bar and command bar sit below it. Pane titles (breadcrumb, data type, size, TTL, format) are written into the top border.
+**Frame** (k9s style): the border frames only the data, the keys list and the value. The header with instance info (3 lines, or 1 below 24 rows) sits above the border. The hint bar and command bar sit below it. Pane titles (breadcrumb, data type, size, TTL, format) and the current flash message (HELP-5) are written into the top border.
 
 **Selection** is a full-width highlighted row (a background colour, or reverse video without colour), not a pointer arrow. In the mockups, `░` marks the highlighted row. In the split view the focused pane's highlight is bright and the other pane's highlight is dim, so you can tell which pane the keys act on.
 
@@ -214,16 +214,16 @@ Mockups are illustrative. Widths are about 100 columns or less.
  Server:  127.0.0.1:6379 db0    Keys:    18,402   ⚡ loaded 200 keys
  Version: Redis 7.2.4           Memory:  41.2M
  Role:    master                Clients: 12
-╭─ KEYS  db0 › user:* ──────────────────┬─ user:1042  hash  HLEN 4  TTL 7200 (2h)  fmt text ───────╮
-│ KEY                      TYPE   TTL   │ FIELD          VALUE                                     │
-│ session:9a1f             string 3412  │ name           Ana Lopez                                 │
-│░user:1042░░░░░░░░░░░░░░░░hash░░░7200░░│░email░░░░░░░░░░ana@example.com░░░░░░░░░░░░░░░░░░░░░░░░░░░│
-│ user:1043                hash   -1    │ plan           pro                                       │
-│ user:1044                hash   -1    │ last_login     1731974400                                │
-│ cart:77                  list   86400 │                                                          │
-│ leaderboard              zset   -1    │                                                          │
-│ events                   stream -1    │                                                          │
-╰───────────────────────────────────────┴──────────────────────────────────────────────────────────╯
+╭─ KEYS  db0 › user:* ──────────────────┬─ user:1042  hash  HLEN 4  TTL 7200 (2h)  fmt text ─ ℹ loaded 200 keys ───────╮
+│ KEY                      TYPE   TTL   │ FIELD          VALUE                                                         │
+│ session:9a1f             string 3412  │ name           Ana Lopez                                                     │
+│░user:1042░░░░░░░░░░░░░░░░hash░░░7200░░│░email░░░░░░░░░░ana@example.com░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░│
+│ user:1043                hash   -1    │ plan           pro                                                           │
+│ user:1044                hash   -1    │ last_login     1731974400                                                    │
+│ cart:77                  list   86400 │                                                                              │
+│ leaderboard              zset   -1    │                                                                              │
+│ events                   stream -1    │                                                                              │
+╰───────────────────────────────────────┴──────────────────────────────────────────────────────────────────────────────╯
  j/k move  Enter open  / filter  : command  e edit  d delete  t ttl  ? help  :q quit
  HSCAN user:1042 0 COUNT 200   ✓ 4 items  1.2ms
 ```
@@ -235,8 +235,8 @@ Reasoning: keys left and value right avoids a screen switch when comparing keys,
 ```
  Server:  127.0.0.1:6379 db0 🔒    Keys:    18,402
  Version: Redis 7.2.4              Memory:  41.2M
- Role:    master                   Clients: 12
-╭─ KEYS  db0 ──────────────────────────────────────────────────╮
+ Role:    master                   Clients: 12      (stale)
+╭─ KEYS  db0 ── ⚠ INFO: LOADING dataset ───────────────────────╮
 │ KEY                          TYPE        TTL                 │
 │ session:9a1f                 string      3412                │
 │░user:1042░░░░░░░░░░░░░░░░░░░░hash░░░░░░░░7200░░░░░░░░░░░░░░░░│
