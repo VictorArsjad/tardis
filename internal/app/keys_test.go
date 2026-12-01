@@ -646,3 +646,28 @@ func TestKEYS12_ScanningShowsInTopBorder(t *testing.T) {
 		}
 	})
 }
+
+// Empty pages do not prove an empty keyspace: "(no keys)" waits for the SCAN to
+// return cursor 0, also while the next m is walking.
+func TestKEYS2_SparseWalkDoesNotClaimNoKeys(t *testing.T) {
+	f := executor.NewFake(t)
+	scriptServer(f)
+	cursor := "7" // every page is empty; "7" means the walk is not over
+	f.ScriptFunc("SCAN", func([]any) executor.Reply {
+		return executor.Reply{Value: []any{cursor, []any{}}}
+	})
+	m := start(t, f) // stops at the 100-page bound
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	if out := screen(m); strings.Contains(out, "(no keys)") {
+		t.Errorf("after the empty-page bound the walk is not done:\n%s", out)
+	}
+	m, more := m.Update(tea.KeyPressMsg{Code: 'm', Text: "m"}) // held back
+	if out := screen(m); more == nil || strings.Contains(out, "(no keys)") {
+		t.Errorf("while m is scanning nothing is known yet:\n%s", out)
+	}
+	cursor = "0"
+	m, _ = run(t, m, more())
+	if out := screen(m); !strings.Contains(out, "(no keys)") {
+		t.Errorf("cursor 0 and no keys: want (no keys):\n%s", out)
+	}
+}

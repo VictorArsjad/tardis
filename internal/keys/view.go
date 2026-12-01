@@ -37,7 +37,7 @@ func (m Model) View() string {
 		}
 		lines = append(lines, row)
 	}
-	if m.loaded && len(m.items) == 0 {
+	if m.done && len(m.items) == 0 {
 		lines = append(lines, pad(" (no keys)", m.w))
 	}
 	for len(lines) < m.h {

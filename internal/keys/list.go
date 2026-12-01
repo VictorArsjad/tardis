@@ -63,7 +63,6 @@ type scan struct {
 	done    bool // SCAN returned cursor 0
 	capped  bool
 	loading bool
-	loaded  bool               // at least one page arrived
 	gen     int                // bumped by restart so a stale page is dropped
 	cancel  context.CancelFunc // stops the page in flight (restart, quit)
 }
@@ -77,7 +76,7 @@ func (s scan) restart() scan {
 	}
 	s.items, s.seen = nil, map[string]struct{}{}
 	s.cursor = "0"
-	s.done, s.capped, s.loading, s.loaded = false, false, false, false
+	s.done, s.capped, s.loading = false, false, false
 	s.gen++
 	return s
 }
@@ -176,7 +175,6 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 	if p.err != nil {
 		return m, notify(flash.Error, "SCAN failed: "+p.err.Error())
 	}
-	m.loaded = true
 	for _, it := range p.items {
 		if _, dup := m.seen[it.name]; dup {
 			continue
