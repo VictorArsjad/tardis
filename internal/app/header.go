@@ -101,12 +101,14 @@ func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
 var (
 	staleStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
 
-	flashStyles = map[flash.Level]lipgloss.Style{
-		flash.Info:  lipgloss.NewStyle().Foreground(lipgloss.Color("42")),
-		flash.Warn:  lipgloss.NewStyle().Foreground(lipgloss.Color("11")),
-		flash.Error: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9")),
+	flashLooks = map[flash.Level]struct {
+		style lipgloss.Style
+		icon  string
+	}{
+		flash.Info:  {lipgloss.NewStyle().Foreground(lipgloss.Color("42")), "ℹ"},
+		flash.Warn:  {lipgloss.NewStyle().Foreground(lipgloss.Color("11")), "⚠"},
+		flash.Error: {lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9")), "✗"},
 	}
-	flashIcons = map[flash.Level]string{flash.Info: "ℹ", flash.Warn: "⚠", flash.Error: "✗"}
 )
 
 const (
@@ -152,10 +154,11 @@ func (m Model) rightColumn(width, nrows int) []string {
 		rows[nrows-1] = staleStyle.Render("(stale)")
 	}
 	if f, ok := m.hdr.flash.Front(); ok && width > 2 {
-		st := flashStyles[f.Level]
+		look := flashLooks[f.Level]
+		st := look.style
 		for i, l := range layout.Wrap(f.Text, width-2, lines) {
 			if i == 0 {
-				rows[0] = st.Render(flashIcons[f.Level]) + " " + st.Render(l)
+				rows[0] = st.Render(look.icon) + " " + st.Render(l)
 			} else {
 				rows[i] = "  " + st.Render(l)
 			}
@@ -170,7 +173,7 @@ func (m Model) headerLine() string {
 	left := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
 	right := ""
 	if f, ok := m.hdr.flash.Front(); ok {
-		right = flashStyles[f.Level].Render(f.Text) + " "
+		right = flashLooks[f.Level].style.Render(f.Text) + " "
 	}
 	return layout.JoinEnds(left, right, m.w)
 }
