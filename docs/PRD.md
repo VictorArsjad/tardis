@@ -144,7 +144,7 @@ All writes are hidden in read-only mode (READ-1) and use a confirmation (EDIT-1)
 
 ### 4.8 Help (HELP)
 
-- **HELP-1** `?` opens a help screen listing, for the current view, every shortcut, what it does, and the Redis command behind it.
+- **HELP-1** `?` opens help as a modal: a bordered box centred over the current view, which stays visible (dimmed) around it. It lists, for the current view, every shortcut, what it does, and the Redis command behind it. Esc or `?` closes it and returns to the same spot. When the list is taller than the box, `j`/`k` scroll it. On a terminal too small for the box, the modal fills the screen.
 - **HELP-2** The help screen and the hint bar are generated from the same key definitions, so they cannot disagree.
 - **HELP-3** The hint bar (second-to-last line) shows only keys that are valid in the current view and mode. Write keys do not appear in read-only mode.
 - **HELP-4** The title and breadcrumb come from the navigation stack, e.g. `db0 › user:1042 (hash)`.
@@ -315,28 +315,34 @@ Reasoning: the dialog contains the exact command, so users see what will run and
 
 Reasoning: a refusal explains why and offers the safe replacement, so the guard teaches instead of just blocking. Replies use redis-cli style, which users already know from docs.
 
-### (f) Help screen with shortcut → command
+### (f) Help modal with shortcut → command
+
+The keys list stays visible and dimmed around the box.
 
 ```
-┌─ Help: keys list ─────────────────────────────────────────────────────────────────┐
-│ KEY      ACTION               REDIS COMMAND                                       │
-│ Enter    open key             TYPE, HLEN/LLEN/…, HSCAN/LRANGE/…                   │
-│ /        filter               SCAN 0 MATCH <pattern> COUNT 200                    │
-│ m        load more            SCAN <cursor> …                                     │
-│ d        delete key           UNLINK key                                          │
-│ t        set TTL              EXPIRE key seconds                                  │
-│ p        persist              PERSIST key                                         │
-│ r        rename               RENAMENX old new                                    │
-│ a        add key              SET key value NX (and type-specific adds)           │
-│ :        raw command          the command you type                                │
-│ :db 3    switch database      SELECT 3                                            │
-│ L        command log          (none)                                              │
-│ (MEMORY USAGE unavailable on this instance: size column hidden)                   │
-│ Esc close                                                                         │
-└───────────────────────────────────────────────────────────────────────────────────┘
+ 127.0.0.1:6379  db0  Redis 7.4.1  master  keys 42  mem 1.00M  clients 3
+╭─ db0 ────────────────────────────────────────────────────────────────────────────╮
+│ KEY   ┌─ Help: keys list ──────────────────────────────────────────────────┐     │
+│ sessi │ KEY      ACTION               REDIS COMMAND                        │     │
+│ user: │ Enter    open key             TYPE, HLEN/LLEN/…, HSCAN/LRANGE/…    │     │
+│ user: │ /        filter               SCAN 0 MATCH <pattern> COUNT 200     │     │
+│ queue │ m        load more            SCAN <cursor> …                      │     │
+│ tags: │ d        delete key           UNLINK key                           │     │
+│ leade │ t        set TTL              EXPIRE key seconds                   │     │
+│ event │ p        persist              PERSIST key                          │     │
+│ visit │ r        rename               RENAMENX old new                     │     │
+│ item: │ a        add key              SET key value NX (and type adds)     │     │
+│ item: │ :        raw command          the command you type                 │     │
+│ item: │ :db 3    switch database      SELECT 3                             │     │
+│ item: │ L        command log          (none)                               │     │
+│ item: │ (MEMORY USAGE unavailable here: size column hidden)                │     │
+│ item: │ j/k scroll   Esc close                                             │     │
+│ item: └────────────────────────────────────────────────────────────────────┘     │
+╰──────────────────────────────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  : command  ? help  :q quit
 ```
 
-Reasoning: this is the main teaching surface: shortcut, then the Redis command next to it. It is generated from the same data as the hint bar (HELP-2), so it is never out of date.
+Reasoning: this is the main teaching surface: shortcut, then the Redis command next to it. It is generated from the same data as the hint bar (HELP-2), so it is never out of date. It is a modal, not a separate screen, so the user keeps their place in the list and sees which view the shortcuts belong to. In minimal mode it is the only place shortcuts show, since the hint bar is hidden.
 
 ### (g) Command log
 
