@@ -65,3 +65,31 @@ func TestHEAD1_MalformedDbsizeShowsDashNotZero(t *testing.T) {
 		})
 	}
 }
+
+func TestHEAD1_RowsAreTwoAlignedLabelledColumns(t *testing.T) {
+	s, _ := header.State{}.Apply(ok(info74), ok(int64(42)))
+	got := s.Rows("127.0.0.1:6379", 0)
+	want := []string{
+		" Server:  127.0.0.1:6379 db0    Keys:    42",
+		" Version: Redis 7.4.1           Memory:  1.00M",
+		" Role:    master                Clients: 3",
+	}
+	if len(got) != 3 {
+		t.Fatalf("rows = %q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row %d = %q\nwant    %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestHEAD1_RowsShowDashForMissingValues(t *testing.T) {
+	got := header.State{}.Rows("h:1", 2)
+	want := []string{" Server:  h:1 db2    Keys:    -", " Version: -          Memory:  -", " Role:    -          Clients: -"}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row %d = %q\nwant    %q", i, got[i], want[i])
+		}
+	}
+}

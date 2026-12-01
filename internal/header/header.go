@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
@@ -54,3 +55,32 @@ func (s State) View(addr string, db int) string {
 	}
 	return left
 }
+
+// Rows is the 3-line layout: two aligned, labelled columns (Server, Version,
+// Role; then Keys, Memory, Clients). Each row starts with one space and has
+// no trailing padding.
+func (s State) Rows(addr string, db int) []string {
+	col1 := []string{
+		label("Server:") + fmt.Sprintf("%s db%d", addr, db),
+		label("Version:") + dash(strings.TrimSpace(s.Info.Server+" "+s.Info.Version)),
+		label("Role:") + dash(s.Info.Role),
+	}
+	col2 := []string{
+		label("Keys:") + dash(s.Keys),
+		label("Memory:") + dash(s.Info.Memory),
+		label("Clients:") + dash(s.Info.Clients),
+	}
+	w := 0
+	for _, c := range col1 {
+		w = max(w, utf8.RuneCountInString(c))
+	}
+	rows := make([]string, 3)
+	for i := range rows {
+		pad := strings.Repeat(" ", w-utf8.RuneCountInString(col1[i])+4)
+		rows[i] = " " + col1[i] + pad + col2[i]
+	}
+	return rows
+}
+
+// label pads a label so the values line up ("Version:" is the longest).
+func label(l string) string { return fmt.Sprintf("%-9s", l) }

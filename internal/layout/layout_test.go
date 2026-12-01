@@ -45,3 +45,83 @@ func TestJoinEnds_StyledTextKeepsItsEscapes(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestWrap(t *testing.T) {
+	tests := []struct {
+		name, text string
+		width, max int
+		want       []string
+	}{
+		{"fits on one line", "in memory", 20, 3, []string{"in memory"}},
+		{"wraps at spaces", "INFO: LOADING dataset in memory", 14, 3, []string{"INFO: LOADING", "dataset in", "memory"}},
+		{"extra spaces collapse", "a   b", 10, 3, []string{"a b"}},
+		{"long word is cut by columns", "abcdefghij", 4, 3, []string{"abcd", "efgh", "ij"}},
+		{"too long: last line ends with an ellipsis", "one two three four five six", 7, 2, []string{"one two", "three…"}},
+		{"wide runes by columns", "日本語日本語", 6, 3, []string{"日本語", "日本語"}},
+		{"empty text", "", 10, 3, nil},
+		{"no room", "abc", 0, 3, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := layout.Wrap(tc.text, tc.width, tc.max)
+			if len(got) != len(tc.want) {
+				t.Fatalf("Wrap = %q, want %q", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Errorf("Wrap = %q, want %q", got, tc.want)
+				}
+				if w := ansi.StringWidth(got[i]); w > tc.width {
+					t.Errorf("line %q is %d columns, over %d", got[i], w, tc.width)
+				}
+			}
+		})
+	}
+}
+
+func TestJoinBlocks(t *testing.T) {
+	tests := []struct {
+		name        string
+		left, right []string
+		width, gap  int
+		want        []string
+	}{
+		{"right column starts after the widest left line",
+			[]string{"ab", "abcd", "a"}, []string{"X", "Y", "Z"}, 20, 3,
+			[]string{"ab     X", "abcd   Y", "a      Z"}},
+		{"row without a right part has no trailing spaces",
+			[]string{"ab", "abcd"}, []string{"X", ""}, 20, 3,
+			[]string{"ab     X", "abcd"}},
+		{"right block taller than the left adds rows",
+			[]string{"ab"}, []string{"X", "Y"}, 20, 2,
+			[]string{"ab  X", "    Y"}},
+		{"right part is cut to the width",
+			[]string{"ab"}, []string{"0123456789"}, 10, 2,
+			[]string{"ab  01234…"}},
+		{"wide runes count two columns",
+			[]string{"日本", "a"}, []string{"X", "Y"}, 20, 2,
+			[]string{"日本  X", "a     Y"}},
+		{"no room for the right block drops it",
+			[]string{"abcdefgh"}, []string{"X"}, 10, 3,
+			[]string{"abcdefgh"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := layout.JoinBlocks(tc.left, tc.right, tc.width, tc.gap)
+			if len(got) != len(tc.want) {
+				t.Fatalf("JoinBlocks = %q, want %q", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Errorf("row %d = %q, want %q", i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestMaxWidth(t *testing.T) {
+	if got := layout.MaxWidth([]string{"ab", "日本語", "\x1b[1mabcd\x1b[m"}); got != 6 {
+		t.Errorf("MaxWidth = %d, want 6", got)
+	}
+}
