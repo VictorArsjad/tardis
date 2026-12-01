@@ -58,9 +58,7 @@ type Model struct {
 	w, h int
 	last *executor.Record // last recorded command, nil before the first reply
 	hdr  headerState      // header values, refresh pause and flash queue (header.go)
-
-	keys  keys.Model
-	flash string // stopgap until the flash queue (ticket 05) takes keys.FlashMsg
+	keys keys.Model       // the keys list, drawn as the frame's body
 }
 
 // New builds the root model around an executor.
@@ -129,14 +127,14 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.keys, c = m.keys.Update(msg)
 		return m, c
 	case keys.FlashMsg:
-		m.flash = msg.Text
+		c := m.Flash(msg.Level, msg.Text) // before m is returned: Flash changes it
+		return m, c
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
 			m.keys.Stop()
 			return m, tea.Quit
 		}
-		m.flash = ""
 		var c tea.Cmd
 		m.keys, c = m.keys.Update(msg)
 		return m, c
@@ -152,11 +150,7 @@ func (m Model) View() tea.View {
 
 func (m Model) render() string {
 	hdr := m.headerView()
-	hint := hintStyle.Render("q quit")
-	if m.flash != "" {
-		hint = hintStyle.Render(m.flash)
-	}
-	parts := []string{m.frame(m.frameHeight()), " " + hint, " " + cmdStyle.Render(m.commandBar())}
+	parts := []string{m.frame(m.frameHeight()), " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
 	if hdr != "" {
 		parts = append([]string{hdr}, parts...)
 	}

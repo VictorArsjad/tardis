@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
 )
 
 const (
@@ -27,9 +28,12 @@ const CappedText = "list capped, narrow your filter"
 // supported are the data types tardis can open (VIEW-1..8).
 var supported = map[string]bool{"string": true, "hash": true, "list": true, "set": true, "zset": true, "stream": true}
 
-// FlashMsg asks the root model to show a short message. Whoever owns the
-// flash queue (ticket 05) consumes it; this package never draws it.
-type FlashMsg struct{ Text string }
+// FlashMsg asks the root model to show a short message (HELP-5). The root
+// model puts it in its flash queue; this package never draws it.
+type FlashMsg struct {
+	Level flash.Level
+	Text  string
+}
 
 // PageMsg is the result of loading one page.
 type PageMsg struct {
@@ -143,7 +147,9 @@ func (m Model) Stop() {
 	}
 }
 
-func flash(text string) tea.Cmd { return func() tea.Msg { return FlashMsg{text} } }
+func notify(l flash.Level, text string) tea.Cmd {
+	return func() tea.Msg { return FlashMsg{l, text} }
+}
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -165,7 +171,7 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	if p.err != nil {
-		return m, flash("SCAN failed: " + p.err.Error())
+		return m, notify(flash.Error, "SCAN failed: "+p.err.Error())
 	}
 	m.loaded = true
 	for _, it := range p.items {
@@ -181,11 +187,11 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 	m.cursor = p.cursor
 	m.done = p.cursor == "0"
 	if p.sparse {
-		return m, flash("no keys in this stretch, press m")
+		return m, notify(flash.Info, "no keys in this stretch, press m")
 	}
 	if !m.done && len(m.items) >= MaxKeys {
 		m.capped = true
-		return m, flash(CappedText)
+		return m, notify(flash.Warn, CappedText)
 	}
 	return m, nil
 }
@@ -211,7 +217,7 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 	case "m":
 		switch {
 		case m.capped:
-			return m, flash(CappedText)
+			return m, notify(flash.Warn, CappedText)
 		case m.loading || m.done:
 			return m, nil
 		}
@@ -222,7 +228,7 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.load(false)
 	case "enter":
 		if it, ok := m.current(); ok && it.unsupported {
-			return m, flash(fmt.Sprintf("%s has an unsupported type; tardis cannot open it", EscapeName(it.name)))
+			return m, notify(flash.Info, fmt.Sprintf("%s has an unsupported type; tardis cannot open it", EscapeName(it.name)))
 		}
 		return m, nil
 	default:

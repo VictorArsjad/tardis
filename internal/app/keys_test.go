@@ -6,12 +6,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
 )
 
 // reverseOn matches an SGR sequence that switches reverse video on.
@@ -89,6 +91,32 @@ func startKeys(t *testing.T, d *db) (tea.Model, *executor.Fake) {
 	m := start(t, f)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	return m, f
+}
+
+// startKeysClock is startKeys with a hand-driven clock, to let flashes expire.
+func startKeysClock(t *testing.T, d *db) (tea.Model, *executor.Fake, *clock) {
+	t.Helper()
+	f := executor.NewFake(t)
+	d.install(f)
+	c := &clock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: c})
+	m, _ = run(t, m, m.Init()())
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	return m, f, c
+}
+
+// expireFlash fires the pending flash repaint, leaving the header refresh alone.
+func (c *clock) expireFlash(t *testing.T, m tea.Model) tea.Model {
+	t.Helper()
+	for i, d := range c.waits {
+		if d == flash.InfoFor {
+			c.fns[0], c.fns[i] = c.fns[i], c.fns[0]
+			c.waits[0], c.waits[i] = c.waits[i], c.waits[0]
+			return c.fire(t, m, d)
+		}
+	}
+	t.Fatalf("no flash repaint pending, waits = %v", c.waits)
+	return m
 }
 
 func press(t *testing.T, m tea.Model, keys ...string) tea.Model {
@@ -229,21 +257,25 @@ func TestKEYS8_CtrlRRestartsFromCursorZero(t *testing.T) {
 }
 
 func TestKEYS9_ListCappedAt10000WithFlash(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(10600)})
+	m, f, c := startKeysClock(t, &db{names: numbered(10600)})
 	for i := 0; i < 60; i++ {
 		m = press(t, m, "m")
 	}
-	if out := screen(m); !strings.Contains(out, "list capped, narrow your filter") {
-		t.Errorf("flash missing:\n%s", out)
+	if b := topBorder(m); !strings.Contains(b, "⚠ list capped, narrow your filter") {
+		t.Errorf("border = %q, want the capped warning (HELP-5)", b)
 	}
 	m = press(t, m, "G")
 	if out := screen(m); !strings.Contains(out, "key:09999") || strings.Contains(out, "key:10000") {
 		t.Errorf("list should stop at 10,000 keys:\n%s", out)
 	}
 	n := len(scans(f))
+	m = c.expireFlash(t, m)
+	if b := topBorder(m); strings.Contains(b, "list capped") {
+		t.Fatalf("the flash should be gone after its time: %q", b)
+	}
 	m = press(t, m, "m")
-	if !strings.Contains(screen(m), "list capped") {
-		t.Error("m past the cap should repeat the flash")
+	if b := topBorder(m); !strings.Contains(b, "⚠ list capped") {
+		t.Errorf("m past the cap should repeat the flash: %q", b)
 	}
 	if len(scans(f)) != n {
 		t.Error("m past the cap must not send another SCAN")
@@ -288,8 +320,11 @@ func TestKEYS7_UnsupportedTypesLabelledAndFlashOnEnter(t *testing.T) {
 		}
 	}
 	m = press(t, m, "j", "enter")
-	if !strings.Contains(screen(m), "unsupported type") || !strings.Contains(lastLines(screen(m), 2), "unsupported type") {
-		t.Errorf("Enter on a module key should flash:\n%s", screen(m))
+	if b := topBorder(m); !strings.Contains(b, "ℹ mod has an unsupported type") {
+		t.Errorf("Enter on a module key should flash in the top border: %q", b)
+	}
+	if hint := lastLines(screen(m), 2); !strings.Contains(hint, "q quit") {
+		t.Errorf("the flash must not replace the hint bar: %q", hint)
 	}
 }
 
@@ -392,8 +427,8 @@ func TestKEYS2_ScanErrorIsShownAndListStaysUsable(t *testing.T) {
 	f.Script("SCAN", executor.Reply{Err: errString("NOPERM no permissions to run scan")}, 0)
 	m := start(t, f)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	if !strings.Contains(screen(m), "NOPERM") {
-		t.Errorf("error should reach the screen:\n%s", screen(m))
+	if b := topBorder(m); !strings.Contains(b, "✗ SCAN failed: NOPERM") {
+		t.Errorf("border = %q, want the SCAN error flash (HELP-5)", b)
 	}
 	press(t, m, "j", "G", "m") // no panic on an empty list
 }
@@ -490,15 +525,15 @@ func TestKEYS2_ScanningShownWhileLoading(t *testing.T) {
 // and tells the user to press m.
 func TestKEYS2_EmptyPageBoundFlashesPressM(t *testing.T) {
 	f := executor.NewFake(t)
-	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
+	scriptServer(f)
 	f.Script("SCAN", executor.Reply{Value: []any{"7", []any{}}}, 0)
 	m := start(t, f)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	if n := len(scans(f)); n != 100 {
 		t.Errorf("sent %d SCANs, want the bound of 100", n)
 	}
-	if !strings.Contains(screen(m), "no keys in this stretch, press m") {
-		t.Errorf("flash missing:\n%s", screen(m))
+	if b := topBorder(m); !strings.Contains(b, "ℹ no keys in this stretch, press m") {
+		t.Errorf("border = %q, want the press-m flash (HELP-5)", b)
 	}
 	if strings.Contains(screen(m), "scanning…") {
 		t.Error("still scanning after the bound")
@@ -538,5 +573,19 @@ func TestHEAD1_KeysListFillsTheFrameUnderEitherHeader(t *testing.T) {
 		if !strings.Contains(last, "key:00099") || !strings.HasPrefix(bottom, "╰") {
 			t.Errorf("%d rows: want key:00099 right above the bottom border:\n%s", rows, strings.Join(lines, "\n"))
 		}
+	}
+}
+
+// A flash raised by the keys list goes into the app's flash queue: it expires
+// by time, not on the next key press (HELP-5).
+func TestHELP5_KeysFlashStaysUntilItsTimeIsUp(t *testing.T) {
+	m, _, c := startKeysClock(t, &db{names: []string{"mod", "s"}, types: map[string]string{"mod": "ReJSON-RL"}})
+	m = press(t, m, "enter", "j")
+	if b := topBorder(m); !strings.Contains(b, "ℹ mod has an unsupported type") {
+		t.Fatalf("a key press must not clear the flash: %q", b)
+	}
+	m = c.expireFlash(t, m)
+	if b := topBorder(m); strings.Contains(b, "unsupported") {
+		t.Errorf("flash must be gone after %v: %q", flash.InfoFor, b)
 	}
 }
