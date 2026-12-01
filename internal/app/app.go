@@ -124,8 +124,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.keys, c = m.keys.Update(msg)
 		return m, c
 	case flash.Message:
-		c := m.Flash(msg.Level, msg.Text) // before m is returned: Flash changes it
-		return m, c
+		return m.Flash(msg.Level, msg.Text)
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":

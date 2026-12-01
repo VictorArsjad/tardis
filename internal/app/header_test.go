@@ -465,7 +465,7 @@ func TestHELP5_FlashIconPerLevel(t *testing.T) {
 	for level, icon := range map[flash.Level]string{flash.Info: "ℹ", flash.Warn: "⚠", flash.Error: "✗"} {
 		m, _ := width80(t, headerFake(t))
 		model := m.(app.Model)
-		model.Flash(level, "msg")
+		model, _ = model.Flash(level, "msg")
 		if b, want := topBorder(model), "╭─ db0 ── "+icon+" msg ─"; !strings.HasPrefix(b, want) {
 			t.Errorf("level %d: border = %q, want prefix %q", level, b, want)
 		}

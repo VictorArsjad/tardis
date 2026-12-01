@@ -54,16 +54,17 @@ func (m Model) nextRefresh() tea.Cmd {
 	return m.opts.Clock.Tick(refreshEvery, func(t time.Time) tea.Msg { return refreshTickMsg(t) })
 }
 
-// Flash queues a message for the frame's top border (HELP-5). It returns
-// the repaint tick only when the queue was empty: while it is not, a tick chain
-// is already running and re-arms itself on flashTickMsg.
-func (m *Model) Flash(l flash.Level, text string) tea.Cmd {
+// Flash returns the model with a message queued for the frame's top border
+// (HELP-5). The command is the repaint tick, and only when the queue was empty:
+// while it is not, a tick chain is already running and re-arms itself on
+// flashTickMsg.
+func (m Model) Flash(l flash.Level, text string) (Model, tea.Cmd) {
 	wasEmpty := m.hdr.flash.Len() == 0
 	m.hdr.flash = m.hdr.flash.Push(m.opts.Clock.Now(), l, text)
 	if !wasEmpty {
-		return nil
+		return m, nil
 	}
-	return m.flashRepaint()
+	return m, m.flashRepaint()
 }
 
 // flashRepaint ticks at the front message's deadline, if there is one.
@@ -88,7 +89,9 @@ func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
 		m.hdr.state, err = m.hdr.state.Apply(msg.info, msg.dbsize)
 		cmds := []tea.Cmd{m.nextRefresh()}
 		if err != nil {
-			cmds = append(cmds, m.Flash(flash.Warn, err.Error()))
+			var c tea.Cmd
+			m, c = m.Flash(flash.Warn, err.Error())
+			cmds = append(cmds, c)
 		}
 		return m, tea.Batch(cmds...), true
 	case flashTickMsg:
