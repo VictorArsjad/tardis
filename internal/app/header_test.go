@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
@@ -130,14 +131,16 @@ func TestHEAD3_FailedRefreshFlashesWarningAndKeepsStaleValues(t *testing.T) {
 	f.Script("INFO", executor.Reply{Err: errors.New("LOADING Redis is loading")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
 	got := headerLine(m)
-	for _, want := range []string{"Keys:    42", "Clients: 3", "(stale)", "⚠ INFO: LOADING Redis is loading"} {
+	for _, want := range []string{"Keys:    42", "Clients: 3", "(stale)"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("header = %q, want it to contain %q", got, want)
 		}
 	}
-	rows := headerRows(m)
-	if !strings.Contains(rows[0], "⚠ INFO: LOADING") || !strings.HasSuffix(rows[2], "(stale)") {
-		t.Errorf("flash must be on row 1 and (stale) on row 3 of the right column:\n%s", got)
+	if strings.Contains(got, "LOADING") {
+		t.Errorf("the flash is in the border, not the header:\n%s", got)
+	}
+	if b := topBorder(m); !strings.Contains(b, "╭─ db0 ── ⚠ INFO: LOADING Redis is loading ─") {
+		t.Errorf("border = %q, want the flash in its title", b)
 	}
 	f.Script("INFO", executor.Reply{Value: infoReply}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
@@ -151,8 +154,8 @@ func TestHELP5_FlashDisappearsWhenItsTimeIsUp(t *testing.T) {
 	m, c := startClock(t, f)
 	f.Script("DBSIZE", executor.Reply{Err: errors.New("boom")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second) // refresh fails, warn flash starts
-	if !strings.Contains(headerLine(m), "boom") {
-		t.Fatalf("flash not shown: %q", headerLine(m))
+	if !strings.Contains(topBorder(m), "boom") {
+		t.Fatalf("flash not shown: %q", topBorder(m))
 	}
 	// One pending tick is the next refresh, the other is the flash expiry.
 	if len(c.waits) != 2 || c.waits[1] != 3*time.Second {
@@ -160,8 +163,8 @@ func TestHELP5_FlashDisappearsWhenItsTimeIsUp(t *testing.T) {
 	}
 	c.fns, c.waits = c.fns[1:], c.waits[1:] // drop the refresh tick; fire the flash one
 	m = c.fire(t, m, 3*time.Second)
-	if strings.Contains(headerLine(m), "boom") {
-		t.Errorf("flash must be gone after 3s: %q", headerLine(m))
+	if strings.Contains(topBorder(m), "boom") {
+		t.Errorf("flash must be gone after 3s: %q", topBorder(m))
 	}
 }
 
@@ -233,7 +236,7 @@ func TestHEAD3_StaleAndFlashShowTogether(t *testing.T) {
 	m = c.fire(t, m, 5*time.Second)
 	rows := headerRows(m)
 	want := []string{
-		" Server:  127.0.0.1:6379 db0    Keys:    42      ⚠ INFO: LOADING dataset",
+		" Server:  127.0.0.1:6379 db0    Keys:    42",
 		" Version: Redis 7.4.1           Memory:  1.00M",
 		" Role:    master                Clients: 3       (stale)",
 	}
@@ -242,32 +245,34 @@ func TestHEAD3_StaleAndFlashShowTogether(t *testing.T) {
 			t.Errorf("header row %d = %q\nwant          %q", i, rows[i], want[i])
 		}
 	}
+	if b := topBorder(m); !strings.HasPrefix(b, "╭─ db0 ── ⚠ INFO: LOADING dataset ─") || ansi.StringWidth(b) != 80 {
+		t.Errorf("border = %q", b)
+	}
 }
 
-func TestHELP5_LongFlashWrapsAndAlignsUnderItsText(t *testing.T) {
+func TestHEAD1_BorderTitleShowsDatabaseWithoutFlash(t *testing.T) {
+	m, _ := width80(t, headerFake())
+	want := "╭─ db0 ─" + strings.Repeat("─", 80-9) + "╮"
+	if got := topBorder(m); got != want {
+		t.Errorf("border = %q\nwant     %q", got, want)
+	}
+}
+
+func TestHELP5_LongFlashIsCutInTheBorderAt80Columns(t *testing.T) {
 	f := headerFake()
 	m, c := width80(t, f)
-	long := "LOADING the dataset is still being loaded into memory please wait"
+	long := "LOADING the dataset is still being loaded into memory please wait for it to finish"
 	f.Script("INFO", executor.Reply{Err: errors.New(long)}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
-	rows := headerRows(m)
-	col := strings.Index(rows[0], "⚠")
-	if col < 0 {
-		t.Fatalf("no flash icon:\n%s", headerLine(m))
+	b := topBorder(m)
+	if w := ansi.StringWidth(b); w != 80 {
+		t.Errorf("border is %d columns, want 80: %q", w, b)
 	}
-	// Second flash line sits under the text, two columns right of the icon.
-	cont := []rune(rows[1])
-	if len(cont) <= col+2 || strings.TrimSpace(string(cont[:col+2])) != strings.TrimSpace(" Version: Redis 7.4.1           Memory:  1.00M") {
-		t.Errorf("row 2 must keep the left column and continue the flash at column %d:\n%s", col+2, headerLine(m))
+	if !strings.HasPrefix(b, "╭─ db0 ── ⚠ INFO: LOADING the dataset") || !strings.HasSuffix(b, "… ─╮") {
+		t.Errorf("flash must be one line cut with … inside the border: %q", b)
 	}
-	for i, r := range rows {
-		if n := len([]rune(r)); n > 80 {
-			t.Errorf("row %d is %d columns, over 80: %q", i, n, r)
-		}
-	}
-	// Row 3 is reserved for (stale): the flash gets two lines and is cut with …
-	if !strings.Contains(rows[1], "…") || !strings.HasSuffix(rows[2], "(stale)") {
-		t.Errorf("flash must wrap to 2 lines ending in … with (stale) on row 3:\n%s", headerLine(m))
+	if rows := headerRows(m); strings.Contains(strings.Join(rows, ""), "…") {
+		t.Errorf("no flash text in the header:\n%s", headerLine(m))
 	}
 }
 
@@ -279,8 +284,23 @@ func TestHEAD1_FallsBackToOneLineBelow24Rows(t *testing.T) {
 		t.Fatalf("want 23 lines, got %d", len(lines))
 	}
 	want := " 127.0.0.1:6379  db0  Redis 7.4.1  master  keys 42  mem 1.00M  clients 3"
-	if strings.TrimRight(lines[0], " ") != want || !strings.HasPrefix(lines[1], "╭") {
+	if strings.TrimRight(lines[0], " ") != want || !strings.HasPrefix(lines[1], "╭─ db0 ─") {
 		t.Errorf("below 24 rows the header is one line:\n%s", strings.Join(lines[:3], "\n"))
+	}
+}
+
+func TestHELP5_FallbackFlashesInTheBorderTitleAndStaleStaysInTheLine(t *testing.T) {
+	f := headerFake()
+	m, c := startClock(t, f)
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 23})
+	f.Script("INFO", executor.Reply{Err: errors.New("LOADING dataset")}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	lines := strings.Split(screen(m), "\n")
+	if !strings.HasPrefix(lines[1], "╭─ db0 ── ⚠ INFO: LOADING dataset ─") {
+		t.Errorf("flash must be in the border title: %q", lines[1])
+	}
+	if l := strings.TrimRight(lines[0], " "); strings.Contains(l, "LOADING") || !strings.HasSuffix(l, "(stale)") {
+		t.Errorf("one-line header has (stale) at its end and no flash: %q", l)
 	}
 }
 
@@ -298,4 +318,14 @@ func TestHEAD1_BodyHeightFollowsHeaderHeight(t *testing.T) {
 			t.Errorf("%d rows: border must span lines %d..%d:\n%s", tc.rows, top, bottom, strings.Join(lines, "\n"))
 		}
 	}
+}
+
+// topBorder is the first screen line that starts the frame.
+func topBorder(m tea.Model) string {
+	for _, l := range strings.Split(screen(m), "\n") {
+		if strings.HasPrefix(l, "╭") {
+			return l
+		}
+	}
+	return ""
 }

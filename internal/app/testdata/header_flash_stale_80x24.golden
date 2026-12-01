@@ -1,7 +1,7 @@
- Server:  127.0.0.1:6379 db0    Keys:    42      ⚠ INFO: LOADING Redis is
- Version: Redis 7.4.1           Memory:  1.00M     loading the dataset in memory
+ Server:  127.0.0.1:6379 db0    Keys:    42
+ Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3       (stale)
-╭──────────────────────────────────────────────────────────────────────────────╮
+╭─ db0 ── ⚠ INFO: LOADING Redis is loading the dataset in memory ──────────────╮
 │                                                                              │
 │                                                                              │
 │                                                                              │

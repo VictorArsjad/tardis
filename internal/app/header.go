@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -53,7 +54,7 @@ func (m Model) nextRefresh() tea.Cmd {
 	return m.opts.Clock.Tick(refreshEvery, func(t time.Time) tea.Msg { return refreshTickMsg(t) })
 }
 
-// Flash queues a message at the right end of the header (HELP-5). It returns
+// Flash queues a message for the frame's top border (HELP-5). It returns
 // the repaint tick only when the queue was empty: while it is not, a tick chain
 // is already running and re-arms itself on flashTickMsg.
 func (m *Model) Flash(l flash.Level, text string) tea.Cmd {
@@ -120,19 +121,25 @@ const (
 // headerView is the header as screen lines joined by newlines (empty: no
 // header). It is the one place the header layout is chosen, and render sizes
 // the body from what it returns. It only reads the model: flash expiry happens
-// in Update.
+// in Update. The flash is not here: it is in the frame's top border (see
+// topBorder).
 func (m Model) headerView() string {
 	if m.h < fullHeaderRows {
 		// Fallback: one line on a short terminal. Ticket 24 (minimal mode)
-		// replaces this condition with the minimal-mode toggle.
-		return m.headerLine()
+		// replaces this condition with the minimal-mode toggle. Minimal mode
+		// has no border, so there the flash goes at the right end of this
+		// one-line header (PRD HELP-5) and topBorder is not drawn.
+		return headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
 	}
 	left := m.hdr.state.Rows(m.opts.Addr, m.opts.DB)
 	for i, row := range left {
 		left[i] = headerStyle.Render(row)
 	}
-	rightW := m.w - layout.MaxWidth(left) - headerGap
-	return strings.Join(layout.JoinBlocks(left, m.rightColumn(rightW, len(left)), m.w, headerGap), "\n")
+	right := make([]string, len(left))
+	if m.hdr.state.Stale {
+		right[len(right)-1] = staleStyle.Render("(stale)")
+	}
+	return strings.Join(layout.JoinBlocks(left, right, m.w, headerGap), "\n")
 }
 
 // lineCount is the number of screen lines in s; an empty string has none.
@@ -143,42 +150,17 @@ func lineCount(s string) int {
 	return strings.Count(s, "\n") + 1
 }
 
-// iconWidth is the flash icon plus the space after it. Wrapped lines are
-// iconWidth narrower and continuation lines are indented by iconWidth, so all
-// flash text lines up.
-const iconWidth = 2
-
-// rightColumn is nrows lines: the flash wrapped over them, and (stale) on the
-// last line. While stale the flash gets one line fewer.
-func (m Model) rightColumn(width, nrows int) []string {
-	flashRows := nrows
-	if m.hdr.state.Stale {
-		flashRows--
-	}
-	rows := make([]string, nrows)
-	if f, ok := m.hdr.flash.Front(); ok && width > iconWidth {
-		look := flashLooks[f.Level]
-		for i, l := range layout.Wrap(f.Text, width-iconWidth, flashRows) {
-			if i == 0 {
-				rows[i] = look.style.Render(look.icon) + " " + look.style.Render(l)
-			} else {
-				rows[i] = strings.Repeat(" ", iconWidth) + look.style.Render(l)
-			}
-		}
-	}
-	if m.hdr.state.Stale {
-		rows[nrows-1] = staleStyle.Render("(stale)")
-	}
-	return rows
-}
-
-// headerLine is the one-line header: the instance part and the current flash
-// at the right end.
-func (m Model) headerLine() string {
-	left := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
-	right := ""
+// topBorder is the frame's top line: the database title and, while one is
+// showing, the current flash (HELP-5) cut to fit. It is the one owner of the
+// top border; pane titles (ticket 06) are added here.
+func (m Model) topBorder() string {
+	titles := []string{fmt.Sprintf("db%d", m.opts.DB)}
 	if f, ok := m.hdr.flash.Front(); ok {
-		right = flashLooks[f.Level].style.Render(f.Text) + " "
+		look := flashLooks[f.Level]
+		titles = append(titles, look.style.Render(look.icon+" "+f.Text))
 	}
-	return layout.JoinEnds(left, right, m.w)
+	line := layout.TopBorder(m.w, titles...)
+	// A style ends with a reset, which would drop the border colour: restore it.
+	fg := strings.SplitN(borderFG.Render("x"), "x", 2)[0]
+	return fg + strings.ReplaceAll(line, "\x1b[m", "\x1b[m"+fg) + "\x1b[m"
 }
