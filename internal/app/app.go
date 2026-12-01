@@ -140,7 +140,7 @@ func (m Model) View() tea.View {
 
 func (m Model) render() string {
 	hdr := m.headerView()
-	// Under the frame: the barRows lines.
+	// The two lines after the frame are the bars that barRows counts.
 	parts := []string{m.frame(m.frameHeight(hdr)), " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
 	if hdr != "" {
 		parts = append([]string{hdr}, parts...)
