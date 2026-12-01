@@ -504,7 +504,7 @@ func TestKEYS2_NoScanWhenPingFails(t *testing.T) {
 	}
 }
 
-// While a page is loading the list says so.
+// While a page is loading the screen says so.
 func TestKEYS2_ScanningShownWhileLoading(t *testing.T) {
 	f := executor.NewFake(t)
 	(&db{names: numbered(3)}).install(f)
@@ -512,7 +512,7 @@ func TestKEYS2_ScanningShownWhileLoading(t *testing.T) {
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	ping := m.Init()().(tea.BatchMsg)[0] // Init also starts the header refresh
 	m, load := m.Update(ping())          // the PING reply starts the page load; hold it back
-	if load == nil || !strings.Contains(screen(m), "scanning…") {
+	if load == nil || !strings.Contains(topBorder(m), "scanning…") {
 		t.Fatalf("a loading list should show scanning…:\n%s", screen(m))
 	}
 	m, _ = run(t, m, load())
@@ -588,4 +588,61 @@ func TestHELP5_KeysFlashStaysUntilItsTimeIsUp(t *testing.T) {
 	if b := topBorder(m); strings.Contains(b, "unsupported") {
 		t.Errorf("flash must be gone after %v: %q", flash.InfoFor, b)
 	}
+}
+
+// While a SCAN page is in flight the top border shows scanning… between the
+// database title and the flash; the column header row no longer carries it.
+func TestKEYS12_ScanningShowsInTopBorder(t *testing.T) {
+	// loading returns the app with the first SCAN page held back and a failed
+	// header refresh flashing; land delivers the page.
+	loading := func(t *testing.T, width int) (m tea.Model, land func(tea.Model) tea.Model) {
+		f := executor.NewFake(t)
+		(&db{names: numbered(450)}).install(f)
+		f.Script("INFO", executor.Reply{Err: errString("LOADING dataset")}, 0)
+		m = app.New(f, app.Options{Addr: "x", Clock: noTick})
+		m, _ = run(t, m, tea.WindowSizeMsg{Width: width, Height: 24})
+		start := m.Init()().(tea.BatchMsg) // PING and the header refresh
+		m, page := m.Update(start[0]())
+		if page == nil {
+			t.Fatal("the PING reply should start the first page")
+		}
+		m, _ = run(t, m, start[1]())
+		return m, func(m tea.Model) tea.Model {
+			m, _ = run(t, m, page())
+			return m
+		}
+	}
+	columnRow := func(m tea.Model) string {
+		_, below, _ := strings.Cut(screen(m), topBorder(m)+"\n")
+		row, _, _ := strings.Cut(below, "\n")
+		return row
+	}
+
+	t.Run("between the database title and the flash", func(t *testing.T) {
+		m, land := loading(t, 80)
+		if b, want := topBorder(m), "╭─ db0 ── scanning… ── ⚠ INFO: LOADING dataset ─"; !strings.HasPrefix(b, want) {
+			t.Errorf("border = %q\nwant prefix %q", b, want)
+		}
+		if row := columnRow(m); !strings.Contains(row, "KEY") || strings.Contains(row, "scanning") {
+			t.Errorf("column header row = %q, want the columns without scanning…", row)
+		}
+		m = land(m)
+		if strings.Contains(screen(m), "scanning") {
+			t.Errorf("scanning… should go once the page is in:\n%s", screen(m))
+		}
+		if b, want := topBorder(m), "╭─ db0 ── ⚠ INFO: LOADING dataset ─"; !strings.HasPrefix(b, want) {
+			t.Errorf("border = %q\nwant prefix %q", b, want)
+		}
+		m, more := m.Update(tea.KeyPressMsg{Code: 'm', Text: "m"}) // the next page, held back
+		if b := topBorder(m); more == nil || !strings.Contains(b, "db0 ── scanning… ──") {
+			t.Errorf("m loads a page, border = %q", b)
+		}
+	})
+
+	t.Run("narrow border cuts the flash first", func(t *testing.T) {
+		m, _ := loading(t, 40)
+		if b, want := topBorder(m), "╭─ db0 ── scanning… ── ⚠ INFO: LOADI… ─╮"; b != want {
+			t.Errorf("border = %q\nwant     %q", b, want)
+		}
+	})
 }

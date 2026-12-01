@@ -15,11 +15,16 @@ var (
 	frameStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder(), false, true, true).BorderForeground(borderColor)
 )
 
-// topBorder is the frame's top line: the database title and, while one is
-// showing, the current flash (HELP-5) cut to fit. It is the one owner of the
-// top border; pane titles (ticket 08) are added here.
+// topBorder is the frame's top line: the database title, scanning… while a
+// SCAN page is loading (KEYS-12) and, while one is showing, the current flash
+// (HELP-5). Titles that do not fit are cut from the end, so the flash goes
+// first. It is the one owner of the top border; pane titles (ticket 08) are
+// added here.
 func (m Model) topBorder() string {
 	titles := []string{fmt.Sprintf("db%d", m.opts.DB)}
+	if m.keys.Scanning() {
+		titles = append(titles, "scanning…")
+	}
 	if f, ok := m.hdr.flash.Front(); ok {
 		look := flashLooks[f.Level]
 		titles = append(titles, look.style.Render(look.icon+" "+f.Text))

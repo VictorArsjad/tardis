@@ -122,6 +122,9 @@ func New(exec executor.Executor) Model {
 	return Model{exec: exec, scan: newScan(), viewport: viewport{w: 78, h: 19}}
 }
 
+// Scanning reports whether a SCAN page is in flight (KEYS-12).
+func (m Model) Scanning() bool { return m.loading }
+
 // Resize sets the body size the list may draw in.
 func (m Model) Resize(w, h int) Model {
 	m.w, m.h = w, h
