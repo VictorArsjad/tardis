@@ -16,3 +16,5 @@
 - [x] Selection is a full-width highlight.
 - [x] Integration test with 1M seeded keys: the first page arrives and `m` works (AC-5; the < 200 ms target is a benchmark, not a gate).
 - [x] `make check` passes.
+
+Change after review: the loading note `scanning…` moved from the column header row to the top border, between the database title and the flash (KEYS-12, owner approved).
