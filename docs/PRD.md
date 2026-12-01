@@ -56,7 +56,7 @@ Priority: all requirements are v1 unless marked otherwise.
 - **CONN-7** There is no config file and no saved profiles.
 - **CONN-8** If the instance reports `cluster_enabled:1` (INFO) or replies `MOVED`, show a clear full-screen message: "This is a Redis Cluster node. Cluster is not supported in v1." Do not show a partial keyspace. Exit on any key.
 - **CONN-9** On connection failure (refused, timeout, auth, TLS) print a one-line error and exit non-zero. Do not start the UI.
-- **CONN-10** `--readonly` starts in read-only mode (see 4.9). `--version` prints the logo and version.
+- **CONN-10** `--readonly` starts in read-only mode (see 4.9). `--minimal` starts in minimal mode (see 4.11). `--version` prints the logo and version.
 - **CONN-11** A password given with `-a` triggers a warning on stderr that it is visible in the process list, like redis-cli. Prefer `REDISCLI_AUTH`.
 
 ### 4.2 Header (HEAD)
@@ -169,6 +169,20 @@ Managed services disable commands. ElastiCache Serverless blocks `MEMORY USAGE`,
 - **CAP-5** Core browsing needs only `SCAN`, `TYPE`, `TTL`, `GET`-family reads and `SELECT`. If `SCAN` itself is refused, show an error screen with the reason.
 - **CAP-6** Size checks fall back: if `STRLEN`-like commands fail, read a bounded range only.
 
+### 4.11 Minimal mode (MIN)
+
+For small terminals (a split `tmux` pane, a short `kubectl exec` window) where the full screen leaves too few rows for data. Minimal mode, also called zen mode, keeps only what the user needs. The full-mode requirements above still apply unless a MIN requirement says otherwise.
+
+- **MIN-1** Rule: tardis shows something in minimal mode only if the user needs it to (1) know *where* they are, (2) do the task, or (3) notice something is wrong. Things that matter only sometimes show only when unusual.
+- **MIN-2** Always shown: `host:port` and `dbN`; the key list, or the open value; error and warning flashes.
+- **MIN-3** Shown only when unusual: `replica` (when the role is replica; master is not shown), `RO` (read-only mode, in place of the padlock), `stale` (HEAD-3), and the command bar. The command bar appears only after a write or an error, and only for as long as the flash shows.
+- **MIN-4** Hidden: Redis or Valkey version, key count, used memory, connected clients, the border box, the hint bar, and info flashes. `?` still opens help.
+- **MIN-5** TTL shows the short form only: `2h`, or `-` for no TTL. Full mode keeps `7200 (2h)` and `-1 (none)` (KEYS-5, VIEW-13). The command log, help and dialogs are unchanged, so Redis terms stay visible where the user is learning.
+- **MIN-6** Header: one line. It holds `host:port`, `dbN`, the unusual items from MIN-3, and the flash at the right end. Full mode keeps the multi-line header from HEAD.
+- **MIN-7** `z` toggles minimal mode while running. `--minimal` starts in it. It starts on automatically when the terminal has fewer than 24 rows. An explicit `--minimal` or `z` wins over the automatic choice.
+- **MIN-8** Toggling sends no Redis command and keeps the selection, the filter, the scan state (cursor and loaded keys), the open key and the scroll position.
+- **MIN-9** Dialogs, the `:` prompt, the `/` filter prompt, the command log and the help screen look the same in both modes. Prompts show on the bottom line, as in full mode.
+
 ## 5. Keybindings
 
 Fixed in v1 (not remappable). Keys are consistent across views: the same letter does the same thing everywhere it applies.
@@ -195,6 +209,7 @@ Fixed in v1 (not remappable). Keys are consistent across views: the same letter 
 | `f` | value view | Cycle format: text → JSON → hex | none |
 | `m` | keys list, value view | Load more (next SCAN page or range) | `SCAN`, `HSCAN`, `SSCAN`, `ZSCAN`, `LRANGE`, `GETRANGE`, `XRANGE` |
 | `L` | any | Open command log | none |
+| `z` | keys list, value view | Toggle minimal mode (zen) | none |
 | ctrl-r | any | Refresh (restart SCAN / re-read value) | `SCAN 0 …` / read command |
 | `:q`, ctrl-c | any | Quit. Bare `q` does nothing, as in k9s, so a stray keypress can't end the session. Esc closes panes. | none |
 
@@ -356,6 +371,17 @@ v1.0.0  connecting to 127.0.0.1:6379 …
 
 Reasoning: shown by `tardis --version` and while the first connection is made, then replaced by the main view. Optional branding; plain text, so it costs nothing in binary size. It needs Unicode block characters. When the terminal is ASCII-only (e.g. `TERM=dumb`, a non-UTF-8 locale), tardis prints the plain line `tardis v1.0.0` instead.
 
+### (i) Minimal mode at 60x12
+
+```
+ 127.0.0.1:6379 db0  replica  RO        ⚠ list capped
+ KEY                               TYPE     TTL
+▌session:abc123                    string   2h
+ user:1                            hash     -
+```
+
+Reasoning: no border, no hint bar, no command bar, no version or counters. What is left is where you are (`host:port db0`), the data, and the unusual things: this is a replica, it is read-only, and the list was capped. `▌` marks the selected row, which is also highlighted as in full mode. TTL is the short form here only (MIN-5).
+
 ## 7. Non-functional requirements
 
 **Footprint** (checked in M0 and in CI)
@@ -412,6 +438,7 @@ Reasoning: shown by `tardis --version` and while the first connection is made, t
 - [ ] AC-20 With `TERM` unset and with `TERM=dumb`, tardis starts and renders inside `kubectl exec`; `NO_COLOR=1` removes colour.
 - [ ] AC-21 Binary size ≤ ~15 MB, idle RSS ≤ ~30 MB, idle CPU ~0% on linux/amd64 and darwin/arm64 (NFR-2, NFR-3).
 - [ ] AC-22 Integration tests pass against Redis 6.0, 7.x and Valkey 7.2 and 8 in CI.
+- [ ] AC-23 At 60x12 (and below 24 rows, or with `--minimal`) tardis starts in minimal mode: no border, hint bar or counters, short TTL, and `replica`, `RO`, `stale` and the command bar only when unusual. `z` toggles it without losing the selection or scan state (MIN-1..9).
 
 ## 9. Milestones
 
@@ -421,7 +448,7 @@ Reasoning: shown by `tardis --version` and while the first connection is made, t
 | M1 | Connect + header + keyspace | CONN, HEAD, KEYS, CMD-1, help/hint bar skeleton, navigation stack, layouts. | AC-1..6b, AC-19 |
 | M2 | Value views | VIEW for all types, formats, paging, size checks, CAP basics, CMD log. | AC-8..11, AC-17 |
 | M3 | Editing, guards, read-only | EDIT, RAW, guarded commands, confirmation dialogs, READ, full CAP. | AC-7, 12..16, 18 |
-| M4 | Polish and release | NO_COLOR and colourless fallback, reconnect, docs (including `kubectl port-forward` / `ssh -L` recipes), goreleaser, container image. | AC-20..22 |
+| M4 | Polish and release | NO_COLOR and colourless fallback, reconnect, docs (including `kubectl port-forward` / `ssh -L` recipes), goreleaser, container image, minimal mode (MIN). | AC-20..23 |
 
 ## 10. Roadmap
 
