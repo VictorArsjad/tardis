@@ -105,20 +105,6 @@ func startKeysClock(t *testing.T, d *db) (tea.Model, *executor.Fake, *clock) {
 	return m, f, c
 }
 
-// expireFlash fires the pending flash repaint, leaving the header refresh alone.
-func (c *clock) expireFlash(t *testing.T, m tea.Model) tea.Model {
-	t.Helper()
-	for i, d := range c.waits {
-		if d == flash.InfoFor {
-			c.fns[0], c.fns[i] = c.fns[i], c.fns[0]
-			c.waits[0], c.waits[i] = c.waits[i], c.waits[0]
-			return c.fire(t, m, d)
-		}
-	}
-	t.Fatalf("no flash repaint pending, waits = %v", c.waits)
-	return m
-}
-
 func press(t *testing.T, m tea.Model, keys ...string) tea.Model {
 	t.Helper()
 	for _, k := range keys {
@@ -269,7 +255,7 @@ func TestKEYS9_ListCappedAt10000WithFlash(t *testing.T) {
 		t.Errorf("list should stop at 10,000 keys:\n%s", out)
 	}
 	n := len(scans(f))
-	m = c.expireFlash(t, m)
+	m = c.fireWait(t, m, flash.InfoFor) // the flash repaint, not the header refresh
 	if b := topBorder(m); strings.Contains(b, "list capped") {
 		t.Fatalf("the flash should be gone after its time: %q", b)
 	}
@@ -584,7 +570,7 @@ func TestHELP5_KeysFlashStaysUntilItsTimeIsUp(t *testing.T) {
 	if b := topBorder(m); !strings.Contains(b, "ℹ mod has an unsupported type") {
 		t.Fatalf("a key press must not clear the flash: %q", b)
 	}
-	m = c.expireFlash(t, m)
+	m = c.fireWait(t, m, flash.InfoFor) // the flash repaint, not the header refresh
 	if b := topBorder(m); strings.Contains(b, "unsupported") {
 		t.Errorf("flash must be gone after %v: %q", flash.InfoFor, b)
 	}

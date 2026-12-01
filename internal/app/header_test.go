@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,11 +39,24 @@ func (c *clock) Now() time.Time { return c.now }
 // fire advances the clock by d and delivers the oldest pending tick.
 func (c *clock) fire(t *testing.T, m tea.Model, d time.Duration) tea.Model {
 	t.Helper()
-	if len(c.fns) == 0 {
-		t.Fatal("no tick is pending")
+	return c.fireAt(t, m, 0, d)
+}
+
+// fireWait advances the clock by d and delivers the oldest pending tick that
+// was scheduled to wait d, leaving the others pending.
+func (c *clock) fireWait(t *testing.T, m tea.Model, d time.Duration) tea.Model {
+	t.Helper()
+	return c.fireAt(t, m, slices.Index(c.waits, d), d)
+}
+
+// fireAt advances the clock by d and delivers the pending tick at index i.
+func (c *clock) fireAt(t *testing.T, m tea.Model, i int, d time.Duration) tea.Model {
+	t.Helper()
+	if i < 0 || i >= len(c.fns) {
+		t.Fatalf("no such tick is pending, waits = %v", c.waits)
 	}
-	fn := c.fns[0]
-	c.fns, c.waits = c.fns[1:], c.waits[1:]
+	fn := c.fns[i]
+	c.fns, c.waits = slices.Delete(c.fns, i, i+1), slices.Delete(c.waits, i, i+1)
 	c.now = c.now.Add(d)
 	m, _ = run(t, m, fn(c.now))
 	return m
