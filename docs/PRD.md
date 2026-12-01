@@ -61,9 +61,9 @@ Priority: all requirements are v1 unless marked otherwise.
 
 ### 4.2 Header (HEAD)
 
-- **HEAD-1** A header strip above the main view shows: `host:port`, Redis or Valkey version, role (master/replica), current database, key count (DBSIZE), used memory, connected clients, and the read-only padlock.
+- **HEAD-1** A header block above the main view shows: `host:port`, Redis or Valkey version, role (master/replica), current database, key count (DBSIZE), used memory, connected clients, and the read-only padlock. At 24 rows or more it is 3 lines: two labelled columns, aligned (`Server` / `Version` / `Role`, then `Keys` / `Memory` / `Clients`), and a right column that holds only `(stale)` (HEAD-3) on its row 3. Missing values show `-`. Below 24 rows the header is one line with the same fields and `(stale)` at its end; the minimal-mode ticket replaces that fallback. Flash messages are not in the header: they show in the top border (HELP-5).
 - **HEAD-2** The header refreshes about every 5 s using `INFO` and `DBSIZE`. Refresh pauses while a dialog is open.
-- **HEAD-3** A failed refresh shows a flash warning and keeps the last values, marked stale.
+- **HEAD-3** A failed refresh shows a flash warning and keeps the last values, marked `(stale)`. `(stale)` is drawn in the header (row 3 of the right column, or the end of the one-line header), and the warning shows in the top border (HELP-5), so both are visible together.
 - **HEAD-4** The padlock (🔒 or `[RO]` when the terminal cannot render it) is visible only in read-only mode.
 
 ### 4.3 Keyspace (KEYS)
@@ -148,7 +148,7 @@ All writes are hidden in read-only mode (READ-1) and use a confirmation (EDIT-1)
 - **HELP-2** The help screen and the hint bar are generated from the same key definitions, so they cannot disagree.
 - **HELP-3** The hint bar (second-to-last line) shows only keys that are valid in the current view and mode. Write keys do not appear in read-only mode.
 - **HELP-4** The title and breadcrumb come from the navigation stack, e.g. `db0 › user:1042 (hash)`.
-- **HELP-5** Flash messages (info, warn, error) appear at the right end of the header line for about 3 s (errors 6 s).
+- **HELP-5** Flash messages (info, warn, error) appear in the title of the frame's top border, after the database title (`╭─ db0 ── ⚠ INFO: LOADING dataset ───╮`), for about 3 s (errors 6 s). A flash is one line, with a level icon (`ℹ` `⚠` `✗`), and is cut with `…` to fit the border. Errors are red and warnings yellow. In minimal mode see MIN-6.
 
 ### 4.9 Read-only mode (READ)
 
@@ -219,24 +219,26 @@ Database switching is done with `:db <n>`, not a dedicated key, so the command i
 
 Mockups are illustrative. Widths are about 100 columns or less.
 
-**Frame** (k9s style): the border frames only the data, the keys list and the value. The header with instance info sits above the border. The hint bar and command bar sit below it. Pane titles (breadcrumb, data type, size, TTL, format) are written into the top border.
+**Frame** (k9s style): the border frames only the data, the keys list and the value. The header with instance info (3 lines, or 1 below 24 rows) sits above the border. The hint bar and command bar sit below it. Pane titles (breadcrumb, data type, size, TTL, format) and the current flash message (HELP-5) are written into the top border.
 
 **Selection** is a full-width highlighted row (a background colour, or reverse video without colour), not a pointer arrow. In the mockups, `░` marks the highlighted row. In the split view the focused pane's highlight is bright and the other pane's highlight is dim, so you can tell which pane the keys act on.
 
 ### (a) Wide split layout, keys list + hash value (≥ ~100 columns)
 
 ```
- 127.0.0.1:6379  Redis 7.2.4  master  db0  keys 18,402  mem 41.2M  clients 12   ⚡ loaded 200 keys
-╭─ KEYS  db0 › user:* ──────────────────┬─ user:1042  hash  HLEN 4  TTL 7200 (2h)  fmt text ───────╮
-│ KEY                      TYPE   TTL   │ FIELD          VALUE                                     │
-│ session:9a1f             string 3412  │ name           Ana Lopez                                 │
-│░user:1042░░░░░░░░░░░░░░░░hash░░░7200░░│░email░░░░░░░░░░ana@example.com░░░░░░░░░░░░░░░░░░░░░░░░░░░│
-│ user:1043                hash   -1    │ plan           pro                                       │
-│ user:1044                hash   -1    │ last_login     1731974400                                │
-│ cart:77                  list   86400 │                                                          │
-│ leaderboard              zset   -1    │                                                          │
-│ events                   stream -1    │                                                          │
-╰───────────────────────────────────────┴──────────────────────────────────────────────────────────╯
+ Server:  127.0.0.1:6379 db0    Keys:    18,402
+ Version: Redis 7.2.4           Memory:  41.2M
+ Role:    master                Clients: 12
+╭─ KEYS  db0 › user:* ──────────┬─ user:1042  hash  HLEN 4  TTL 7200 (2h)  fmt text ─ ℹ copied ────╮
+│ KEY              TYPE   TTL   │ FIELD          VALUE                                             │
+│ session:9a1f     string 3412  │ name           Ana Lopez                                         │
+│░user:1042░░░░░░░░hash░░░7200░░│░email░░░░░░░░░░ana@example.com░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░│
+│ user:1043        hash   -1    │ plan           pro                                               │
+│ user:1044        hash   -1    │ last_login     1731974400                                        │
+│ cart:77          list   86400 │                                                                  │
+│ leaderboard      zset   -1    │                                                                  │
+│ events           stream -1    │                                                                  │
+╰───────────────────────────────┴──────────────────────────────────────────────────────────────────╯
  j/k move  Enter open  / filter  : command  e edit  d delete  t ttl  ? help  :q quit
  HSCAN user:1042 0 COUNT 200   ✓ 4 items  1.2ms
 ```
@@ -246,16 +248,17 @@ Reasoning: keys left and value right avoids a screen switch when comparing keys,
 ### (b) Narrow single-pane keys list (< ~100 columns)
 
 ```
- 127.0.0.1:6379  7.2.4  master  db0  🔒
- keys 18,402  mem 41.2M  clients 12
-╭─ KEYS  db0 ─────────────────────────────╮
-│ KEY                   TYPE      TTL     │
-│ session:9a1f          string    3412    │
-│░user:1042░░░░░░░░░░░░░hash░░░░░░7200░░░░│
-│ user:1043             hash      -1      │
-│ cart:77               list      86400   │
-│ events                stream    -1      │
-╰─────────────────────────────────────────╯
+ Server:  127.0.0.1:6379 db0 🔒    Keys:    18,402
+ Version: Redis 7.2.4              Memory:  41.2M
+ Role:    master                   Clients: 12      (stale)
+╭─ KEYS  db0 ── ⚠ INFO: LOADING dataset ───────────────────────╮
+│ KEY                          TYPE        TTL                 │
+│ session:9a1f                 string      3412                │
+│░user:1042░░░░░░░░░░░░░░░░░░░░hash░░░░░░░░7200░░░░░░░░░░░░░░░░│
+│ user:1043                    hash        -1                  │
+│ cart:77                      list        86400               │
+│ events                       stream      -1                  │
+╰──────────────────────────────────────────────────────────────╯
  Enter open  / filter  : cmd  ? help
  SCAN 0 COUNT 200  ✓ 200 items  3ms
 ```
@@ -265,7 +268,9 @@ Reasoning: small terminals (a split `tmux` pane, a phone SSH client) cannot fit 
 ### (c) Value view of a JSON string with format indicator
 
 ```
- 127.0.0.1:6379  Redis 7.2.4  master  db0  keys 18,402  mem 41.2M  clients 12
+ Server:  127.0.0.1:6379 db0    Keys:    18,402
+ Version: Redis 7.2.4           Memory:  41.2M
+ Role:    master                Clients: 12
 ╭─ db0 › session:9a1f  string  STRLEN 212  TTL 3412 (56m)  fmt JSON (f: text/hex) ─────────────────╮
 │ {                                                                                                │
 │   "user_id": 1042,                                                                               │
@@ -424,7 +429,7 @@ Reasoning: no border, no hint bar, no command bar, no version or counters. What 
 - [ ] AC-1 `tardis -h host -p 6379 -a pw --user u -n 2 --tls --cacert ca.pem` connects, and the header shows db2 (CONN-2).
 - [ ] AC-2 `tardis rediss://user:pw@host:6380/1` and `REDIS_URL` connect the same way, and flags override them (CONN-3, CONN-4).
 - [ ] AC-3 Connecting to a Cluster node shows the "not supported in v1" message (CONN-8).
-- [ ] AC-4 The header shows all fields in HEAD-1 and refreshes about every 5 s.
+- [ ] AC-4 The header (3 lines at 24 rows or more) shows all fields in HEAD-1 and refreshes about every 5 s.
 - [ ] AC-5 With 1M keys, the keys list shows its first page in < 200 ms on a LAN, and `m` loads more without freezing (KEYS-2, NFR-13).
 - [ ] AC-6 `/` filtering produces `SCAN MATCH` visible in the command bar (KEYS-4).
 - [ ] AC-6b On a 1M-key instance, typing an exact key name in `/` shows within 200 ms whether it exists, and an existing key can be opened at once (KEYS-11).

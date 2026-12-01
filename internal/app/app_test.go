@@ -41,6 +41,12 @@ func run(t *testing.T, m tea.Model, msg tea.Msg) (tea.Model, bool) {
 	for len(pending) > 0 {
 		next := pending[0]
 		pending = pending[1:]
+		if b, ok := next.(tea.BatchMsg); ok {
+			for _, sub := range b {
+				drain(sub)
+			}
+			continue
+		}
 		var c tea.Cmd
 		m, c = m.Update(next)
 		drain(c)
@@ -48,10 +54,19 @@ func run(t *testing.T, m tea.Model, msg tea.Msg) (tea.Model, bool) {
 	return m, quit
 }
 
+// noTick is a Clock that never schedules anything: old tests drain commands to
+// completion, and a real tea.Tick would sleep and re-arm forever.
+var noTick app.Clock = noClock{}
+
+type noClock struct{}
+
+func (noClock) Now() time.Time                                      { return time.Now() }
+func (noClock) Tick(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
+
 func start(t *testing.T, f *executor.Fake) tea.Model {
 	t.Helper()
 	testkit.Guard(t, f)
-	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379"})
+	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: noTick})
 	// Init commands run once, as Bubble Tea does at startup.
 	if c := m.Init(); c != nil {
 		m, _ = run(t, m, c())
@@ -76,7 +91,7 @@ func TestCMD1_PingShownInCommandBar(t *testing.T) {
 	if !strings.Contains(lines[0], "127.0.0.1:6379") {
 		t.Errorf("header missing address: %q", lines[0])
 	}
-	if !strings.HasPrefix(lines[1], "╭") || !strings.HasPrefix(lines[len(lines)-3], "╰") {
+	if !strings.HasPrefix(lines[3], "╭") || !strings.HasPrefix(lines[len(lines)-3], "╰") {
 		t.Errorf("body not framed by a border:\n%s", out)
 	}
 	if !strings.Contains(lines[len(lines)-2], "q quit") {
@@ -86,8 +101,13 @@ func TestCMD1_PingShownInCommandBar(t *testing.T) {
 		t.Errorf("command bar = %q, want %q", got, want)
 	}
 
-	recs := f.Records()
-	if len(recs) != 1 || recs[0].Display != "PING" || !recs[0].OK || recs[0].Items != 1 || recs[0].Auto {
+	var recs []executor.Record // the header's auto INFO/DBSIZE are not what this test is about
+	for _, r := range f.Records() {
+		if !r.Auto {
+			recs = append(recs, r)
+		}
+	}
+	if len(recs) != 1 || recs[0].Display != "PING" || !recs[0].OK || recs[0].Items != 1 {
 		t.Errorf("records = %+v", recs)
 	}
 }
@@ -103,7 +123,7 @@ func TestCMD1_FailedCommandShowsCross(t *testing.T) {
 	if !strings.HasPrefix(got, "PING   ✗ NOAUTH Authentication required.") || !strings.HasSuffix(got, "3.0ms") {
 		t.Errorf("command bar = %q", got)
 	}
-	if recs := f.Records(); len(recs) != 1 || recs[0].OK {
+	if recs := f.Records(); len(recs) == 0 || recs[0].Display != "PING" || recs[0].OK {
 		t.Errorf("records = %+v", recs)
 	}
 }
@@ -120,7 +140,7 @@ func TestNFR5_RendersAt80x24WithoutWindowSize(t *testing.T) {
 func TestNFR15_UpdateDoesNotCallRedis(t *testing.T) {
 	f := executor.NewFake()
 	f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
-	var m tea.Model = app.New(f, app.Options{Addr: "x"})
+	var m tea.Model = app.New(f, app.Options{Addr: "x", Clock: noTick})
 	cmd := m.Init()
 	if cmd == nil {
 		t.Fatal("Init must return the PING command")
@@ -128,9 +148,11 @@ func TestNFR15_UpdateDoesNotCallRedis(t *testing.T) {
 	if n := len(f.Records()); n != 0 {
 		t.Fatalf("Init sent %d commands synchronously", n)
 	}
-	cmd()
-	if n := len(f.Records()); n != 1 {
-		t.Fatalf("running the command should send PING, got %d records", n)
+	for _, sub := range cmd().(tea.BatchMsg) {
+		sub()
+	}
+	if n := len(f.Records()); n != 3 { // PING plus the header's INFO and DBSIZE
+		t.Fatalf("running the commands should send PING, INFO, DBSIZE; got %d records", n)
 	}
 }
 
@@ -156,10 +178,10 @@ func TestAC1_HeaderShowsSelectedDatabase(t *testing.T) {
 	for _, db := range []int{0, 2} {
 		f := executor.NewFake()
 		f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
-		var m tea.Model = app.New(f, app.Options{Addr: "db.example:6380", DB: db})
+		var m tea.Model = app.New(f, app.Options{Addr: "db.example:6380", DB: db, Clock: noTick})
 		m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 		header := strings.Split(screen(m), "\n")[0]
-		want := "db.example:6380  db" + string(rune('0'+db))
+		want := "db.example:6380 db" + string(rune('0'+db))
 		if !strings.Contains(header, want) {
 			t.Errorf("header = %q, want it to contain %q", header, want)
 		}

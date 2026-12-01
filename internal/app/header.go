@@ -1,0 +1,163 @@
+package app
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/header"
+	"github.com/VictorArsjad/tardis/internal/layout"
+)
+
+// refreshEvery is the header refresh period (HEAD-2). It is a tea.Tick that
+// is re-armed when the previous refresh ends, so refreshes never overlap and
+// there is no goroutine loop.
+const refreshEvery = 5 * time.Second
+
+type (
+	refreshTickMsg time.Time
+	flashTickMsg   time.Time
+	refreshedMsg   struct{ info, dbsize executor.Result }
+)
+
+type headerState struct {
+	state  header.State
+	flash  flash.Queue
+	dialog bool // set by the dialog ticket; nothing opens a dialog yet
+}
+
+func newHeaderState() headerState { return headerState{} }
+
+// dialogOpen reports whether a dialog is showing; the header does not refresh
+// while one is (HEAD-2). No dialog exists yet: the dialog ticket decides where
+// this comes from and sets hdr.dialog (or replaces this method).
+func (m Model) dialogOpen() bool { return m.hdr.dialog }
+
+// refresh sends INFO and DBSIZE as auto commands in one pipeline.
+func (m Model) refresh() tea.Cmd {
+	return func() tea.Msg {
+		rs := m.exec.Pipeline(context.Background(), []executor.Cmd{
+			{Args: []any{"INFO"}, Auto: true},
+			{Args: []any{"DBSIZE"}, Auto: true},
+		})
+		return refreshedMsg{rs[0], rs[1]}
+	}
+}
+
+func (m Model) nextRefresh() tea.Cmd {
+	return m.opts.Clock.Tick(refreshEvery, func(t time.Time) tea.Msg { return refreshTickMsg(t) })
+}
+
+// Flash queues a message for the frame's top border (HELP-5). It returns
+// the repaint tick only when the queue was empty: while it is not, a tick chain
+// is already running and re-arms itself on flashTickMsg.
+func (m *Model) Flash(l flash.Level, text string) tea.Cmd {
+	wasEmpty := m.hdr.flash.Len() == 0
+	m.hdr.flash = m.hdr.flash.Push(m.opts.Clock.Now(), l, text)
+	if !wasEmpty {
+		return nil
+	}
+	return m.flashRepaint()
+}
+
+// flashRepaint ticks at the front message's deadline, if there is one.
+func (m Model) flashRepaint() tea.Cmd {
+	end, ok := m.hdr.flash.Deadline()
+	if !ok {
+		return nil
+	}
+	return m.opts.Clock.Tick(end.Sub(m.opts.Clock.Now()), func(t time.Time) tea.Msg { return flashTickMsg(t) })
+}
+
+// updateHeader handles the header's own messages; ok is false for any other.
+func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
+	switch msg := msg.(type) {
+	case refreshTickMsg:
+		if m.dialogOpen() {
+			return m, m.nextRefresh(), true
+		}
+		return m, m.refresh(), true
+	case refreshedMsg:
+		var err error
+		m.hdr.state, err = m.hdr.state.Apply(msg.info, msg.dbsize)
+		cmds := []tea.Cmd{m.nextRefresh()}
+		if err != nil {
+			cmds = append(cmds, m.Flash(flash.Warn, err.Error()))
+		}
+		return m, tea.Batch(cmds...), true
+	case flashTickMsg:
+		m.hdr.flash = m.hdr.flash.Expire(m.opts.Clock.Now())
+		return m, m.flashRepaint(), true
+	default:
+		return m, nil, false
+	}
+}
+
+var (
+	staleStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
+
+	flashLooks = map[flash.Level]struct {
+		style lipgloss.Style
+		icon  string
+	}{
+		flash.Info:  {lipgloss.NewStyle().Foreground(lipgloss.Color("42")), "ℹ"},
+		flash.Warn:  {lipgloss.NewStyle().Foreground(lipgloss.Color("11")), "⚠"},
+		flash.Error: {lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9")), "✗"},
+	}
+)
+
+const (
+	// fullHeaderRows is the screen height from which the header has its full layout.
+	fullHeaderRows = 24
+	headerGap      = 3 // columns between the left block and the right column
+)
+
+// headerView is the header as screen lines joined by newlines (empty: no
+// header). It is the one place the header layout is chosen, and render sizes
+// the body from what it returns. It only reads the model: flash expiry happens
+// in Update. The flash is not here: it is in the frame's top border (see
+// topBorder). The (stale) mark is built here only, and stays on screen: the
+// header text is cut to leave room for it (HEAD-3). The 3-line layout cuts its
+// first column only, so the values stay visible.
+func (m Model) headerView() string {
+	var mark string
+	if m.hdr.state.Stale {
+		mark = staleStyle.Render("(stale)")
+	}
+	if m.h < fullHeaderRows {
+		// Fallback: one line on a short terminal. Until ticket 24 (minimal
+		// mode), this fallback keeps the border, so the flash stays in
+		// topBorder.
+		if mark != "" {
+			mark = " " + mark
+		}
+		line := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
+		return ansi.Truncate(line, max(m.w-ansi.StringWidth(mark), 0), "…") + mark
+	}
+	budget := m.w // columns for the left block
+	if mark != "" {
+		budget -= headerGap + ansi.StringWidth(mark)
+	}
+	left := m.hdr.state.Rows(m.opts.Addr, m.opts.DB, budget)
+	for i, row := range left {
+		// Rows cannot cut its second column; this holds on a very narrow screen.
+		left[i] = headerStyle.Render(ansi.Truncate(row, budget, "…"))
+	}
+	right := make([]string, len(left))
+	right[len(right)-1] = mark
+	return strings.Join(layout.JoinBlocks(left, right, m.w, headerGap), "\n")
+}
+
+// lineCount is the number of screen lines in s; an empty string has none.
+func lineCount(s string) int {
+	if s == "" {
+		return 0
+	}
+	return strings.Count(s, "\n") + 1
+}

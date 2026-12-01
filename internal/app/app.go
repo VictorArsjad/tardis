@@ -24,13 +24,30 @@ var (
 	headerStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
 	hintStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
 	cmdStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
-	frameStyle  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("240"))
 )
+
+// Clock is the model's only view of time: Now for stamps, Tick to schedule a
+// message (tea.Tick in production).
+type Clock interface {
+	Now() time.Time
+	Tick(d time.Duration, fn func(time.Time) tea.Msg) tea.Cmd
+}
+
+type realClock struct{}
+
+func (realClock) Now() time.Time { return time.Now() }
+func (realClock) Tick(d time.Duration, fn func(time.Time) tea.Msg) tea.Cmd {
+	return tea.Tick(d, fn)
+}
 
 // Options are the session facts the root model displays.
 type Options struct {
 	Addr string
 	DB   int // selected database, shown in the header (AC-1)
+
+	// Clock is the source of time and ticks. Nil uses the real one; tests pass
+	// their own so no test waits on real time.
+	Clock Clock
 }
 
 // Model is the root model.
@@ -39,11 +56,15 @@ type Model struct {
 	opts Options
 	w, h int
 	last *executor.Record // last recorded command, nil before the first reply
+	hdr  headerState      // header values, refresh pause and flash queue (header.go)
 }
 
 // New builds the root model around an executor.
 func New(exec executor.Executor, opts Options) Model {
-	return Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight}
+	if opts.Clock == nil {
+		opts.Clock = realClock{}
+	}
+	return Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState()}
 }
 
 type recordedMsg struct{ rec executor.Record }
@@ -55,15 +76,20 @@ func (m Model) call(c executor.Cmd) tea.Cmd {
 }
 
 func (m Model) Init() tea.Cmd {
-	return m.call(executor.Cmd{Args: []any{"PING"}})
+	return tea.Batch(m.call(executor.Cmd{Args: []any{"PING"}}), m.refresh())
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m2, cmd, ok := m.updateHeader(msg); ok {
+		return m2, cmd
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 	case recordedMsg:
-		m.last = &msg.rec
+		if !msg.rec.Auto { // background refreshes must not hide the user's command
+			m.last = &msg.rec
+		}
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
@@ -80,15 +106,14 @@ func (m Model) View() tea.View {
 }
 
 func (m Model) render() string {
-	// header(1) + border(2 + body) + hint(1) + command bar(1)
-	frameH := max(3, m.h-3)
-	frame := frameStyle.Width(m.w).Height(frameH).MaxHeight(frameH).Render("")
-	return strings.Join([]string{
-		" " + headerStyle.Render(fmt.Sprintf("%s  db%d", m.opts.Addr, m.opts.DB)),
-		frame,
-		" " + hintStyle.Render("q quit"),
-		" " + cmdStyle.Render(m.commandBar()),
-	}, "\n")
+	hdr := m.headerView()
+	// header + border(2 + body) + hint(1) + command bar(1)
+	frame := m.frame(max(3, m.h-lineCount(hdr)-2))
+	parts := []string{frame, " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
+	if hdr != "" {
+		parts = append([]string{hdr}, parts...)
+	}
+	return strings.Join(parts, "\n")
 }
 
 func (m Model) commandBar() string {

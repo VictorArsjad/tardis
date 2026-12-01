@@ -30,11 +30,11 @@ tardis is one small static Go binary with a k9s-style terminal UI. You drop it i
 
 ### Header
 
-12. As an SRE, I want a header with `host:port`, server and version, role, database, key count, used memory and connected clients, so that I know which instance I'm touching.
+12. As an SRE, I want a header with `host:port`, server and version, role, database, key count, used memory and connected clients, laid out as three labelled lines, so that I know which instance I'm touching.
 13. As an SRE, I want the header to refresh about every 5 s, so that the numbers stay current without me asking.
 14. As an SRE, I want a failed refresh to keep the last values marked stale, so that a hiccup doesn't blank the screen.
 15. As an SRE, I want a padlock in the header in read-only mode, so that I always know writes are off.
-16. As a user, I want flash messages at the right end of the header, so that I notice results without them covering data.
+16. As a user, I want flash messages in the title of the top border, so that I notice results without them covering data.
 
 ### Browsing the keyspace
 

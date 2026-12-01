@@ -48,7 +48,7 @@ func TestAC1_FlagsOverTLSWithCacertShowDB2(t *testing.T) {
 	if o.code != 0 || !o.started {
 		t.Fatalf("code=%d stderr=%q", o.code, o.stderr)
 	}
-	if !strings.Contains(header, host+":"+port+"  db2") {
+	if !strings.Contains(header, host+":"+port+" db2") {
 		t.Errorf("header = %q", header)
 	}
 	if strings.Join(trace, "|") != "PING|SELECT 2" {
@@ -84,7 +84,7 @@ func TestAC2_URLAndREDIS_URLConnect(t *testing.T) {
 func TestAC2_PlainURLConnects(t *testing.T) {
 	addr := testkit.Server(t, testkit.EnvRedis)
 	o, _, header := started(t, []string{"redis://" + addr + "/2"}, nil)
-	if o.code != 0 || !strings.Contains(header, addr+"  db2") {
+	if o.code != 0 || !strings.Contains(header, addr+" db2") {
 		t.Errorf("code=%d stderr=%q header=%q", o.code, o.stderr, header)
 	}
 }
