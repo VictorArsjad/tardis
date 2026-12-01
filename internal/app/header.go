@@ -123,7 +123,8 @@ const (
 // the body from what it returns. It only reads the model: flash expiry happens
 // in Update. The flash is not here: it is in the frame's top border (see
 // topBorder). The (stale) mark is built here only, and stays on screen: the
-// header text is cut to leave room for it (HEAD-3).
+// header text is cut to leave room for it (HEAD-3). The 3-line layout cuts its
+// first column only, so the values stay visible.
 func (m Model) headerView() string {
 	var mark string
 	if m.hdr.state.Stale {
@@ -139,12 +140,14 @@ func (m Model) headerView() string {
 		line := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
 		return ansi.Truncate(line, max(m.w-ansi.StringWidth(mark), 0), "…") + mark
 	}
-	left := m.hdr.state.Rows(m.opts.Addr, m.opts.DB)
+	budget := m.w // columns for the left block
+	if mark != "" {
+		budget -= headerGap + ansi.StringWidth(mark)
+	}
+	left := m.hdr.state.Rows(m.opts.Addr, m.opts.DB, budget)
 	for i, row := range left {
-		if mark != "" { // a long address must not push the right column off screen
-			row = ansi.Truncate(row, max(m.w-headerGap-ansi.StringWidth(mark), 0), "…")
-		}
-		left[i] = headerStyle.Render(row)
+		// Rows cannot cut its second column; this holds on a very narrow screen.
+		left[i] = headerStyle.Render(ansi.Truncate(row, budget, "…"))
 	}
 	right := make([]string, len(left))
 	right[len(right)-1] = mark

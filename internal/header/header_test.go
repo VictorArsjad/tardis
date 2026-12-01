@@ -72,7 +72,7 @@ func TestHEAD1_MalformedDbsizeShowsDashNotZero(t *testing.T) {
 
 func TestHEAD1_RowsAreTwoAlignedLabelledColumns(t *testing.T) {
 	s, _ := header.State{}.Apply(ok(info74), ok(int64(42)))
-	got := s.Rows("127.0.0.1:6379", 0)
+	got := s.Rows("127.0.0.1:6379", 0, 80)
 	want := []string{
 		" Server:  127.0.0.1:6379 db0    Keys:    42",
 		" Version: Redis 7.4.1           Memory:  1.00M",
@@ -89,7 +89,7 @@ func TestHEAD1_RowsAreTwoAlignedLabelledColumns(t *testing.T) {
 }
 
 func TestHEAD1_RowsShowDashForMissingValues(t *testing.T) {
-	got := header.State{}.Rows("h:1", 2)
+	got := header.State{}.Rows("h:1", 2, 80)
 	want := []string{" Server:  h:1 db2    Keys:    -", " Version: -          Memory:  -", " Role:    -          Clients: -"}
 	for i := range want {
 		if got[i] != want[i] {
@@ -100,7 +100,7 @@ func TestHEAD1_RowsShowDashForMissingValues(t *testing.T) {
 
 func TestHEAD1_RowsAlignByScreenColumnsWithWideRunes(t *testing.T) {
 	s, _ := header.State{}.Apply(ok(info74), ok(int64(42)))
-	rows := s.Rows("日本語:6379", 0) // 3 wide runes are 6 columns
+	rows := s.Rows("日本語:6379", 0, 80) // 3 wide runes are 6 columns
 	col := func(row, label string) int {
 		i := strings.Index(row, label)
 		if i < 0 {
@@ -111,5 +111,27 @@ func TestHEAD1_RowsAlignByScreenColumnsWithWideRunes(t *testing.T) {
 	a, b, c := col(rows[0], "Keys:"), col(rows[1], "Memory:"), col(rows[2], "Clients:")
 	if a != b || b != c {
 		t.Errorf("second column starts at columns %d, %d, %d; want one column\n%s", a, b, c, strings.Join(rows, "\n"))
+	}
+}
+
+func TestHEAD1_RowsCutOnlyFirstColumn(t *testing.T) {
+	s, _ := header.State{}.Apply(ok(info74), ok(int64(42)))
+	got := s.Rows("redis-primary.payments:6379", 0, 36)
+	// 36 columns less the gap (4) and the second column (14) leave 18.
+	want := []string{
+		" Server:  redis-p…    Keys:    42",
+		" Version: Redis 7…    Memory:  1.00M",
+		" Role:    master      Clients: 3",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("rows = %q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row %d = %q\nwant    %q", i, got[i], want[i])
+		}
+		if w := ansi.StringWidth(got[i]); w > 36 {
+			t.Errorf("row %d is %d columns, want at most 36", i, w)
+		}
 	}
 }

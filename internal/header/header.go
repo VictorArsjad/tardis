@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/layout"
 )
@@ -72,9 +74,18 @@ func (s State) Columns(addr string, db int) (first, second []string) {
 	return first, second
 }
 
-// Rows joins Columns into screen rows, aligned by screen columns.
-func (s State) Rows(addr string, db int) []string {
+// Rows joins Columns into screen rows, aligned by screen columns. When they are
+// wider than width, only the first column (the address side) is cut, with an
+// ellipsis, so the values in the second stay whole. If width cannot hold even
+// the second column, the rows are still wider than width.
+func (s State) Rows(addr string, db int, width int) []string {
 	first, second := s.Columns(addr, db)
+	if layout.MaxWidth(first)+columnGap+layout.MaxWidth(second) > width {
+		room := max(width-columnGap-layout.MaxWidth(second), 0)
+		for i, row := range first {
+			first[i] = ansi.Truncate(row, room, "…")
+		}
+	}
 	return layout.JoinBlocks(first, second, layout.MaxWidth(first)+columnGap+layout.MaxWidth(second), columnGap)
 }
 

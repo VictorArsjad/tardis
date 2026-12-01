@@ -372,6 +372,42 @@ func TestHEAD3_StaleVisibleWithLongAddress(t *testing.T) {
 	}
 }
 
+// assertValuesVisible checks that the second header column is shown whole.
+func assertValuesVisible(t *testing.T, lines []string) {
+	t.Helper()
+	for i, want := range []string{"Keys:    1204", "Memory:  1.00M", "Clients: 3"} {
+		if !strings.Contains(lines[i], want) {
+			t.Errorf("header row %d = %q, want %q fully on screen", i, lines[i], want)
+		}
+	}
+}
+
+func TestHEAD3_StaleKeepsValuesVisibleWithLongAddress(t *testing.T) {
+	lines := staleAt(t, 24)
+	assertFits(t, lines, 80, 24)
+	assertValuesVisible(t, lines)
+	if l := strings.TrimRight(lines[2], " "); !strings.HasSuffix(l, "(stale)") {
+		t.Errorf("header row 3 = %q, want (stale) at its end", l)
+	}
+}
+
+func TestHEAD1_LongAddressFitsWidth(t *testing.T) {
+	for name, addr := range map[string]string{
+		"fits as it is": longAddr,
+		"too long":      "redis-primary-replica-0.payments.svc.cluster.local.example:6379",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := headerFake()
+			f.Script("DBSIZE", executor.Reply{Value: int64(1204)}, time.Millisecond)
+			m, _ := startClockAt(t, f, addr)
+			m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+			lines := strings.Split(screen(m), "\n")
+			assertFits(t, lines, 80, 24)
+			assertValuesVisible(t, lines)
+		})
+	}
+}
+
 func TestHELP5_MultiLineFlashStaysOneLine(t *testing.T) {
 	f := headerFake()
 	m, c := width80(t, f)
