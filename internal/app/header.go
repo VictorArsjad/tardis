@@ -110,27 +110,19 @@ var (
 )
 
 const (
-	// fullHeaderRows is the screen height from which the header takes 3 lines.
+	// fullHeaderRows is the screen height from which the header has its full layout.
 	fullHeaderRows = 24
 	headerGap      = 3 // columns between the left block and the right column
-	flashLines     = 3 // lines in the right column; (stale) owns the last one
 )
 
-// headerHeight is how many screen lines the header takes. It is the single
-// place the body height depends on. Below fullHeaderRows the header stays one
-// line: that is the fallback until the minimal-mode ticket (24) replaces it
-// with a toggle.
-func (m Model) headerHeight() int {
-	if m.h >= fullHeaderRows {
-		return 3
-	}
-	return 1
-}
-
-// headerView is the header, headerHeight() lines joined by newlines. It only
-// reads the model: flash expiry happens in Update.
+// headerView is the header as screen lines joined by newlines (empty: no
+// header). It is the one place the header layout is chosen, and render sizes
+// the body from what it returns. It only reads the model: flash expiry happens
+// in Update.
 func (m Model) headerView() string {
-	if m.headerHeight() == 1 {
+	if m.h < fullHeaderRows {
+		// Fallback: one line on a short terminal. Ticket 24 (minimal mode)
+		// replaces this condition with the minimal-mode toggle.
 		return m.headerLine()
 	}
 	left := m.hdr.state.Rows(m.opts.Addr, m.opts.DB)
@@ -138,18 +130,26 @@ func (m Model) headerView() string {
 		left[i] = headerStyle.Render(row)
 	}
 	rightW := m.w - layout.MaxWidth(left) - headerGap
-	return strings.Join(layout.JoinBlocks(left, m.rightColumn(rightW), m.w, headerGap), "\n")
+	return strings.Join(layout.JoinBlocks(left, m.rightColumn(rightW, len(left)), m.w, headerGap), "\n")
 }
 
-// rightColumn is the flash (up to flashLines lines, one fewer while stale) and
-// (stale) on the last line. Continuation lines sit under the flash text, two
+// lineCount is the number of screen lines in s; an empty string has none.
+func lineCount(s string) int {
+	if s == "" {
+		return 0
+	}
+	return strings.Count(s, "\n") + 1
+}
+
+// rightColumn is rows lines: the flash (the last line is left to (stale) while
+// stale) and (stale) on the last line. Continuation lines sit under the flash text, two
 // columns right of its icon.
-func (m Model) rightColumn(width int) []string {
-	rows := make([]string, flashLines)
-	lines := flashLines
+func (m Model) rightColumn(width, nrows int) []string {
+	rows := make([]string, nrows)
+	lines := nrows
 	if m.hdr.state.Stale {
 		lines--
-		rows[flashLines-1] = staleStyle.Render("(stale)")
+		rows[nrows-1] = staleStyle.Render("(stale)")
 	}
 	if f, ok := m.hdr.flash.Front(); ok && width > 2 {
 		st := flashStyles[f.Level]

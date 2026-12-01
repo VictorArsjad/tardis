@@ -42,3 +42,11 @@ func TestHEAD2_RefreshPausesWhileDialogIsOpen(t *testing.T) {
 		t.Errorf("refresh must resume after the dialog closes, got %d records", n)
 	}
 }
+
+func TestLineCount(t *testing.T) {
+	for in, want := range map[string]int{"": 0, "a": 1, "a\nb": 2, "a\n\nb": 3} {
+		if got := lineCount(in); got != want {
+			t.Errorf("lineCount(%q) = %d, want %d", in, got, want)
+		}
+	}
+}

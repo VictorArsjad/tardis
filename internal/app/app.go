@@ -107,15 +107,15 @@ func (m Model) View() tea.View {
 }
 
 func (m Model) render() string {
+	hdr := m.headerView()
 	// header + border(2 + body) + hint(1) + command bar(1)
-	frameH := max(3, m.h-m.headerHeight()-2)
+	frameH := max(3, m.h-lineCount(hdr)-2)
 	frame := frameStyle.Width(m.w).Height(frameH).MaxHeight(frameH).Render("")
-	return strings.Join([]string{
-		m.headerView(),
-		frame,
-		" " + hintStyle.Render("q quit"),
-		" " + cmdStyle.Render(m.commandBar()),
-	}, "\n")
+	parts := []string{frame, " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
+	if hdr != "" {
+		parts = append([]string{hdr}, parts...)
+	}
+	return strings.Join(parts, "\n")
 }
 
 func (m Model) commandBar() string {
