@@ -148,7 +148,7 @@ All writes are hidden in read-only mode (READ-1) and use a confirmation (EDIT-1)
 - **HELP-2** The help screen and the hint bar are generated from the same key definitions, so they cannot disagree.
 - **HELP-3** The hint bar (second-to-last line) shows only keys that are valid in the current view and mode. Write keys do not appear in read-only mode.
 - **HELP-4** The title and breadcrumb come from the navigation stack, e.g. `db0 › user:1042 (hash)`.
-- **HELP-5** Flash messages (info, warn, error) appear in the title of the frame's top border, after the database title (`╭─ db0 ── ⚠ INFO: LOADING dataset ───╮`), for about 3 s (errors 6 s). A flash is one line, with a level icon (`ℹ` `⚠` `✗`), and is cut with `…` to fit the border. Errors are red and warnings yellow. In minimal mode there is no border, so the flash shows at the right end of the one-line header.
+- **HELP-5** Flash messages (info, warn, error) appear in the title of the frame's top border, after the database title (`╭─ db0 ── ⚠ INFO: LOADING dataset ───╮`), for about 3 s (errors 6 s). A flash is one line, with a level icon (`ℹ` `⚠` `✗`), and is cut with `…` to fit the border. Errors are red and warnings yellow. In minimal mode see MIN-6.
 
 ### 4.9 Read-only mode (READ)
 
