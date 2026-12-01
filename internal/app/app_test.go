@@ -106,7 +106,7 @@ func TestCMD1_PingShownInCommandBar(t *testing.T) {
 			recs = append(recs, r)
 		}
 	}
-	if len(recs) < 1 || recs[0].Display() != "PING" || !recs[0].OK || recs[0].Items != 1 {
+	if len(recs) != 1 || recs[0].Display() != "PING" || !recs[0].OK || recs[0].Items != 1 {
 		t.Errorf("records = %+v", recs)
 	}
 }
