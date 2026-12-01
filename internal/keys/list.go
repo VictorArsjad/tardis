@@ -28,13 +28,6 @@ const CappedText = "list capped, narrow your filter"
 // supported are the data types tardis can open (VIEW-1..8).
 var supported = map[string]bool{"string": true, "hash": true, "list": true, "set": true, "zset": true, "stream": true}
 
-// FlashMsg asks the root model to show a short message (HELP-5). The root
-// model puts it in its flash queue; this package never draws it.
-type FlashMsg struct {
-	Level flash.Level
-	Text  string
-}
-
 // PageMsg is the result of loading one page.
 type PageMsg struct {
 	gen    int
@@ -152,8 +145,10 @@ func (m Model) Stop() {
 	}
 }
 
+// notify asks the root model to show a flash (HELP-5): it owns the queue, and
+// this package never draws one.
 func notify(l flash.Level, text string) tea.Cmd {
-	return func() tea.Msg { return FlashMsg{l, text} }
+	return func() tea.Msg { return flash.Message{Level: l, Text: text} }
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {

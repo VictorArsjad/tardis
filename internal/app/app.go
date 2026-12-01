@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keys"
 )
 
@@ -122,7 +123,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		var c tea.Cmd
 		m.keys, c = m.keys.Update(msg)
 		return m, c
-	case keys.FlashMsg:
+	case flash.Message:
 		c := m.Flash(msg.Level, msg.Text) // before m is returned: Flash changes it
 		return m, c
 	case tea.KeyPressMsg:
