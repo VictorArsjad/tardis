@@ -127,6 +127,8 @@ func (m Model) Scanning() bool { return m.loading }
 // Resize sets the body size the list may draw in.
 func (m Model) Resize(w, h int) Model {
 	m.w, m.h = w, h
+	// A taller window scrolls back rather than leave blank rows under the list.
+	m.top = max(0, min(m.top, len(m.items)-m.rows()))
 	m.viewport = m.viewport.ensureVisible()
 	return m
 }

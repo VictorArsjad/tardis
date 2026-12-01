@@ -671,3 +671,45 @@ func TestKEYS2_SparseWalkDoesNotClaimNoKeys(t *testing.T) {
 		t.Errorf("cursor 0 and no keys: want (no keys):\n%s", out)
 	}
 }
+
+// A taller window scrolls the list back: no blank rows open up below the last
+// key while there are keys above to fill them.
+func TestHEAD1_ResizeAfterGLeavesNoBlankRows(t *testing.T) {
+	m, _ := startKeys(t, &db{names: numbered(100)})
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 23})
+	m = press(t, m, "G")
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
+	lines := strings.Split(screen(m), "\n")
+	// 3 header lines, the top border and the column row above; the bottom
+	// border and the two bars below.
+	rows := lines[5 : len(lines)-3]
+	for i, row := range rows {
+		if want := fmt.Sprintf("key:%05d", 100-len(rows)+i); !strings.Contains(row, want) {
+			t.Fatalf("list row %d = %q, want %s:\n%s", i, row, want, screen(m))
+		}
+	}
+}
+
+// 24 rows is where the header grows to 3 lines and the list loses a row: the
+// selected key stays on screen in both directions.
+func TestHEAD1_SelectionStaysVisibleAcross23To24Rows(t *testing.T) {
+	for name, tc := range map[string]struct {
+		keys []string
+		want string
+	}{
+		"last visible row at 23": {strings.Split(strings.Repeat("j", 16), ""), "key:00016"},
+		"end of the list":        {[]string{"G"}, "key:00099"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := startKeys(t, &db{names: numbered(100)})
+			m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 23})
+			m = press(t, m, tc.keys...)
+			for _, rows := range []int{23, 24, 23} {
+				m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: rows})
+				if row := rawRow(m, tc.want); !reverseOn.MatchString(row) {
+					t.Errorf("%d rows: %s should be on screen and selected:\n%s", rows, tc.want, screen(m))
+				}
+			}
+		})
+	}
+}
