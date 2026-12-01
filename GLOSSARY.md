@@ -56,5 +56,9 @@ A command tardis blocks, rewrites, or confirms because it is destructive or can 
 **Read-only mode**:
 A session mode in which tardis refuses every command that changes data.
 
+**Minimal mode**:
+A display mode (also called zen mode) that shows only where the user is, the data, and anything unusual or wrong. Toggled with `z`. It changes how the screen is drawn, never what tardis sends to Redis.
+_Avoid_: Compact mode, quiet mode
+
 **Unsupported type**:
 A data type tardis lists in the keyspace but cannot open in its value view.

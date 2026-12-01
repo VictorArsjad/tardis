@@ -13,5 +13,6 @@
 - [ ] Excluded admin commands refused with "not available in tardis v1" (AC-14). Blocking commands refused (RAW-9).
 - [ ] Write detection uses `COMMAND INFO` flags, falling back to a built-in write list; unknown commands count as writes (RAW-8).
 - [ ] Raw writes go through the EDIT-1 confirmation (RAW-6).
+- [ ] The test guard (the `executor` forbidden-command check that `NewFake(t)` from ticket 06 registers automatically) treats `FLUSHDB` as forbidden. Add an explicit exemption for a confirmed `FLUSHDB`, meaning the user typed the database name back. An unconfirmed `FLUSHDB` must still fail the test. A test covers both cases.
 - [ ] The guard classifier has table-driven tests; the ticket-18 allowlist is removed.
 - [ ] `make check` passes.
