@@ -45,7 +45,7 @@ func dash(s string) string {
 }
 
 // View draws the instance part of the header line: no padding, no width. The
-// caller joins it with the flash (see layout.JoinEnds).
+// (stale) is at its end.
 func (s State) View(addr string, db int) string {
 	server := dash(strings.TrimSpace(s.Info.Server + " " + s.Info.Version))
 	left := fmt.Sprintf(" %s  db%d  %s  %s  keys %s  mem %s  clients %s",

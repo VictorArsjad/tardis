@@ -9,76 +9,6 @@ import (
 	_ "github.com/VictorArsjad/tardis/internal/testkit" // defines the -update flag
 )
 
-func TestJoinEnds(t *testing.T) {
-	tests := []struct {
-		name, left, right string
-		width             int
-		want              string
-	}{
-		{"right sits at the far end", " host:6379", "saved ", 20, " host:6379    saved "},
-		{"no right part pads left", " host", "", 10, " host     "},
-		{"exactly full", "abcd", "efgh", 8, "abcdefgh"},
-		{"right is cut with an ellipsis to leave a gap", "abcd", "0123456789", 10, "abcd  012…"},
-		{"right dropped when no room for it", "abcdefgh", "xyz", 10, "abcdefgh  "},
-		{"left alone is cut to the width", "abcdefghij", "xyz", 6, "abcdef"},
-		{"wide runes count two columns", "ab", "日本語", 12, "ab    日本語"},
-		{"wide right part is cut by columns, not runes", "ab", "日本語日本語", 10, "ab   日本…"},
-		{"wide left part is cut by columns", "日本語", "x", 5, "日本 "},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := layout.JoinEnds(tc.left, tc.right, tc.width)
-			if got != tc.want {
-				t.Errorf("JoinEnds(%q, %q, %d) = %q, want %q", tc.left, tc.right, tc.width, got, tc.want)
-			}
-			if w := ansi.StringWidth(got); w != tc.width {
-				t.Errorf("width = %d, want %d", w, tc.width)
-			}
-		})
-	}
-}
-
-func TestJoinEnds_StyledTextKeepsItsEscapes(t *testing.T) {
-	right := "\x1b[31mboom\x1b[m"
-	got := layout.JoinEnds("ab", right, 10)
-	if ansi.StringWidth(got) != 10 || ansi.Strip(got) != "ab    boom" {
-		t.Errorf("got %q", got)
-	}
-}
-
-func TestWrap(t *testing.T) {
-	tests := []struct {
-		name, text string
-		width, max int
-		want       []string
-	}{
-		{"fits on one line", "in memory", 20, 3, []string{"in memory"}},
-		{"wraps at spaces", "INFO: LOADING dataset in memory", 14, 3, []string{"INFO: LOADING", "dataset in", "memory"}},
-		{"extra spaces collapse", "a   b", 10, 3, []string{"a b"}},
-		{"long word is cut by columns", "abcdefghij", 4, 3, []string{"abcd", "efgh", "ij"}},
-		{"too long: last line ends with an ellipsis", "one two three four five six", 7, 2, []string{"one two", "three…"}},
-		{"wide runes by columns", "日本語日本語", 6, 3, []string{"日本語", "日本語"}},
-		{"empty text", "", 10, 3, nil},
-		{"no room", "abc", 0, 3, nil},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := layout.Wrap(tc.text, tc.width, tc.max)
-			if len(got) != len(tc.want) {
-				t.Fatalf("Wrap = %q, want %q", got, tc.want)
-			}
-			for i := range got {
-				if got[i] != tc.want[i] {
-					t.Errorf("Wrap = %q, want %q", got, tc.want)
-				}
-				if w := ansi.StringWidth(got[i]); w > tc.width {
-					t.Errorf("line %q is %d columns, over %d", got[i], w, tc.width)
-				}
-			}
-		})
-	}
-}
-
 func TestJoinBlocks(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -123,5 +53,33 @@ func TestJoinBlocks(t *testing.T) {
 func TestMaxWidth(t *testing.T) {
 	if got := layout.MaxWidth([]string{"ab", "日本語", "\x1b[1mabcd\x1b[m"}); got != 6 {
 		t.Errorf("MaxWidth = %d, want 6", got)
+	}
+}
+
+func TestTopBorder(t *testing.T) {
+	tests := []struct {
+		name   string
+		width  int
+		titles []string
+		want   string
+	}{
+		{"no title is a plain line", 6, nil, "╭────╮"},
+		{"one title", 14, []string{"db0"}, "╭─ db0 ──────╮"},
+		{"two titles follow each other", 24, []string{"db0", "⚠ INFO: x"}, "╭─ db0 ── ⚠ INFO: x ───╮"},
+		{"last title is cut with an ellipsis", 14, []string{"db0", "abcdefgh"}, "╭─ db0 ── … ─╮"},
+		{"wide runes are cut by columns", 11, []string{"日本語"}, "╭─ 日本… ─╮"},
+		{"title that fits exactly", 12, []string{"日本語"}, "╭─ 日本語 ─╮"},
+		{"no room for a title drops it", 10, []string{"db0", "abc"}, "╭─ db0 ──╮"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := layout.TopBorder(tc.width, tc.titles...)
+			if got != tc.want {
+				t.Errorf("TopBorder = %q, want %q", got, tc.want)
+			}
+			if w := ansi.StringWidth(got); w != tc.width {
+				t.Errorf("width = %d, want %d", w, tc.width)
+			}
+		})
 	}
 }

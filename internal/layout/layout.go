@@ -7,35 +7,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// gap is the least space kept between the two parts of a joined line.
-const gap = 2
-
-// JoinEnds puts left at the start of a line width columns wide and right at
-// its end. Widths are screen columns (wide runes count two, escape codes
-// none). When both do not fit (right is then kept at least two columns away from left), right is cut with an ellipsis, or dropped if
-// fewer than two columns remain for it; left is cut only if it alone is too
-// wide.
-func JoinEnds(left, right string, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	lw := ansi.StringWidth(left)
-	if lw >= width {
-		left = ansi.Truncate(left, width, "")
-		return left + strings.Repeat(" ", width-ansi.StringWidth(left))
-	}
-	if ansi.StringWidth(right) > width-lw {
-		room := width - lw - gap
-		if room < 2 {
-			right = ""
-		} else {
-			right = ansi.Truncate(right, room, "…")
-		}
-	}
-	pad := width - lw - ansi.StringWidth(right)
-	return left + strings.Repeat(" ", pad) + right
-}
-
 // MaxWidth is the widest line of a block, in screen columns.
 func MaxWidth(lines []string) int {
 	w := 0
@@ -43,25 +14,6 @@ func MaxWidth(lines []string) int {
 		w = max(w, ansi.StringWidth(l))
 	}
 	return w
-}
-
-// Wrap breaks text into lines at most width columns wide, at spaces (a word
-// wider than the line is cut by columns). Runs of whitespace collapse. More
-// than maxLines lines are cut: the last kept line ends with an ellipsis.
-func Wrap(text string, width, maxLines int) []string {
-	text = strings.Join(strings.Fields(text), " ")
-	if text == "" || width <= 0 || maxLines <= 0 {
-		return nil
-	}
-	lines := strings.Split(ansi.Wrap(text, width, ""), "\n")
-	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], " ")
-	}
-	if len(lines) > maxLines {
-		lines = lines[:maxLines]
-		lines[maxLines-1] = ansi.Truncate(lines[maxLines-1], width-1, "") + "…"
-	}
-	return lines
 }
 
 // JoinBlocks puts a right block beside a left block: the right block starts
@@ -88,4 +40,32 @@ func JoinBlocks(left, right []string, width, gap int) []string {
 		out[i] = l + strings.Repeat(" ", lw-ansi.StringWidth(l)+gap) + r
 	}
 	return out
+}
+
+// TopBorder is the top line of a frame width columns wide: a corner, each
+// title as "─ title ─", a fill of ─ and the other corner. Widths are screen
+// columns. When the titles do not fit, the one that crosses the edge is cut
+// with an ellipsis, and the ones after it are dropped.
+func TopBorder(width int, titles ...string) string {
+	if width < 2 {
+		return strings.Repeat("─", max(width, 0))
+	}
+	const chrome = 4 // "─ " before a title and " ─" after it
+	var b strings.Builder
+	b.WriteString("╭")
+	used := 1
+	for _, t := range titles {
+		room := width - 1 - used // keep the closing corner
+		if room-chrome < 1 {
+			break
+		}
+		if ansi.StringWidth(t)+chrome > room {
+			t = ansi.Truncate(t, room-chrome, "…")
+		}
+		b.WriteString("─ " + t + " ─")
+		used += ansi.StringWidth(t) + chrome
+	}
+	b.WriteString(strings.Repeat("─", width-1-used))
+	b.WriteString("╮")
+	return b.String()
 }
