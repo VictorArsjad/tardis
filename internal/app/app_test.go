@@ -91,7 +91,7 @@ func TestCMD1_PingShownInCommandBar(t *testing.T) {
 	if !strings.Contains(lines[0], "127.0.0.1:6379") {
 		t.Errorf("header missing address: %q", lines[0])
 	}
-	if !strings.HasPrefix(lines[1], "╭") || !strings.HasPrefix(lines[len(lines)-3], "╰") {
+	if !strings.HasPrefix(lines[3], "╭") || !strings.HasPrefix(lines[len(lines)-3], "╰") {
 		t.Errorf("body not framed by a border:\n%s", out)
 	}
 	if !strings.Contains(lines[len(lines)-2], "q quit") {
@@ -181,7 +181,7 @@ func TestAC1_HeaderShowsSelectedDatabase(t *testing.T) {
 		var m tea.Model = app.New(f, app.Options{Addr: "db.example:6380", DB: db, Clock: noTick})
 		m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 		header := strings.Split(screen(m), "\n")[0]
-		want := "db.example:6380  db" + string(rune('0'+db))
+		want := "db.example:6380 db" + string(rune('0'+db))
 		if !strings.Contains(header, want) {
 			t.Errorf("header = %q, want it to contain %q", header, want)
 		}

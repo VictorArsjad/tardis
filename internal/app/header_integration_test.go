@@ -26,11 +26,16 @@ func TestAC4_HeaderFieldsFromRealServer(t *testing.T) {
 	m, _ = run(t, m, m.Init()())
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
 
-	head := headerLine(m)
-	re := regexp.MustCompile(`^ ` + regexp.QuoteMeta(addr) +
-		`  db0  (Redis|Valkey) \d+\.\d+\.\d+  master  keys \d+  mem \d+(\.\d+)?[BKMGT]  clients \d+`)
-	if !re.MatchString(head) {
-		t.Errorf("header = %q\nwant it to match %s", head, re)
+	rows := headerRows(m)
+	res := []string{
+		`^ Server:  ` + regexp.QuoteMeta(addr) + ` db0 +Keys:    \d+$`,
+		`^ Version: (Redis|Valkey) \d+\.\d+\.\d+ +Memory:  \d+(\.\d+)?[BKMGT]$`,
+		`^ Role:    master +Clients: \d+$`,
+	}
+	for i, re := range res {
+		if !regexp.MustCompile(re).MatchString(rows[i]) {
+			t.Errorf("header row %d = %q\nwant it to match %s", i, rows[i], re)
+		}
 	}
 	for _, r := range ex.Records() {
 		if (r.Display == "INFO" || r.Display == "DBSIZE") && !r.Auto {

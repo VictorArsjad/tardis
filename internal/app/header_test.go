@@ -62,7 +62,16 @@ func startClock(t *testing.T, f *executor.Fake) (tea.Model, *clock) {
 	return m, c
 }
 
-func headerLine(m tea.Model) string { return strings.Split(screen(m), "\n")[0] }
+// headerLine is the three header rows (the screen above the border).
+func headerLine(m tea.Model) string { return strings.Join(headerRows(m), "\n") }
+
+func headerRows(m tea.Model) []string {
+	rows := strings.Split(screen(m), "\n")[:3]
+	for i := range rows {
+		rows[i] = strings.TrimRight(rows[i], " ")
+	}
+	return rows
+}
 
 func autoCount(f *executor.Fake, name string) int {
 	n := 0
@@ -77,9 +86,19 @@ func autoCount(f *executor.Fake, name string) int {
 func TestAC4_HeaderShowsAllFieldsFromInfoAndDbsize(t *testing.T) {
 	f := headerFake()
 	m, _ := startClock(t, f)
-	want := "127.0.0.1:6379  db0  Redis 7.4.1  master  keys 42  mem 1.00M  clients 3"
-	if got := headerLine(m); !strings.Contains(got, want) {
-		t.Errorf("header = %q\nwant it to contain %q", got, want)
+	want := []string{
+		" Server:  127.0.0.1:6379 db0    Keys:    42",
+		" Version: Redis 7.4.1           Memory:  1.00M",
+		" Role:    master                Clients: 3",
+	}
+	got := headerRows(m)
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("header row %d = %q\nwant         %q", i, got[i], want[i])
+		}
+	}
+	if lines := strings.Split(screen(m), "\n"); !strings.HasPrefix(lines[3], "╭") {
+		t.Errorf("the border must follow the 3 header lines: %q", lines[3])
 	}
 	if autoCount(f, "INFO") != 1 || autoCount(f, "DBSIZE") != 1 {
 		t.Errorf("INFO and DBSIZE must be sent once, as auto commands: %+v", f.Records())
@@ -97,7 +116,7 @@ func TestHEAD2_RefreshesEveryFiveSecondsWithTick(t *testing.T) {
 	if autoCount(f, "INFO") != 2 || autoCount(f, "DBSIZE") != 2 {
 		t.Errorf("a tick must refresh: %+v", f.Records())
 	}
-	if got := headerLine(m); !strings.Contains(got, "keys 43") {
+	if got := headerLine(m); !strings.Contains(got, "Keys:    43") {
 		t.Errorf("header = %q, want the new key count", got)
 	}
 	if len(c.waits) != 1 || c.waits[0] != 5*time.Second {
@@ -111,13 +130,14 @@ func TestHEAD3_FailedRefreshFlashesWarningAndKeepsStaleValues(t *testing.T) {
 	f.Script("INFO", executor.Reply{Err: errors.New("LOADING Redis is loading")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
 	got := headerLine(m)
-	for _, want := range []string{"keys 42", "clients 3", "(stale)", "LOADING Redis is loading"} {
+	for _, want := range []string{"Keys:    42", "Clients: 3", "(stale)", "⚠ INFO: LOADING Redis is loading"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("header = %q, want it to contain %q", got, want)
 		}
 	}
-	if !strings.HasSuffix(strings.TrimRight(got, " "), "loading") {
-		t.Errorf("flash must be at the right end: %q", got)
+	rows := headerRows(m)
+	if !strings.Contains(rows[0], "⚠ INFO: LOADING") || !strings.HasSuffix(rows[2], "(stale)") {
+		t.Errorf("flash must be on row 1 and (stale) on row 3 of the right column:\n%s", got)
 	}
 	f.Script("INFO", executor.Reply{Value: infoReply}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
@@ -180,6 +200,102 @@ func TestHELP5_ManyFlashesShareOneRepaintTickChain(t *testing.T) {
 		}
 		if flashTicks != 1 {
 			t.Fatalf("after %d flashes there are %d repaint ticks pending (waits %v), want 1", i+1, flashTicks, c.waits)
+		}
+	}
+}
+
+// width80 starts the clock model at 80 columns (the narrowest common terminal).
+func width80(t *testing.T, f *executor.Fake) (tea.Model, *clock) {
+	m, c := startClock(t, f)
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	return m, c
+}
+
+func TestHEAD1_ThreeLinesAt80Columns(t *testing.T) {
+	m, _ := width80(t, headerFake())
+	want := []string{
+		" Server:  127.0.0.1:6379 db0    Keys:    42",
+		" Version: Redis 7.4.1           Memory:  1.00M",
+		" Role:    master                Clients: 3",
+	}
+	got := headerRows(m)
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("header row %d = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestHEAD3_StaleAndFlashShowTogether(t *testing.T) {
+	f := headerFake()
+	m, c := width80(t, f)
+	f.Script("INFO", executor.Reply{Err: errors.New("LOADING dataset")}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	rows := headerRows(m)
+	want := []string{
+		" Server:  127.0.0.1:6379 db0    Keys:    42      ⚠ INFO: LOADING dataset",
+		" Version: Redis 7.4.1           Memory:  1.00M",
+		" Role:    master                Clients: 3       (stale)",
+	}
+	for i := range want {
+		if rows[i] != want[i] {
+			t.Errorf("header row %d = %q\nwant          %q", i, rows[i], want[i])
+		}
+	}
+}
+
+func TestHELP5_LongFlashWrapsAndAlignsUnderItsText(t *testing.T) {
+	f := headerFake()
+	m, c := width80(t, f)
+	long := "LOADING the dataset is still being loaded into memory please wait"
+	f.Script("INFO", executor.Reply{Err: errors.New(long)}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	rows := headerRows(m)
+	col := strings.Index(rows[0], "⚠")
+	if col < 0 {
+		t.Fatalf("no flash icon:\n%s", headerLine(m))
+	}
+	// Second flash line sits under the text, two columns right of the icon.
+	cont := []rune(rows[1])
+	if len(cont) <= col+2 || strings.TrimSpace(string(cont[:col+2])) != strings.TrimSpace(" Version: Redis 7.4.1           Memory:  1.00M") {
+		t.Errorf("row 2 must keep the left column and continue the flash at column %d:\n%s", col+2, headerLine(m))
+	}
+	for i, r := range rows {
+		if n := len([]rune(r)); n > 80 {
+			t.Errorf("row %d is %d columns, over 80: %q", i, n, r)
+		}
+	}
+	// Row 3 is reserved for (stale): the flash gets two lines and is cut with …
+	if !strings.Contains(rows[1], "…") || !strings.HasSuffix(rows[2], "(stale)") {
+		t.Errorf("flash must wrap to 2 lines ending in … with (stale) on row 3:\n%s", headerLine(m))
+	}
+}
+
+func TestHEAD1_FallsBackToOneLineBelow24Rows(t *testing.T) {
+	m, _ := startClock(t, headerFake())
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 23})
+	lines := strings.Split(screen(m), "\n")
+	if len(lines) != 23 {
+		t.Fatalf("want 23 lines, got %d", len(lines))
+	}
+	want := " 127.0.0.1:6379  db0  Redis 7.4.1  master  keys 42  mem 1.00M  clients 3"
+	if strings.TrimRight(lines[0], " ") != want || !strings.HasPrefix(lines[1], "╭") {
+		t.Errorf("below 24 rows the header is one line:\n%s", strings.Join(lines[:3], "\n"))
+	}
+}
+
+func TestHEAD1_BodyHeightFollowsHeaderHeight(t *testing.T) {
+	for _, tc := range []struct{ rows, header int }{{23, 1}, {24, 3}, {30, 3}, {50, 3}} {
+		m, _ := startClock(t, headerFake())
+		m, _ = run(t, m, tea.WindowSizeMsg{Width: 100, Height: tc.rows})
+		lines := strings.Split(screen(m), "\n")
+		if len(lines) != tc.rows {
+			t.Errorf("%d rows: screen has %d lines", tc.rows, len(lines))
+			continue
+		}
+		top, bottom := tc.header, tc.rows-3 // hint and command bars sit below the border
+		if !strings.HasPrefix(lines[top], "╭") || !strings.HasPrefix(lines[bottom], "╰") {
+			t.Errorf("%d rows: border must span lines %d..%d:\n%s", tc.rows, top, bottom, strings.Join(lines, "\n"))
 		}
 	}
 }

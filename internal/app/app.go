@@ -107,11 +107,11 @@ func (m Model) View() tea.View {
 }
 
 func (m Model) render() string {
-	// header(1) + border(2 + body) + hint(1) + command bar(1)
-	frameH := max(3, m.h-3)
+	// header + border(2 + body) + hint(1) + command bar(1)
+	frameH := max(3, m.h-m.headerHeight()-2)
 	frame := frameStyle.Width(m.w).Height(frameH).MaxHeight(frameH).Render("")
 	return strings.Join([]string{
-		m.headerLine(),
+		m.headerView(),
 		frame,
 		" " + hintStyle.Render("q quit"),
 		" " + cmdStyle.Render(m.commandBar()),

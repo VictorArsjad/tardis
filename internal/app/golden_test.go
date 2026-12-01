@@ -39,3 +39,14 @@ func TestGolden_StaleHeaderWithFlash(t *testing.T) {
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 100, Height: 12})
 	testkit.Golden(t, "testdata/header_stale_100x12.golden", screen(m)+"\n")
 }
+
+// Golden 80x24 screen with a flash and (stale) together in the 3-line header.
+func TestGolden_HeaderFlashAndStale80x24(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	f := headerFake()
+	m, c := startClock(t, f)
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	f.Script("INFO", executor.Reply{Err: errors.New("LOADING Redis is loading the dataset in memory")}, time.Millisecond)
+	m = c.fire(t, m, 5*time.Second)
+	testkit.Golden(t, "testdata/header_flash_stale_80x24.golden", screen(m)+"\n")
+}

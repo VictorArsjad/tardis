@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -97,14 +98,74 @@ func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
 	}
 }
 
-var flashStyles = map[flash.Level]lipgloss.Style{
-	flash.Info:  lipgloss.NewStyle().Foreground(lipgloss.Color("42")),
-	flash.Warn:  lipgloss.NewStyle().Foreground(lipgloss.Color("214")),
-	flash.Error: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("196")),
+var (
+	staleStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
+
+	flashStyles = map[flash.Level]lipgloss.Style{
+		flash.Info:  lipgloss.NewStyle().Foreground(lipgloss.Color("42")),
+		flash.Warn:  lipgloss.NewStyle().Foreground(lipgloss.Color("11")),
+		flash.Error: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9")),
+	}
+	flashIcons = map[flash.Level]string{flash.Info: "ℹ", flash.Warn: "⚠", flash.Error: "✗"}
+)
+
+const (
+	// fullHeaderRows is the screen height from which the header takes 3 lines.
+	fullHeaderRows = 24
+	headerGap      = 3 // columns between the left block and the right column
+	flashLines     = 3 // lines in the right column; (stale) owns the last one
+)
+
+// headerHeight is how many screen lines the header takes. It is the single
+// place the body height depends on. Below fullHeaderRows the header stays one
+// line: that is the fallback until the minimal-mode ticket (24) replaces it
+// with a toggle.
+func (m Model) headerHeight() int {
+	if m.h >= fullHeaderRows {
+		return 3
+	}
+	return 1
 }
 
-// headerLine joins the instance part (left) and the current flash (right end).
-// It only reads the model: expiry happens in Update.
+// headerView is the header, headerHeight() lines joined by newlines. It only
+// reads the model: flash expiry happens in Update.
+func (m Model) headerView() string {
+	if m.headerHeight() == 1 {
+		return m.headerLine()
+	}
+	left := m.hdr.state.Rows(m.opts.Addr, m.opts.DB)
+	for i, row := range left {
+		left[i] = headerStyle.Render(row)
+	}
+	rightW := m.w - layout.MaxWidth(left) - headerGap
+	return strings.Join(layout.JoinBlocks(left, m.rightColumn(rightW), m.w, headerGap), "\n")
+}
+
+// rightColumn is the flash (up to flashLines lines, one fewer while stale) and
+// (stale) on the last line. Continuation lines sit under the flash text, two
+// columns right of its icon.
+func (m Model) rightColumn(width int) []string {
+	rows := make([]string, flashLines)
+	lines := flashLines
+	if m.hdr.state.Stale {
+		lines--
+		rows[flashLines-1] = staleStyle.Render("(stale)")
+	}
+	if f, ok := m.hdr.flash.Front(); ok && width > 2 {
+		st := flashStyles[f.Level]
+		for i, l := range layout.Wrap(f.Text, width-2, lines) {
+			if i == 0 {
+				rows[0] = st.Render(flashIcons[f.Level]) + " " + st.Render(l)
+			} else {
+				rows[i] = "  " + st.Render(l)
+			}
+		}
+	}
+	return rows
+}
+
+// headerLine is the one-line header: the instance part and the current flash
+// at the right end.
 func (m Model) headerLine() string {
 	left := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
 	right := ""
