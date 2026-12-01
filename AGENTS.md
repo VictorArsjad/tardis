@@ -18,7 +18,7 @@ Terminal Access for Remote DIctionary Server: a lightweight Go terminal UI for R
 
 - Remote: `github.com/VictorArsjad/tardis` (private). `main` is only updated when the whole v1 spec is done.
 - `v1` is the integration branch. Each ticket is built on its own branch `tNN-<slug>` from `v1` and opened as a PR into `v1` (`gh pr create --base v1`). The PR body links the ticket file and gives a short reading guide: files in reading order, what to look at.
-- One ticket at a time. The owner reviews each PR and it merges only after their OK. Mark the ticket `Status: resolved` in the same PR.
+- Up to ~2 tickets may be built in parallel when they don't touch the same files. The owner reviews and merges them one at a time, and a PR merges only after their OK. After an implementer finishes, a strict code-quality review runs and its fixes land before the owner reviews. Mark the ticket `Status: resolved` in the same PR.
 
 ## Agent skills
 
