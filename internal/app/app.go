@@ -110,19 +110,15 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	if m2, cmd, ok := m.updateHeader(msg); ok {
 		return m2, cmd
 	}
+	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m = m.resize(msg.Width, msg.Height)
+		return m.resize(msg.Width, msg.Height), nil
 	case pingedMsg:
 		if msg.ok { // the connection works: load the keys
-			var c tea.Cmd
-			m.keys, c = m.keys.Start()
-			return m, c
+			m.keys, cmd = m.keys.Start()
 		}
-	case keys.PageMsg:
-		var c tea.Cmd
-		m.keys, c = m.keys.Update(msg)
-		return m, c
+		return m, cmd
 	case flash.Message:
 		return m.Flash(msg.Level, msg.Text)
 	case tea.KeyPressMsg:
@@ -131,11 +127,9 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			m.keys.Stop()
 			return m, tea.Quit
 		}
-		var c tea.Cmd
-		m.keys, c = m.keys.Update(msg)
-		return m, c
 	}
-	return m, nil
+	m.keys, cmd = m.keys.Update(msg) // everything else is the keys list's
+	return m, cmd
 }
 
 func (m Model) View() tea.View {
