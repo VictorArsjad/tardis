@@ -18,8 +18,11 @@ const (
 )
 
 func (v View) String() string {
-	if v == ValuePane {
+	switch v {
+	case ValuePane:
 		return "value"
+	case Log:
+		return "command log"
 	}
 	return "keys list"
 }
@@ -48,6 +51,7 @@ const (
 type Ctx struct {
 	Filter   bool // a filter is active on the keys list
 	ReadOnly bool // read-only mode: write bindings are hidden (READ-1)
+	HideAuto bool // the command log hides auto commands (CMD-3)
 	// Caps maps a capability the server lacks to the reason (CAP-1): bindings
 	// that need it are left off the hint bar and marked unavailable in help (CAP-4).
 	Caps map[string]string
@@ -113,12 +117,16 @@ var valuePane = []Binding{
 var global = []Binding{
 	{Key: ":", Label: "raw command", Redis: "the command you type", Hint: "command", Keys: []string{":"}, Action: Command},
 	{Key: ":db <n>", Label: "switch database", Redis: "SELECT n", Command: "db <n>"},
+	{Key: "L", Label: "command log", Redis: "none", Keys: []string{"L"}, Action: ShowLog},
 	{Key: "?", Label: "help", Redis: "none", Hint: "help", Keys: []string{"?"}, Action: Help},
 	{Key: ":q", Label: "quit", Redis: "none", Hint: "quit", Command: "q"},
 	{Key: "ctrl-c", Label: "quit", Redis: "none", Keys: []string{"ctrl+c"}, HardWired: true},
 }
 
 func table(v View) []Binding {
+	if v == Log {
+		return logTable
+	}
 	own := keysList
 	if v == ValuePane {
 		own = valuePane
