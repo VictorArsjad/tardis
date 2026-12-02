@@ -576,7 +576,7 @@ func TestKEYS12_ScanningShowsInTopBorder(t *testing.T) {
 
 	t.Run("between the database title and the flash", func(t *testing.T) {
 		m, land := loading(t, 80)
-		if b, want := topBorder(m), "╭─ db0 ── scanning… ── ⚠ INFO: LOADING dataset ─"; !strings.HasPrefix(b, want) {
+		if b, want := topBorder(m), "╭─ KEYS  db0 ── scanning… ── ⚠ INFO: LOADING dataset ─"; !strings.HasPrefix(b, want) {
 			t.Errorf("border = %q\nwant prefix %q", b, want)
 		}
 		if row := columnRow(m); !strings.Contains(row, "KEY") || strings.Contains(row, "scanning") {
@@ -586,7 +586,7 @@ func TestKEYS12_ScanningShowsInTopBorder(t *testing.T) {
 		if strings.Contains(screen(m), "scanning") {
 			t.Errorf("scanning… should go once the page is in:\n%s", screen(m))
 		}
-		if b, want := topBorder(m), "╭─ db0 ── ⚠ INFO: LOADING dataset ─"; !strings.HasPrefix(b, want) {
+		if b, want := topBorder(m), "╭─ KEYS  db0 ── ⚠ INFO: LOADING dataset ─"; !strings.HasPrefix(b, want) {
 			t.Errorf("border = %q\nwant prefix %q", b, want)
 		}
 		m, more := m.Update(tea.KeyPressMsg{Code: 'm', Text: "m"}) // the next page, held back
@@ -597,7 +597,7 @@ func TestKEYS12_ScanningShowsInTopBorder(t *testing.T) {
 
 	t.Run("narrow border cuts the flash first", func(t *testing.T) {
 		m, _ := loading(t, 40)
-		if b, want := topBorder(m), "╭─ db0 ── scanning… ── ⚠ INFO: LOADI… ─╮"; b != want {
+		if b, want := topBorder(m), "╭─ KEYS  db0 ── scanning… ── ⚠ INFO:… ─╮"; b != want {
 			t.Errorf("border = %q\nwant     %q", b, want)
 		}
 	})

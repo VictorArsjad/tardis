@@ -66,3 +66,36 @@ func TopBorder(width int, paint func(...string) string, titles ...string) string
 	b.WriteString(paint(edge + strings.Repeat("─", width-1-used) + "╮"))
 	return b.String()
 }
+
+// Fit cuts s to w cells (with an ellipsis) or pads it with spaces: the one
+// cut-and-pad every view uses to make a line exactly w cells.
+func Fit(s string, w int) string {
+	w = max(w, 0)
+	if ansi.StringWidth(s) > w {
+		s = ansi.Truncate(s, w, "…")
+	}
+	return s + strings.Repeat(" ", max(0, w-ansi.StringWidth(s)))
+}
+
+// Block is lines as exactly h lines of w cells: each line is fitted, missing
+// lines are blank and extra ones are dropped.
+func Block(lines []string, w, h int) []string {
+	out := make([]string, max(h, 0))
+	for i := range out {
+		l := ""
+		if i < len(lines) {
+			l = lines[i]
+		}
+		out[i] = Fit(l, w)
+	}
+	return out
+}
+
+// SplitTopBorder is TopBorder for a frame of two panes: the left pane's inner
+// width is leftW cells (leftW <= width-3), a ┬ sits over the divider, and each
+// pane has its own titles. Titles that do not fit are cut inside their own pane.
+func SplitTopBorder(width, leftW int, paint func(...string) string, left, right []string) string {
+	l := ansi.Cut(TopBorder(leftW+2, paint, left...), 0, leftW+1) // without its closing corner
+	r := ansi.Cut(TopBorder(width-leftW-1, paint, right...), 1, width-leftW-1)
+	return l + paint("┬") + r
+}

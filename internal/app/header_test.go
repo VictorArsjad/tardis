@@ -163,7 +163,7 @@ func TestHEAD3_FailedRefreshFlashesWarningAndKeepsStaleValues(t *testing.T) {
 	if strings.Contains(got, "LOADING") {
 		t.Errorf("the flash is in the border, not the header:\n%s", got)
 	}
-	if b := topBorder(m); !strings.Contains(b, "╭─ db0 ── ⚠ INFO: LOADING Redis is loading ─") {
+	if b := topBorder(m); !strings.HasPrefix(b, "╭─ KEYS  db0 ") || !strings.Contains(b, "⚠ INFO: LOADING Redis is loading ─") {
 		t.Errorf("border = %q, want the flash in its title", b)
 	}
 	f.Script("INFO", executor.Reply{Value: infoReply}, time.Millisecond)
@@ -269,14 +269,14 @@ func TestHEAD3_StaleAndFlashShowTogether(t *testing.T) {
 			t.Errorf("header row %d = %q\nwant          %q", i, rows[i], want[i])
 		}
 	}
-	if b := topBorder(m); !strings.HasPrefix(b, "╭─ db0 ── ⚠ INFO: LOADING dataset ─") || ansi.StringWidth(b) != 80 {
+	if b := topBorder(m); !strings.HasPrefix(b, "╭─ KEYS  db0 ── ⚠ INFO: LOADING dataset ─") || ansi.StringWidth(b) != 80 {
 		t.Errorf("border = %q", b)
 	}
 }
 
 func TestHEAD1_BorderTitleShowsDatabaseWithoutFlash(t *testing.T) {
 	m, _ := width80(t, headerFake(t))
-	want := "╭─ db0 ─" + strings.Repeat("─", 80-9) + "╮"
+	want := "╭─ KEYS  db0 ─" + strings.Repeat("─", 80-15) + "╮"
 	if got := topBorder(m); got != want {
 		t.Errorf("border = %q\nwant     %q", got, want)
 	}
@@ -292,7 +292,7 @@ func TestHELP5_LongFlashIsCutInTheBorderAt80Columns(t *testing.T) {
 	if w := ansi.StringWidth(b); w != 80 {
 		t.Errorf("border is %d columns, want 80: %q", w, b)
 	}
-	if !strings.HasPrefix(b, "╭─ db0 ── ⚠ INFO: LOADING the dataset") || !strings.HasSuffix(b, "… ─╮") {
+	if !strings.HasPrefix(b, "╭─ KEYS  db0 ── ⚠ INFO: LOADING the dataset") || !strings.HasSuffix(b, "… ─╮") {
 		t.Errorf("flash must be one line cut with … inside the border: %q", b)
 	}
 	if rows := headerRows(m); strings.Contains(strings.Join(rows, ""), "…") {
@@ -308,7 +308,7 @@ func TestHEAD1_FallsBackToOneLineBelow24Rows(t *testing.T) {
 		t.Fatalf("want 23 lines, got %d", len(lines))
 	}
 	want := " 127.0.0.1:6379  db0  Redis 7.4.1  master  keys 42  mem 1.00M  clients 3"
-	if strings.TrimRight(lines[0], " ") != want || !strings.HasPrefix(lines[1], "╭─ db0 ─") {
+	if strings.TrimRight(lines[0], " ") != want || !strings.HasPrefix(lines[1], "╭─ KEYS  db0 ─") {
 		t.Errorf("below 24 rows the header is one line:\n%s", strings.Join(lines[:3], "\n"))
 	}
 }
@@ -320,7 +320,7 @@ func TestHELP5_FallbackFlashesInTheBorderTitleAndStaleStaysInTheLine(t *testing.
 	f.Script("INFO", executor.Reply{Err: errors.New("LOADING dataset")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
 	lines := strings.Split(screen(m), "\n")
-	if !strings.HasPrefix(lines[1], "╭─ db0 ── ⚠ INFO: LOADING dataset ─") {
+	if !strings.HasPrefix(lines[1], "╭─ KEYS  db0 ") || !strings.Contains(lines[1], "⚠ INFO: LOADING dataset ─") {
 		t.Errorf("flash must be in the border title: %q", lines[1])
 	}
 	if l := strings.TrimRight(lines[0], " "); strings.Contains(l, "LOADING") || !strings.HasSuffix(l, "(stale)") {
@@ -430,7 +430,7 @@ func TestHELP5_MultiLineFlashStaysOneLine(t *testing.T) {
 	f.Script("INFO", executor.Reply{Err: errors.New("ERR first\nsecond\tthird")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
 	assertFits(t, strings.Split(screen(m), "\n"), 80, 24)
-	if b := topBorder(m); !strings.HasPrefix(b, "╭─ db0 ── ⚠ INFO: ERR first second third ─") || !strings.HasSuffix(b, "╮") {
+	if b := topBorder(m); !strings.HasPrefix(b, "╭─ KEYS  db0 ── ⚠ INFO: ERR first second third ─") || !strings.HasSuffix(b, "╮") {
 		t.Errorf("border = %q, want the whole flash on one line", b)
 	}
 }
@@ -480,7 +480,7 @@ func TestHELP5_FlashIconPerLevel(t *testing.T) {
 		m, _ := width80(t, headerFake(t))
 		model := m.(app.Model)
 		model, _ = model.Flash(level, "msg")
-		if b, want := topBorder(model), "╭─ db0 ── "+icon+" msg ─"; !strings.HasPrefix(b, want) {
+		if b, want := topBorder(model), "╭─ KEYS  db0 ── "+icon+" msg ─"; !strings.HasPrefix(b, want) {
 			t.Errorf("level %d: border = %q, want prefix %q", level, b, want)
 		}
 	}

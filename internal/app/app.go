@@ -13,6 +13,7 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/keys"
 )
 
@@ -50,6 +51,10 @@ type Options struct {
 	// Clock is the source of time and ticks. Nil uses the real one; tests pass
 	// their own so no test waits on real time.
 	Clock Clock
+
+	// NoColor is NO_COLOR, read once by main: the view behind an overlay is
+	// then left undimmed.
+	NoColor bool
 }
 
 // Model is the root model.
@@ -64,6 +69,8 @@ type Model struct {
 	selecting bool             // a `:db` SELECT is in flight (command.go)
 	cmd       Prompt           // the `:` prompt (command.go); while open it takes the hint bar's line
 	flt       Prompt           // the `/` filter prompt; it has its own history and shares the hint bar's line
+	nav       navStack         // the navigation stack: the keys list, then the open key (nav.go)
+	over      *overlayState    // the open overlay (the help modal), nil when none (help.go)
 }
 
 // New builds the root model around an executor.
@@ -71,15 +78,16 @@ func New(exec executor.Executor, opts Options) Model {
 	if opts.Clock == nil {
 		opts.Clock = realClock{}
 	}
-	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec), db: opts.DB, cmd: NewPrompt(":"), flt: NewPrompt("/")}
+	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec), db: opts.DB, cmd: NewPrompt(":"), flt: NewPrompt("/"), nav: newNav()}
 	return m.resize(defaultWidth, defaultHeight)
 }
 
 // resize sets the window size and gives the keys list the bordered body.
 func (m Model) resize(w, h int) Model {
 	m.w, m.h = w, h
-	m.keys = m.keys.Resize(m.bodySize())
-	return m
+	lay := m.layout()
+	m.keys = m.keys.Resize(lay.keysW, lay.bodyH)
+	return m.fitOverlay()
 }
 
 // pingedMsg is the PING reply; the command bar reads the executor, not the msg.
@@ -129,23 +137,45 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		return m.selected(msg)
 	case tea.KeyPressMsg:
 		switch {
-		case msg.String() == "ctrl+c":
+		case msg.String() == "ctrl+c": // the one key outside the keymap: it quits in every state
 			m.keys.Stop()
 			return m, tea.Quit
+		case m.over != nil: // an overlay's handler owns every other key
+			return m.over.key(m, msg)
 		case m.cmd.Active(): // the prompt owns every other key while it is open
 			return m.promptKey(msg)
 		case m.flt.Active():
 			return m.filterKey(msg)
-		case msg.String() == ":":
-			m.cmd = m.cmd.Open()
-			return m, nil
-		case msg.String() == "/":
-			m.flt = m.flt.OpenWith(m.keys.Filter())
-			return m, nil
 		}
+		if a, ok := keymap.Match(m.nav.top().view, m.keyCtx(), msg.String()); ok {
+			return m.act(a)
+		}
+		return m, nil
 	}
-	m.keys, cmd = m.keys.Update(msg) // everything else is the keys list's
+	m.keys, cmd = m.keys.Update(msg) // pages and the rest are the keys list's
 	return m, cmd
+}
+
+// act does what a key press asked for. The keymap decided which action the
+// key is in the current view; the views never see key names.
+func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
+	switch a {
+	case keymap.Command:
+		m.cmd = m.cmd.Open()
+	case keymap.Help:
+		return m.showOverlay(m.helpBox(), helpKey), nil
+	case keymap.Filter:
+		m.flt = m.flt.OpenWith(m.keys.Filter())
+	case keymap.Open:
+		return m.open()
+	case keymap.Back:
+		m.nav = m.nav.pop()
+	default: // the keys list's own actions
+		var cmd tea.Cmd
+		m.keys, cmd = m.keys.Act(a)
+		return m, cmd
+	}
+	return m, nil
 }
 
 func (m Model) View() tea.View {
@@ -157,15 +187,19 @@ func (m Model) View() tea.View {
 func (m Model) render() string {
 	hdr := m.headerView()
 	// The two lines after the frame are the bars that barRows counts.
-	parts := []string{m.frame(m.frameHeight(hdr)), " " + m.hintBar(), " " + cmdStyle.Render(m.commandBar())}
+	parts := []string{m.frame(m.layoutUnder(hdr)), " " + m.hintBar(), " " + cmdStyle.Render(m.commandBar())}
 	if hdr != "" {
 		parts = append([]string{hdr}, parts...)
 	}
-	return strings.Join(parts, "\n")
+	screen := strings.Join(parts, "\n")
+	if m.over != nil {
+		screen = m.over.box.Render(screen, !m.opts.NoColor)
+	}
+	return screen
 }
 
 // hintBar is the line above the command bar: the open prompt, or the hints.
-// The full keymap-driven hint bar comes with ticket 08.
+// The hints come from the keymap, as the help modal's rows do (HELP-2).
 func (m Model) hintBar() string {
 	if m.cmd.Active() {
 		return m.cmd.View()
@@ -173,7 +207,7 @@ func (m Model) hintBar() string {
 	if m.flt.Active() {
 		return m.flt.View()
 	}
-	return hintStyle.Render("/ filter  : command  :q quit")
+	return hintStyle.Render(keymap.HintLine(m.nav.top().view, m.keyCtx(), max(1, m.w-1)))
 }
 
 func (m Model) commandBar() string {

@@ -105,3 +105,15 @@ func TestCONN10_VersionWorksWithBrokenREDIS_URL(t *testing.T) {
 		t.Errorf("%+v", o)
 	}
 }
+
+func TestUIOptionsReadNO_COLOROnce(t *testing.T) {
+	if o := uiOptions("h:1", 2, map[string]string{"NO_COLOR": "1"}); !o.NoColor || o.Addr != "h:1" || o.DB != 2 {
+		t.Errorf("%+v", o)
+	}
+	if o := uiOptions("h:1", 0, map[string]string{}); o.NoColor {
+		t.Errorf("%+v", o)
+	}
+	if o := uiOptions("h:1", 0, map[string]string{"NO_COLOR": ""}); o.NoColor {
+		t.Errorf("an empty NO_COLOR is not set: %+v", o)
+	}
+}

@@ -88,7 +88,7 @@ func TestKEYS4_ColonWhileSlashIsOpenTypesAColon(t *testing.T) {
 func TestKEYS4_ActiveFilterShowsInTheTopBorder(t *testing.T) {
 	m, _ := startKeys(t, filterDB())
 	m = press(t, m, "/", "u", "s", "e", "r", ":", "*", "enter")
-	if b := topBorder(m); !strings.HasPrefix(b, "╭─ db0 › user:* ") {
+	if b := topBorder(m); !strings.HasPrefix(b, "╭─ KEYS  db0 › user:* ") {
 		t.Errorf("border = %q", b)
 	}
 }
@@ -100,7 +100,7 @@ func TestKEYS4_NarrowBorderCutsTheFilterTitle(t *testing.T) {
 	m = press(t, m, "enter")
 	m = resizeTo(t, m, 30, 12)
 	b := topBorder(m)
-	if !strings.HasPrefix(b, "╭─ db0 › a-very") || strings.Contains(b, "narrow-border*") {
+	if !strings.HasPrefix(b, "╭─ KEYS  db0 › a-very") || strings.Contains(b, "narrow-border*") {
 		t.Errorf("border = %q", b)
 	}
 }
@@ -246,7 +246,7 @@ func TestCONN6_DbSwitchKeepsTheFilterAndRescansInTheNewDatabase(t *testing.T) {
 	if scanned != "SCAN 0 MATCH *ord* COUNT 200" {
 		t.Errorf("rescan = %q", scanned)
 	}
-	if b := topBorder(m); !strings.HasPrefix(b, "╭─ db2 › ord") {
+	if b := topBorder(m); !strings.HasPrefix(b, "╭─ KEYS  db2 › ord") {
 		t.Errorf("border = %q", b)
 	}
 	if out := screen(m); rowWith(out, "order:9") == "" || rowWith(out, "zzz") != "" {

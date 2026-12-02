@@ -1,8 +1,8 @@
  Server:  127.0.0.1:6379 db0    Keys:    1204
  Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3
-╭─ db0 ────────────────────────────────────────────────────────────────────────╮
-│ KEY                                         TYPE             TTL             │
+╭─ KEYS  db0 ──────────────────────────────────────────────────────────────────╮
+│ KEY                                                                 TYPE TTL │
 │ (no keys)                                                                    │
 │                                                                              │
 │                                                                              │
@@ -20,5 +20,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- / filter  : command  :q quit
+ j/k move  Enter open  / filter  : command  ? help  :q quit
  PING   ✓ 1 item  1.2ms

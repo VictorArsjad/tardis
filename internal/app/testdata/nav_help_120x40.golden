@@ -1,0 +1,40 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204                                                                           
+ Version: Redis 7.4.1           Memory:  1.00M                                                                          
+ Role:    master                Clients: 3                                                                              
+╭─ KEYS  db0 ──────────────────────────────────┬─ VALUE ───────────────────────────────────────────────────────────────╮
+│ KEY                         TYPE   TTL       │ Enter opens the selected key                                          │
+│ alpha                       string -1 (none) │                                                                       │
+│ user:1042                   hash   7200 (2h) │                                                                       │
+│ user:1043                   hash   -1 (none) │                                                                       │
+│ zeta                        string -1 (none) │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                         ┌─ Help: keys list ───────────────────────────────────────────────┐                          │
+│                         │ KEY      ACTION                REDIS COMMAND                    │                          │
+│                         │ j/k      move selection        none                             │                          │
+│                         │ g/G      jump to top / bottom  none                             │                          │
+│                         │ Enter    open key              none yet                         │                          │
+│                         │ /        filter keys           SCAN 0 MATCH <pattern> COUNT 200 │                          │
+│                         │ m        load more             SCAN <cursor> …                  │                          │
+│                         │ ctrl-r   refresh               SCAN 0 …                         │                          │
+│                         │ :        raw command           the command you type             │                          │
+│                         │ :db <n>  switch database       SELECT n                         │                          │
+│                         │ ?        help                  none                             │                          │
+│                         │ :q       quit                  none                             │                          │
+│                         │ ctrl-c   quit                  none                             │                          │
+│                         │ j/k scroll   Esc close                                          │                          │
+│                         └─────────────────────────────────────────────────────────────────┘                          │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  : command  ? help  :q quit                                                             
+ PING   ✓ 1 item  0.0ms                                                                                                 

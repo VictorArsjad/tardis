@@ -32,14 +32,13 @@ type (
 type headerState struct {
 	state  header.State
 	flash  flash.Queue
-	dialog bool // set by the dialog ticket; nothing opens a dialog yet
+	dialog bool // an overlay is open; set only by showOverlay (help.go)
 }
 
 func newHeaderState() headerState { return headerState{} }
 
-// dialogOpen reports whether a dialog is showing; the header does not refresh
-// while one is (HEAD-2). No dialog exists yet: the dialog ticket decides where
-// this comes from and sets hdr.dialog (or replaces this method).
+// dialogOpen reports whether a dialog or overlay is showing; the header does
+// not refresh while one is (HEAD-2). showOverlay sets the flag.
 func (m Model) dialogOpen() bool { return m.hdr.dialog }
 
 // refresh sends INFO and DBSIZE as auto commands in one pipeline. The reply

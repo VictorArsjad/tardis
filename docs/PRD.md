@@ -246,6 +246,8 @@ Mockups are illustrative. Widths are about 100 columns or less.
 
 Reasoning: keys left and value right avoids a screen switch when comparing keys, as in k9s. Header and title keep Redis terms (`HLEN`, `TTL`) so the screen teaches while it informs.
 
+Before the first Enter, the right pane is titled `VALUE` and shows only "Enter opens the selected key". The layout stays the same before and after opening, and moving the selection sends no Redis command.
+
 ### (b) Narrow single-pane keys list (< ~100 columns)
 
 ```
@@ -323,7 +325,7 @@ Reasoning: a refusal explains why and offers the safe replacement, so the guard 
 
 ### (f) Help modal with shortcut → command
 
-The keys list stays visible and dimmed around the box.
+The keys list stays visible and dimmed around the box. The whole screen behind the box is dimmed (header, frame, hint bar, command bar); with `NO_COLOR` nothing is dimmed.
 
 ```
  127.0.0.1:6379  db0  Redis 7.4.1  master  keys 42  mem 1.00M  clients 3

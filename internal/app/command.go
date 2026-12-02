@@ -10,11 +10,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/keymap"
 )
 
-// internalCommands are the words reserved for tardis (RAW-4); everything else
-// is for ticket 18's raw commands.
-var internalCommands = []string{"db ", "q"}
+// internalCommands are the words reserved for tardis (RAW-4), from the keymap's
+// command rows; everything else is for ticket 18's raw commands.
+var internalCommands = keymap.Commands()
 
 // selectedMsg is the reply to a `:db` SELECT.
 type selectedMsg struct {
@@ -107,6 +108,7 @@ func (m Model) selected(msg selectedMsg) (Model, tea.Cmd) {
 		return m.Flash(flash.Error, "SELECT failed: "+msg.err.Error())
 	}
 	m.db = msg.db
+	m.nav = newNav() // the open key belongs to the old database
 	var load tea.Cmd
 	m.keys, load = m.keys.Restart()
 	return m, tea.Batch(load, m.refresh())

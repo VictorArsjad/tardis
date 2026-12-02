@@ -116,7 +116,7 @@ func TestCONN6_DbSwitchesAndReloadsTheKeyspace(t *testing.T) {
 	if h := strings.Split(out, "\n")[0]; !strings.Contains(h, "db2") {
 		t.Errorf("header = %q", h)
 	}
-	if b := topBorder(m); !strings.HasPrefix(b, "╭─ db2") {
+	if b := topBorder(m); !strings.HasPrefix(b, "╭─ KEYS  db2") {
 		t.Errorf("border = %q", b)
 	}
 	hint, cmd := bars(m)
@@ -150,7 +150,7 @@ func TestCONN6_RedisRefusalKeepsTheDatabase(t *testing.T) {
 	n := len(f.Records())
 	m = press(t, m, ":", "d", "b", " ", "9", "9", "enter")
 	b := topBorder(m)
-	if !strings.Contains(b, "✗") || !strings.Contains(b, "out of range") || !strings.HasPrefix(b, "╭─ db0") {
+	if !strings.Contains(b, "✗") || !strings.Contains(b, "out of range") || !strings.HasPrefix(b, "╭─ KEYS  db0") {
 		t.Errorf("border = %q", b)
 	}
 	if got := cmdsAfter(f, n); len(got) != 1 || got[0] != "SELECT 99" {
