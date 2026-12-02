@@ -58,9 +58,9 @@ func TestGolden_HeaderFlashAndStale80x24(t *testing.T) {
 func TestGolden_KeysList(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	d := &db{
-		names: []string{"session:1042", "user:1042", "queue:jobs", "bin\xff\x00key", "stats:json", "a-key-name-that-is-much-too-long-to-fit-in-the-first-column-of-an-80-column-terminal"},
-		types: map[string]string{"user:1042": "hash", "queue:jobs": "list", "stats:json": "ReJSON-RL"},
-		ttls:  map[string]int64{"session:1042": 7200, "user:1042": 45},
+		Names: []string{"session:1042", "user:1042", "queue:jobs", "bin\xff\x00key", "stats:json", "a-key-name-that-is-much-too-long-to-fit-in-the-first-column-of-an-80-column-terminal"},
+		Types: map[string]string{"user:1042": "hash", "queue:jobs": "list", "stats:json": "ReJSON-RL"},
+		TTLs:  map[string]int64{"session:1042": 7200, "user:1042": 45},
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
@@ -76,7 +76,7 @@ func TestGolden_KeysList(t *testing.T) {
 // command bar still under it (RAW-1).
 func TestGolden_CommandPrompt80x24(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	m, _ := startKeys(t, &db{names: []string{"session:1042", "user:1042"}})
+	m, _ := startKeys(t, &db{Names: []string{"session:1042", "user:1042"}})
 	m = press(t, m, ":", "d", "b", " ", "2")
 	testkit.Golden(t, "testdata/prompt_80x24.golden", screen(m)+"\n")
 }

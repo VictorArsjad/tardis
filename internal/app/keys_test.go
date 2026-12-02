@@ -3,7 +3,6 @@ package app_test
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,20 +14,15 @@ import (
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
 // reverseOn matches an SGR sequence that switches reverse video on.
 var reverseOn = regexp.MustCompile(`\x1b\[[0-9;]*\b7[0-9;]*m`)
 
-// db is a scripted keyspace: SCAN pages through names, TYPE/TTL/GETRANGE
-// answer per key.
-type db struct {
-	names []string
-	types map[string]string // default "string"
-	ttls  map[string]int64  // default -1
-	hll   map[string]bool
-	dups  bool // every page repeats the previous page's last key
-}
+// db is the scripted keyspace the tests list (testkit.Keyspace): SCAN pages
+// through Names, TYPE/TTL/GETRANGE/EXISTS answer per key.
+type db = testkit.Keyspace
 
 func numbered(n int) []string {
 	out := make([]string, n)
@@ -38,85 +32,10 @@ func numbered(n int) []string {
 	return out
 }
 
-func (d *db) typeOf(n string) string {
-	if t, ok := d.types[n]; ok {
-		return t
-	}
-	return "string"
-}
-
-// globMatch understands the patterns the tests send: "", "*x*", "x*" and a
-// plain name.
-func globMatch(pat, name string) bool {
-	switch {
-	case pat == "":
-		return true
-	case strings.HasPrefix(pat, "*") && strings.HasSuffix(pat, "*") && len(pat) > 1:
-		return strings.Contains(name, pat[1:len(pat)-1])
-	case strings.HasSuffix(pat, "*"):
-		return strings.HasPrefix(name, pat[:len(pat)-1])
-	}
-	return name == pat
-}
-
-func (d *db) install(f *executor.Fake) {
+// installDB scripts the keyspace d and the server commands around it.
+func installDB(f *executor.Fake, d *db) {
 	scriptServer(f)
-	f.ScriptFunc("SCAN", func(args []any) executor.Reply {
-		cur, _ := strconv.Atoi(fmt.Sprint(args[1]))
-		count, match, typ := 0, "", ""
-		for i := 2; i+1 < len(args); i += 2 {
-			switch fmt.Sprint(args[i]) {
-			case "COUNT":
-				count, _ = strconv.Atoi(fmt.Sprint(args[i+1]))
-			case "MATCH":
-				match = fmt.Sprint(args[i+1])
-			case "TYPE":
-				typ = fmt.Sprint(args[i+1])
-			}
-		}
-		// The scripted keyspace pages over d.names; MATCH and TYPE then drop
-		// keys from a page, as Redis does (only *x*, x* and exact patterns).
-		end := min(cur+count, len(d.names))
-		page := []any{}
-		if d.dups && cur > 0 {
-			page = append(page, d.names[cur-1])
-		}
-		for _, n := range d.names[cur:end] {
-			if typ != "" && d.typeOf(n) != typ || !globMatch(match, n) {
-				continue
-			}
-			page = append(page, n)
-		}
-		next := "0"
-		if end < len(d.names) {
-			next = strconv.Itoa(end)
-		}
-		return executor.Reply{Value: []any{next, page}}
-	})
-	f.ScriptFunc("EXISTS", func(args []any) executor.Reply {
-		if slices.Contains(d.names, fmt.Sprint(args[1])) {
-			return executor.Reply{Value: int64(1)}
-		}
-		return executor.Reply{Value: int64(0)}
-	})
-	f.ScriptFunc("TYPE", func(args []any) executor.Reply {
-		if t, ok := d.types[fmt.Sprint(args[1])]; ok {
-			return executor.Reply{Value: t}
-		}
-		return executor.Reply{Value: "string"}
-	})
-	f.ScriptFunc("TTL", func(args []any) executor.Reply {
-		if t, ok := d.ttls[fmt.Sprint(args[1])]; ok {
-			return executor.Reply{Value: t}
-		}
-		return executor.Reply{Value: int64(-1)}
-	})
-	f.ScriptFunc("GETRANGE", func(args []any) executor.Reply {
-		if d.hll[fmt.Sprint(args[1])] {
-			return executor.Reply{Value: "HYLL"}
-		}
-		return executor.Reply{Value: "abc"}
-	})
+	d.Install(f)
 }
 
 // scriptServer answers what the app asks besides the keys: PING and the
@@ -130,7 +49,7 @@ func scriptServer(f *executor.Fake) {
 func startKeys(t *testing.T, d *db) (tea.Model, *executor.Fake) {
 	t.Helper()
 	f := executor.NewFake(t)
-	d.install(f)
+	installDB(f, d)
 	m := start(t, f)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	return m, f
@@ -140,7 +59,7 @@ func startKeys(t *testing.T, d *db) (tea.Model, *executor.Fake) {
 func startKeysClock(t *testing.T, d *db) (tea.Model, *executor.Fake, *clock) {
 	t.Helper()
 	f := executor.NewFake(t)
-	d.install(f)
+	installDB(f, d)
 	c := &clock{now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
 	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: c})
 	m, _ = run(t, m, m.Init()())
@@ -199,7 +118,7 @@ func rowWith(out, s string) string {
 }
 
 func TestKEYS2_FirstPageIsOneScanCount200(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(500)})
+	m, f := startKeys(t, &db{Names: numbered(500)})
 	if got := scans(f); len(got) != 1 || got[0] != "SCAN 0 COUNT 200" {
 		t.Fatalf("scans = %v", got)
 	}
@@ -215,7 +134,7 @@ func TestKEYS2_FirstPageIsOneScanCount200(t *testing.T) {
 }
 
 func TestKEYS3_TypeAndTTLShareOnePipelinePerPage(t *testing.T) {
-	_, f := startKeys(t, &db{names: numbered(3)})
+	_, f := startKeys(t, &db{Names: numbered(3)})
 	pipes := map[int][]string{}
 	for _, r := range f.Records() {
 		if r.Pipeline != 0 {
@@ -236,9 +155,9 @@ func TestKEYS3_TypeAndTTLShareOnePipelinePerPage(t *testing.T) {
 
 func TestKEYS5_TTLColumn(t *testing.T) {
 	d := &db{
-		names: []string{"a", "b", "c"},
-		types: map[string]string{"b": "hash", "c": "zset"},
-		ttls:  map[string]int64{"b": 7200},
+		Names: []string{"a", "b", "c"},
+		Types: map[string]string{"b": "hash", "c": "zset"},
+		TTLs:  map[string]int64{"b": 7200},
 	}
 	m, _ := startKeys(t, d)
 	out := screen(m)
@@ -258,7 +177,7 @@ func TestKEYS5_TTLColumn(t *testing.T) {
 }
 
 func TestKEYS8_MLoadsNextPageFromReturnedCursor(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(450)})
+	m, f := startKeys(t, &db{Names: numbered(450)})
 	m = press(t, m, "G")
 	if !strings.Contains(screen(m), "key:00199") {
 		t.Fatalf("G should reach the last loaded key:\n%s", screen(m))
@@ -273,7 +192,7 @@ func TestKEYS8_MLoadsNextPageFromReturnedCursor(t *testing.T) {
 }
 
 func TestKEYS8_MAtEndOfKeyspaceSendsNothing(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(5)})
+	m, f := startKeys(t, &db{Names: numbered(5)})
 	press(t, m, "m")
 	if got := scans(f); len(got) != 1 {
 		t.Errorf("cursor 0 means done, scans = %v", got)
@@ -281,7 +200,7 @@ func TestKEYS8_MAtEndOfKeyspaceSendsNothing(t *testing.T) {
 }
 
 func TestKEYS8_CtrlRRestartsFromCursorZero(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(450)})
+	m, f := startKeys(t, &db{Names: numbered(450)})
 	m = press(t, m, "m", "ctrl+r", "G")
 	got := scans(f)
 	if len(got) != 3 || got[2] != "SCAN 0 COUNT 200" {
@@ -294,7 +213,7 @@ func TestKEYS8_CtrlRRestartsFromCursorZero(t *testing.T) {
 }
 
 func TestKEYS9_ListCappedAt10000WithFlash(t *testing.T) {
-	m, f, c := startKeysClock(t, &db{names: numbered(10600)})
+	m, f, c := startKeysClock(t, &db{Names: numbered(10600)})
 	for i := 0; i < 60; i++ {
 		m = press(t, m, "m")
 	}
@@ -321,7 +240,7 @@ func TestKEYS9_ListCappedAt10000WithFlash(t *testing.T) {
 
 func TestKEYS10_NonUTF8NameEscapedAndSelectable(t *testing.T) {
 	bin := "bin\xff\x00z"
-	m, _ := startKeys(t, &db{names: []string{"a", bin, "c"}})
+	m, _ := startKeys(t, &db{Names: []string{"a", bin, "c"}})
 	m = press(t, m, "j")
 	row := rowWith(rawScreen(m), `bin\xff\x00z`)
 	if row == "" {
@@ -337,9 +256,9 @@ func TestKEYS10_NonUTF8NameEscapedAndSelectable(t *testing.T) {
 
 func TestKEYS7_UnsupportedTypesLabelledAndFlashOnEnter(t *testing.T) {
 	d := &db{
-		names: []string{"s", "mod", "hll"},
-		types: map[string]string{"mod": "ReJSON-RL"},
-		hll:   map[string]bool{"hll": true},
+		Names: []string{"s", "mod", "hll"},
+		Types: map[string]string{"mod": "ReJSON-RL"},
+		HLL:   map[string]bool{"hll": true},
 	}
 	m, f := startKeys(t, d)
 	out := screen(m)
@@ -366,14 +285,14 @@ func TestKEYS7_UnsupportedTypesLabelledAndFlashOnEnter(t *testing.T) {
 }
 
 func TestAC9_HyperLogLogIsUnsupported(t *testing.T) {
-	m, _ := startKeys(t, &db{names: []string{"visitors"}, hll: map[string]bool{"visitors": true}})
+	m, _ := startKeys(t, &db{Names: []string{"visitors"}, HLL: map[string]bool{"visitors": true}})
 	if row := rowWith(screen(m), "visitors"); !strings.Contains(row, "unsupported type") {
 		t.Errorf("HLL row = %q", row)
 	}
 }
 
 func TestKEYS_SelectionIsFullWidthHighlight(t *testing.T) {
-	m, _ := startKeys(t, &db{names: []string{"alpha", "beta"}})
+	m, _ := startKeys(t, &db{Names: []string{"alpha", "beta"}})
 	m = press(t, m, "j")
 	row := rawRow(m, "beta")
 	loc := reverseOn.FindStringIndex(row)
@@ -390,7 +309,7 @@ func TestKEYS_SelectionIsFullWidthHighlight(t *testing.T) {
 }
 
 func TestKEYS_Navigation(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(100)})
+	m, _ := startKeys(t, &db{Names: numbered(100)})
 	selected := func() string {
 		for _, l := range strings.Split(rawScreen(m), "\n") {
 			if reverseOn.MatchString(l) {
@@ -429,7 +348,7 @@ func TestKEYS_Navigation(t *testing.T) {
 }
 
 func TestKEYS2_ScanDuplicatesAreListedOnce(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(205), dups: true})
+	m, _ := startKeys(t, &db{Names: numbered(205), Dups: true})
 	m = press(t, m, "m", "G")
 	out := screen(m)
 	if n := strings.Count(out, "key:00199"); n != 1 {
@@ -482,7 +401,7 @@ func lastLines(s string, n int) string {
 // CMD-3: what the user did is not auto; everything tardis adds is. The first
 // page and the TYPE/TTL/GETRANGE lookups are background; m and ctrl-r are the user's.
 func TestCMD3_KeysBackgroundCommandsAreAuto(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(450)})
+	m, f := startKeys(t, &db{Names: numbered(450)})
 	autoOf := func(from int) map[string]bool {
 		out := map[string]bool{}
 		for _, r := range f.Records()[from:] {
@@ -515,7 +434,7 @@ func TestCMD3_KeysBackgroundCommandsAreAuto(t *testing.T) {
 // The command bar shows the last command the user caused: PING at startup,
 // then the SCAN of m.
 func TestCMD1_BarIgnoresAutoKeysCommands(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(450)})
+	m, _ := startKeys(t, &db{Names: numbered(450)})
 	bar := func() string { return strings.TrimSpace(lastLines(screen(m), 1)) }
 	if got := bar(); !strings.HasPrefix(got, "PING") {
 		t.Errorf("after the first page the bar should still show PING, got %q", got)
@@ -544,7 +463,7 @@ func TestKEYS2_NoScanWhenPingFails(t *testing.T) {
 // While a page is loading the screen says so.
 func TestKEYS2_ScanningShownWhileLoading(t *testing.T) {
 	f := executor.NewFake(t)
-	(&db{names: numbered(3)}).install(f)
+	installDB(f, &db{Names: numbered(3)})
 	var m tea.Model = app.New(f, app.Options{Addr: "x", Clock: noTick})
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	ping := m.Init()().(tea.BatchMsg)[0] // Init also starts the header refresh
@@ -579,7 +498,7 @@ func TestKEYS2_EmptyPageBoundFlashesPressM(t *testing.T) {
 
 // A key SCAN repeats is not looked up again: no TYPE, TTL or GETRANGE for it.
 func TestKEYS3_DuplicateKeysCostNoLookups(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(205), dups: true})
+	m, f := startKeys(t, &db{Names: numbered(205), Dups: true})
 	press(t, m, "m")
 	for _, verb := range []string{"TYPE", "TTL", "GETRANGE"} {
 		n := 0
@@ -598,7 +517,7 @@ func TestKEYS3_DuplicateKeysCostNoLookups(t *testing.T) {
 // key sits on the row right above the bottom border.
 func TestHEAD1_KeysListFillsTheFrameUnderEitherHeader(t *testing.T) {
 	for _, rows := range []int{23, 24, 30} {
-		m, _ := startKeys(t, &db{names: numbered(100)})
+		m, _ := startKeys(t, &db{Names: numbered(100)})
 		m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: rows})
 		m = press(t, m, "G")
 		lines := strings.Split(screen(m), "\n")
@@ -616,7 +535,7 @@ func TestHEAD1_KeysListFillsTheFrameUnderEitherHeader(t *testing.T) {
 // A flash raised by the keys list goes into the app's flash queue: it expires
 // by time, not on the next key press (HELP-5).
 func TestHELP5_KeysFlashStaysUntilItsTimeIsUp(t *testing.T) {
-	m, _, c := startKeysClock(t, &db{names: []string{"mod", "s"}, types: map[string]string{"mod": "ReJSON-RL"}})
+	m, _, c := startKeysClock(t, &db{Names: []string{"mod", "s"}, Types: map[string]string{"mod": "ReJSON-RL"}})
 	m = press(t, m, "enter", "j")
 	if b := topBorder(m); !strings.Contains(b, "ℹ mod has an unsupported type") {
 		t.Fatalf("a key press must not clear the flash: %q", b)
@@ -634,7 +553,7 @@ func TestKEYS12_ScanningShowsInTopBorder(t *testing.T) {
 	// header refresh flashing; land delivers the page.
 	loading := func(t *testing.T, width int) (m tea.Model, land func(tea.Model) tea.Model) {
 		f := executor.NewFake(t)
-		(&db{names: numbered(450)}).install(f)
+		installDB(f, &db{Names: numbered(450)})
 		f.Script("INFO", executor.Reply{Err: errString("LOADING dataset")}, 0)
 		m = app.New(f, app.Options{Addr: "x", Clock: noTick})
 		m, _ = run(t, m, tea.WindowSizeMsg{Width: width, Height: 24})
@@ -712,7 +631,7 @@ func TestKEYS2_SparseWalkDoesNotClaimNoKeys(t *testing.T) {
 // A taller window scrolls the list back: no blank rows open up below the last
 // key while there are keys above to fill them.
 func TestHEAD1_ResizeAfterGLeavesNoBlankRows(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(100)})
+	m, _ := startKeys(t, &db{Names: numbered(100)})
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 23})
 	m = press(t, m, "G")
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
@@ -738,7 +657,7 @@ func TestHEAD1_SelectionStaysVisibleAcross23To24Rows(t *testing.T) {
 		"end of the list":        {[]string{"G"}, "key:00099"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m, _ := startKeys(t, &db{names: numbered(100)})
+			m, _ := startKeys(t, &db{Names: numbered(100)})
 			m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 23})
 			m = press(t, m, tc.keys...)
 			for _, rows := range []int{23, 24, 23} {
@@ -785,7 +704,7 @@ func TestKEYS12_StalePageAfterCtrlRKeepsScanning(t *testing.T) {
 	for name, finishedBefore := range map[string]bool{"finished before ctrl-r": true, "cancelled by ctrl-r": false} {
 		t.Run(name, func(t *testing.T) {
 			f := executor.NewFake(t)
-			(&db{names: numbered(3)}).install(f)
+			installDB(f, &db{Names: numbered(3)})
 			m, page := holdFirstPage(t, f)
 			var stale tea.Msg
 			if finishedBefore {

@@ -12,63 +12,8 @@ import (
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keys"
+	"github.com/VictorArsjad/tardis/internal/testkit"
 )
-
-// world is a scripted keyspace: SCAN honours MATCH (a plain substring test
-// for "*x*" patterns, anything else matches all) and TYPE; EXISTS looks the
-// name up.
-type world struct {
-	names []string
-	types map[string]string // default "string"
-	ttls  map[string]int64  // default -1
-	exist map[string]bool   // what EXISTS answers 1 for
-}
-
-func (w world) install(f *executor.Fake) {
-	f.ScriptFunc("SCAN", func(args []any) executor.Reply {
-		var match, typ string
-		for i := 2; i+1 < len(args); i += 2 {
-			switch fmt.Sprint(args[i]) {
-			case "MATCH":
-				match = fmt.Sprint(args[i+1])
-			case "TYPE":
-				typ = fmt.Sprint(args[i+1])
-			}
-		}
-		page := []any{}
-		for _, n := range w.names {
-			if typ != "" && w.typeOf(n) != typ {
-				continue
-			}
-			if strings.HasPrefix(match, "*") && strings.HasSuffix(match, "*") && !strings.Contains(n, strings.Trim(match, "*")) {
-				continue
-			}
-			page = append(page, n)
-		}
-		return executor.Reply{Value: []any{"0", page}}
-	})
-	f.ScriptFunc("EXISTS", func(args []any) executor.Reply {
-		if w.exist[fmt.Sprint(args[1])] {
-			return executor.Reply{Value: int64(1)}
-		}
-		return executor.Reply{Value: int64(0)}
-	})
-	f.ScriptFunc("TYPE", func(args []any) executor.Reply { return executor.Reply{Value: w.typeOf(fmt.Sprint(args[1]))} })
-	f.ScriptFunc("TTL", func(args []any) executor.Reply {
-		if t, ok := w.ttls[fmt.Sprint(args[1])]; ok {
-			return executor.Reply{Value: t}
-		}
-		return executor.Reply{Value: int64(-1)}
-	})
-	f.ScriptFunc("GETRANGE", func([]any) executor.Reply { return executor.Reply{Value: "abc"} })
-}
-
-func (w world) typeOf(n string) string {
-	if t, ok := w.types[n]; ok {
-		return t
-	}
-	return "string"
-}
 
 // settle runs cmd and every message it leads to; it returns the model and the
 // flashes sent.
@@ -96,10 +41,10 @@ func settle(m keys.Model, cmd tea.Cmd) (keys.Model, []flash.Message) {
 	return m, flashes
 }
 
-func started(t *testing.T, w world) (keys.Model, *executor.Fake) {
+func started(t *testing.T, ks testkit.Keyspace) (keys.Model, *executor.Fake) {
 	t.Helper()
 	f := executor.NewFake(t)
-	w.install(f)
+	ks.Install(f)
 	m := keys.New(f).Resize(80, 12)
 	m, c := m.Start()
 	m, _ = settle(m, c)
@@ -129,7 +74,7 @@ func text(m keys.Model) string { return ansi.Strip(m.View()) }
 func eq(a []string, b ...string) bool { return strings.Join(a, "|") == strings.Join(b, "|") }
 
 func TestKEYS4_PlainTextIsWrappedInStars(t *testing.T) {
-	m, f := started(t, world{names: []string{"user:1", "order:1"}})
+	m, f := started(t, testkit.Keyspace{Names: []string{"user:1", "order:1"}})
 	m, got, _ := setFilter(m, f, "user")
 	if !eq(got, "EXISTS user", "SCAN 0 MATCH *user* COUNT 200") {
 		t.Fatalf("sent %v", got)
@@ -142,7 +87,7 @@ func TestKEYS4_PlainTextIsWrappedInStars(t *testing.T) {
 func TestKEYS4_GlobCharactersAreSentAsIs(t *testing.T) {
 	for _, pat := range []string{"user:*", "user:?", "user:[12]", `user\*`, "*"} {
 		t.Run(pat, func(t *testing.T) {
-			m, f := started(t, world{names: []string{"user:1"}})
+			m, f := started(t, testkit.Keyspace{Names: []string{"user:1"}})
 			_, got, _ := setFilter(m, f, pat)
 			if !eq(got, "SCAN 0 MATCH "+pat+" COUNT 200") {
 				t.Errorf("sent %v, want the pattern as is and no EXISTS", got)
@@ -152,7 +97,7 @@ func TestKEYS4_GlobCharactersAreSentAsIs(t *testing.T) {
 }
 
 func TestKEYS6_TypeTermAddsTypeToScan(t *testing.T) {
-	w := world{names: []string{"user:1", "user:2", "plain"}, types: map[string]string{"user:1": "hash"}}
+	w := testkit.Keyspace{Names: []string{"user:1", "user:2", "plain"}, Types: map[string]string{"user:1": "hash"}}
 	for _, c := range []struct {
 		filter string
 		want   []string
@@ -175,11 +120,10 @@ func TestKEYS6_TypeTermAddsTypeToScan(t *testing.T) {
 }
 
 func TestKEYS11_ExistingExactKeyIsPinnedOnce(t *testing.T) {
-	w := world{
-		names: []string{"aaa", "user", "user:1", "zzz"},
-		types: map[string]string{"user": "hash"},
-		ttls:  map[string]int64{"user": 7200},
-		exist: map[string]bool{"user": true},
+	w := testkit.Keyspace{
+		Names: []string{"aaa", "user", "user:1", "zzz"},
+		Types: map[string]string{"user": "hash"},
+		TTLs:  map[string]int64{"user": 7200},
 	}
 	m, f := started(t, w)
 	m, got, fl := setFilter(m, f, "user")
@@ -202,7 +146,7 @@ func TestKEYS11_ExistingExactKeyIsPinnedOnce(t *testing.T) {
 }
 
 func TestKEYS11_MissingExactKeyFlashesAndStillScans(t *testing.T) {
-	m, f := started(t, world{names: []string{"user:1"}})
+	m, f := started(t, testkit.Keyspace{Names: []string{"user:1"}})
 	m, got, fl := setFilter(m, f, "user")
 	if !eq(got, "EXISTS user", "SCAN 0 MATCH *user* COUNT 200") {
 		t.Fatalf("sent %v", got)
@@ -217,7 +161,7 @@ func TestKEYS11_MissingExactKeyFlashesAndStillScans(t *testing.T) {
 }
 
 func TestKEYS11_ExistsErrorFlashesAndSkipsScan(t *testing.T) {
-	m, f := started(t, world{})
+	m, f := started(t, testkit.Keyspace{})
 	f.ScriptFunc("EXISTS", func([]any) executor.Reply { return executor.Reply{Err: fmt.Errorf("NOPERM")} })
 	_, got, fl := setFilter(m, f, "user")
 	if !eq(got, "EXISTS user") {
@@ -229,7 +173,7 @@ func TestKEYS11_ExistsErrorFlashesAndSkipsScan(t *testing.T) {
 }
 
 func TestKEYS8_CtrlRKeepsTheFilterAndLooksTheKeyUpAgain(t *testing.T) {
-	m, f := started(t, world{names: []string{"user:1"}, exist: map[string]bool{"user": true}})
+	m, f := started(t, testkit.Keyspace{Names: []string{"user", "user:1"}})
 	m, _, _ = setFilter(m, f, "user")
 	before := len(sent(f))
 	m, c := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
@@ -243,7 +187,7 @@ func TestKEYS8_CtrlRKeepsTheFilterAndLooksTheKeyUpAgain(t *testing.T) {
 }
 
 func TestKEYS4_ClearingTheFilterRestartsUnfiltered(t *testing.T) {
-	m, f := started(t, world{names: []string{"user:1", "order:1"}})
+	m, f := started(t, testkit.Keyspace{Names: []string{"user:1", "order:1"}})
 	m, _, _ = setFilter(m, f, "user")
 	before := len(sent(f))
 	m, c := m.ClearFilter()
@@ -257,10 +201,9 @@ func TestKEYS4_ClearingTheFilterRestartsUnfiltered(t *testing.T) {
 }
 
 func TestKEYS11_PinRespectsTheTypeTerm(t *testing.T) {
-	w := world{
-		names: []string{"user", "user:1"},
-		types: map[string]string{"user": "hash", "user:1": "hash"},
-		exist: map[string]bool{"user": true},
+	w := testkit.Keyspace{
+		Names: []string{"user", "user:1"},
+		Types: map[string]string{"user": "hash", "user:1": "hash"},
 	}
 	t.Run("other type: no pin, a flash says what it is", func(t *testing.T) {
 		m, f := started(t, w)
@@ -288,7 +231,8 @@ func TestKEYS11_PinRespectsTheTypeTerm(t *testing.T) {
 func TestKEYS11_KeyGoneBeforeTypeIsTreatedAsMissing(t *testing.T) {
 	for name, typ := range map[string]string{"TYPE none": "none", "empty TYPE": ""} {
 		t.Run(name, func(t *testing.T) {
-			m, f := started(t, world{exist: map[string]bool{"user": true}, types: map[string]string{"user": typ}})
+			m, f := started(t, testkit.Keyspace{})
+			f.ScriptFunc("EXISTS", func([]any) executor.Reply { return executor.Reply{Value: int64(1)} })
 			f.ScriptFunc("TYPE", func([]any) executor.Reply {
 				if typ == "" {
 					return executor.Reply{Err: fmt.Errorf("gone")}
@@ -309,7 +253,7 @@ func TestKEYS11_KeyGoneBeforeTypeIsTreatedAsMissing(t *testing.T) {
 
 func TestKEYS10_FilterPinsANonUTF8NameOnce(t *testing.T) {
 	const name = "bin\xff1"
-	m, f := started(t, world{names: []string{"bin\xff1", "plain"}, exist: map[string]bool{name: true}})
+	m, f := started(t, testkit.Keyspace{Names: []string{"bin\xff1", "plain"}})
 	m, got, _ := setFilter(m, f, name)
 	if !eq(got, "EXISTS "+name, "SCAN 0 MATCH *"+name+"* COUNT 200") {
 		t.Fatalf("raw bytes must be sent: %q", got)
@@ -327,7 +271,7 @@ func TestKEYS10_FilterPinsANonUTF8NameOnce(t *testing.T) {
 func TestKEYS11_LatePageOfAnOlderFilterShowsNeitherPinNorFlash(t *testing.T) {
 	for name, older := range map[string]string{"pin": "aa", "flash": "ghost"} {
 		t.Run(name, func(t *testing.T) {
-			m, f := started(t, world{names: []string{"aa", "zz"}, exist: map[string]bool{"aa": true}})
+			m, _ := started(t, testkit.Keyspace{Names: []string{"aa", "zz"}})
 			m, cmdA := m.SetFilter(older)
 			late := cmdA() // A's reply is in flight...
 			m, cmdB := m.SetFilter("zz")
@@ -341,29 +285,27 @@ func TestKEYS11_LatePageOfAnOlderFilterShowsNeitherPinNorFlash(t *testing.T) {
 			if out := text(m); strings.Contains(out, "aa") || !strings.Contains(out, "zz") {
 				t.Errorf("late pin shows:\n%s", out)
 			}
-			_ = f
 		})
 	}
 }
 
 func TestKEYS9_CapStillAppliesWithAFilter(t *testing.T) {
-	m, fl := cappedWith(t, "k*", "")
-	_ = m
+	_, fl := cappedWith(t, "k*")
 	if len(fl) != 1 || fl[0].Level != flash.Warn || fl[0].Text != keys.CappedText {
 		t.Errorf("flashes = %v", fl)
 	}
 }
 
-// cappedWith lists filter over one SCAN reply of MaxKeys+50 names; exact, when
-// not empty, is a name that exists.
-func cappedWith(t *testing.T, filter, exact string) (keys.Model, []flash.Message) {
+// cappedWith lists filter over one SCAN reply of MaxKeys+50 names, all of
+// which exist.
+func cappedWith(t *testing.T, filter string) (keys.Model, []flash.Message) {
 	t.Helper()
 	names := make([]string, keys.MaxKeys+50)
 	for i := range names {
 		names[i] = "k" + strconv.Itoa(i)
 	}
 	f := executor.NewFake(t)
-	world{exist: map[string]bool{exact: exact != ""}}.install(f)
+	(&testkit.Keyspace{Names: names}).Install(f)
 	f.ScriptFunc("SCAN", func([]any) executor.Reply {
 		page := make([]any, len(names))
 		for i, n := range names {
@@ -376,7 +318,7 @@ func cappedWith(t *testing.T, filter, exact string) (keys.Model, []flash.Message
 }
 
 func TestKEYS9_PinCountsTowardTheCapAndIsListedOnce(t *testing.T) {
-	m, fl := cappedWith(t, "k5", "k5")
+	m, fl := cappedWith(t, "k5")
 	if len(fl) != 1 || fl[0].Text != keys.CappedText {
 		t.Errorf("flashes = %v", fl)
 	}
