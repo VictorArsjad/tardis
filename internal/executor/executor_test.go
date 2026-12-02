@@ -3,34 +3,33 @@ package executor_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
-	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
 func TestRecordShape_FakeAndRecorderAgree(t *testing.T) {
-	f := executor.NewFake()
-	testkit.Guard(t, f)
+	f := executor.NewFake(t)
 	f.Script("MGET", executor.Reply{Value: []any{"a", "b", "c"}}, 2*time.Millisecond)
 	res := f.Do(context.Background(), executor.Cmd{Args: []any{"mget", "a", "b", "c"}, Auto: true})
 	if res.Err != nil {
 		t.Fatal(res.Err)
 	}
 	r := res.Record
-	if r.Display != "mget a b c" || !r.OK || r.Items != 3 || !r.Auto || r.Latency != 2*time.Millisecond || r.Time.IsZero() {
+	if r.Display() != "mget a b c" || !r.OK || r.Items != 3 || !r.Auto || r.Latency != 2*time.Millisecond || r.Time.IsZero() {
 		t.Errorf("record = %+v", r)
 	}
-	if got := f.Records(); len(got) != 1 || got[0] != r {
+	if got := f.Records(); len(got) != 1 || !reflect.DeepEqual(got[0], r) {
 		t.Errorf("Records() = %+v", got)
 	}
 }
 
 func TestPipelineRecordsEachCommand(t *testing.T) {
-	f := executor.NewFake()
-	testkit.Guard(t, f)
+	f := executor.NewFake(t)
 	f.Script("TYPE", executor.Reply{Value: "string"}, time.Millisecond)
 	f.Script("TTL", executor.Reply{Value: int64(-1)}, time.Millisecond)
 	res := f.Pipeline(context.Background(), []executor.Cmd{
@@ -40,14 +39,13 @@ func TestPipelineRecordsEachCommand(t *testing.T) {
 		t.Fatalf("got %d results", len(res))
 	}
 	recs := f.Records()
-	if len(recs) != 2 || recs[0].Display != "TYPE k" || recs[1].Display != "TTL k" {
+	if len(recs) != 2 || recs[0].Display() != "TYPE k" || recs[1].Display() != "TTL k" {
 		t.Errorf("records = %+v", recs)
 	}
 }
 
 func TestUnscriptedCommandFails(t *testing.T) {
-	f := executor.NewFake()
-	testkit.Guard(t, f)
+	f := executor.NewFake(t)
 	res := f.Do(context.Background(), executor.Cmd{Args: []any{"GET", "k"}})
 	if res.Err == nil || res.Record.OK {
 		t.Errorf("unscripted command must fail: %+v", res)
@@ -55,23 +53,21 @@ func TestUnscriptedCommandFails(t *testing.T) {
 }
 
 func TestRecordDisplay_RedactsAuthAndShortensLongArgs(t *testing.T) {
-	f := executor.NewFake()
-	testkit.Guard(t, f)
+	f := executor.NewFake(t)
 	f.Script("AUTH", executor.Reply{Value: "OK"}, 0)
 	f.Script("SET", executor.Reply{Value: "OK"}, 0)
 	pw := f.Do(context.Background(), executor.Cmd{Args: []any{"AUTH", "user", "hunter2"}})
-	if strings.Contains(pw.Record.Display, "hunter2") {
-		t.Errorf("password leaked: %q", pw.Record.Display)
+	if strings.Contains(pw.Record.Display(), "hunter2") {
+		t.Errorf("password leaked: %q", pw.Record.Display())
 	}
 	long := f.Do(context.Background(), executor.Cmd{Args: []any{"SET", "k", strings.Repeat("x", 500)}})
-	if len(long.Record.Display) > 100 || !strings.Contains(long.Record.Display, "…") {
-		t.Errorf("long arg not shortened: %q", long.Record.Display)
+	if len(long.Record.Display()) > 140 || !strings.Contains(long.Record.Display(), "…") {
+		t.Errorf("long arg not shortened: %q", long.Record.Display())
 	}
 }
 
 func TestErrorRecord(t *testing.T) {
-	f := executor.NewFake()
-	testkit.Guard(t, f)
+	f := executor.NewFake(t)
 	f.Script("PING", executor.Reply{Err: errors.New("boom")}, time.Millisecond)
 	res := f.Do(context.Background(), executor.Cmd{Args: []any{"PING"}})
 	if res.Record.OK || res.Record.Err != "boom" {
@@ -80,11 +76,11 @@ func TestErrorRecord(t *testing.T) {
 }
 
 func TestNFR12_RecordsNeverHoldTheSessionSecret(t *testing.T) {
-	f := executor.NewFake()
+	f := executor.NewFake(t)
 	f.SetSecret("s3cret")
 	f.Script("HELLO", executor.Reply{Err: errors.New("WRONGPASS bad s3cret for user")}, 0)
 	res := f.Do(context.Background(), executor.Cmd{Args: []any{"HELLO", "3", "AUTH", "u", "s3cret"}})
-	for _, s := range []string{res.Record.Display, res.Record.Err, f.Records()[0].Display, f.Records()[0].Err} {
+	for _, s := range []string{res.Record.Display(), res.Record.Err, f.Records()[0].Display(), f.Records()[0].Err} {
 		if strings.Contains(s, "s3cret") {
 			t.Errorf("record leaks the secret: %q", s)
 		}
@@ -95,5 +91,121 @@ func TestNFR12_RecordsNeverHoldTheSessionSecret(t *testing.T) {
 	// The caller still sees the real reply error; only records are redacted.
 	if res.Err == nil {
 		t.Error("reply error lost")
+	}
+}
+
+// KEYS-3: a pipeline's records share an id, so "one round trip" is observable.
+func TestPipelineRecordsShareAnID(t *testing.T) {
+	f := executor.NewFake(t)
+	f.ScriptFunc("TYPE", func(args []any) executor.Reply { return executor.Reply{Value: "hash"} })
+	f.Script("TTL", executor.Reply{Value: int64(5)}, 0)
+	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
+	ctx := context.Background()
+	f.Pipeline(ctx, []executor.Cmd{{Args: []any{"TYPE", "a"}}, {Args: []any{"TTL", "a"}}})
+	f.Do(ctx, executor.Cmd{Args: []any{"PING"}})
+	f.Pipeline(ctx, []executor.Cmd{{Args: []any{"TYPE", "b"}}})
+	r := f.Records()
+	if r[0].Pipeline == 0 || r[0].Pipeline != r[1].Pipeline {
+		t.Errorf("first pipeline records must share a non-zero id: %+v", r[:2])
+	}
+	if r[2].Pipeline != 0 {
+		t.Errorf("a single Do has pipeline id 0, got %d", r[2].Pipeline)
+	}
+	if r[3].Pipeline == r[0].Pipeline || r[3].Pipeline == 0 {
+		t.Errorf("second pipeline needs its own id: %+v", r)
+	}
+}
+
+// Records keep the full command; only Display is shortened (ticket 14 moves
+// the shortening to the log view).
+func TestRecordKeepsFullCommand(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("SET", executor.Reply{Value: "OK"}, 0)
+	long := strings.Repeat("x", 500)
+	res := f.Do(context.Background(), executor.Cmd{Args: []any{"SET", "k", long}})
+	if res.Record.Full() != "SET k "+long {
+		t.Errorf("Full = %q", res.Record.Full())
+	}
+}
+
+// CMD-4: the history is a ring of 5,000 records; the oldest fall off.
+func TestCMD4_HistoryKeepsTheLast5000Records(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("GET", executor.Reply{Value: "v"}, 0)
+	for i := 0; i < 5001; i++ {
+		f.Do(context.Background(), executor.Cmd{Args: []any{"GET", i}})
+	}
+	recs := f.Records()
+	if len(recs) != 5000 {
+		t.Fatalf("kept %d records, want 5000", len(recs))
+	}
+	if recs[0].Full() != "GET 1" || recs[4999].Full() != "GET 5000" {
+		t.Errorf("want oldest-first GET 1..GET 5000, got %q .. %q", recs[0].Full(), recs[4999].Full())
+	}
+}
+
+// CMD-4: arguments over 128 bytes are shortened in the display only.
+func TestCMD4_DisplayShortensArgsOver128BytesButFullKeepsThem(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("SET", executor.Reply{Value: "OK"}, 0)
+	run := func(v string) executor.Record {
+		return f.Do(context.Background(), executor.Cmd{Args: []any{"SET", "k", v}}).Record
+	}
+	exact := strings.Repeat("x", 128)
+	if r := run(exact); r.Display() != "SET k "+exact {
+		t.Errorf("128 bytes must not be shortened: %q", r.Display())
+	}
+	long := strings.Repeat("x", 129)
+	r := run(long)
+	if r.Display() != "SET k "+exact+"…" {
+		t.Errorf("Display = %q", r.Display())
+	}
+	if r.Full() != "SET k "+long {
+		t.Errorf("Full = %q", r.Full())
+	}
+	// A cut never splits a multi-byte character.
+	snow := strings.Repeat("☃", 60) // 180 bytes
+	if d := run(snow).Display(); !utf8.ValidString(d) || len(d) > len("SET k ")+128+len("…") {
+		t.Errorf("Display = %q", d)
+	}
+}
+
+// The command bar reads the last command the user caused, never a background one.
+func TestLastUserSkipsAutoRecords(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
+	f.Script("TTL", executor.Reply{Value: int64(1)}, 0)
+	if _, ok := f.LastUser(); ok {
+		t.Fatal("empty history has no last user record")
+	}
+	ctx := context.Background()
+	f.Do(ctx, executor.Cmd{Args: []any{"PING"}})
+	f.Do(ctx, executor.Cmd{Args: []any{"TTL", "k"}, Auto: true})
+	r, ok := f.LastUser()
+	if !ok || r.Display() != "PING" {
+		t.Errorf("LastUser = %v, %v; want PING", r.Display(), ok)
+	}
+}
+
+// NFR-10: the primitive works on arguments; a key named like a command is fine.
+func TestNFR10_ForbiddenArgs(t *testing.T) {
+	for _, c := range []struct {
+		args []any
+		want bool
+	}{
+		{[]any{"keys", "*"}, true},
+		{[]any{"CONFIG", "set", "maxmemory", 1}, true},
+		{[]any{"CLIENT", "KILL", "x"}, true},
+		{[]any{"CONFIG", "GET", "maxmemory"}, false},
+		{[]any{"GET", "DEL"}, false},
+		{[]any{"CLIENT"}, false},
+		{[]any{}, false},
+	} {
+		if got := executor.ForbiddenArgs(c.args); got != c.want {
+			t.Errorf("ForbiddenArgs(%v) = %v, want %v", c.args, got, c.want)
+		}
+	}
+	if !executor.Forbidden("FLUSHALL") || executor.Forbidden("SCAN 0 COUNT 200") {
+		t.Error("Forbidden(string) must agree with ForbiddenArgs")
 	}
 }

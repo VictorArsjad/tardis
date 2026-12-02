@@ -79,6 +79,7 @@ Priority: all requirements are v1 unless marked otherwise.
 - **KEYS-9** The list holds at most 10,000 keys in memory. Past that, a flash warning says "list capped, narrow your filter".
 - **KEYS-11** Exact key lookup (U6): when the filter has no glob characters, tardis first sends `EXISTS <text>`. If the key exists it is pinned at the top of the list, with TYPE and TTL. If not, a flash says "key <text> does not exist (EXISTS → 0)". The `*text*` SCAN from KEYS-4 then runs as usual for partial matches. This answers "does this key exist?" in one round trip, even on a huge keyspace where SCAN would take many pages.
 - **KEYS-10** Key names that are not valid UTF-8 are shown escaped (`\xNN`) and remain selectable.
+- **KEYS-12** While a SCAN page is loading, the top border shows `scanning…` after the database title and before the flash.
 
 ### 4.4 Value view (VIEW)
 
@@ -219,7 +220,7 @@ Database switching is done with `:db <n>`, not a dedicated key, so the command i
 
 Mockups are illustrative. Widths are about 100 columns or less.
 
-**Frame** (k9s style): the border frames only the data, the keys list and the value. The header with instance info (3 lines, or 1 below 24 rows) sits above the border. The hint bar and command bar sit below it. Pane titles (breadcrumb, data type, size, TTL, format) and the current flash message (HELP-5) are written into the top border.
+**Frame** (k9s style): the border frames only the data, the keys list and the value. The header with instance info (3 lines, or 1 below 24 rows) sits above the border. The hint bar and command bar sit below it. Pane titles (breadcrumb, data type, size, TTL, format), `scanning…` while a SCAN page is loading (KEYS-12) and the current flash message (HELP-5) are written into the top border.
 
 **Selection** is a full-width highlighted row (a background colour, or reverse video without colour), not a pointer arrow. In the mockups, `░` marks the highlighted row. In the split view the focused pane's highlight is bright and the other pane's highlight is dim, so you can tell which pane the keys act on.
 

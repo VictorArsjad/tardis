@@ -22,7 +22,7 @@ func started(t *testing.T, args []string, env map[string]string) (outcome, []str
 	var header string
 	o := runWith(args, env, func(ex executor.Executor, opts app.Options) {
 		for _, r := range ex.Records() {
-			displays = append(displays, r.Display)
+			displays = append(displays, r.Display())
 		}
 		var m tea.Model = app.New(ex, opts)
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})

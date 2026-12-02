@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,21 +39,36 @@ func (c *clock) Now() time.Time { return c.now }
 // fire advances the clock by d and delivers the oldest pending tick.
 func (c *clock) fire(t *testing.T, m tea.Model, d time.Duration) tea.Model {
 	t.Helper()
-	if len(c.fns) == 0 {
-		t.Fatal("no tick is pending")
+	return c.fireAt(t, m, 0, d)
+}
+
+// fireWait advances the clock by d and delivers the oldest pending tick that
+// was scheduled to wait d, leaving the others pending.
+func (c *clock) fireWait(t *testing.T, m tea.Model, d time.Duration) tea.Model {
+	t.Helper()
+	return c.fireAt(t, m, slices.Index(c.waits, d), d)
+}
+
+// fireAt advances the clock by d and delivers the pending tick at index i.
+func (c *clock) fireAt(t *testing.T, m tea.Model, i int, d time.Duration) tea.Model {
+	t.Helper()
+	if i < 0 || i >= len(c.fns) {
+		t.Fatalf("no such tick is pending, waits = %v", c.waits)
 	}
-	fn := c.fns[0]
-	c.fns, c.waits = c.fns[1:], c.waits[1:]
+	fn := c.fns[i]
+	c.fns, c.waits = slices.Delete(c.fns, i, i+1), slices.Delete(c.waits, i, i+1)
 	c.now = c.now.Add(d)
 	m, _ = run(t, m, fn(c.now))
 	return m
 }
 
-func headerFake() *executor.Fake {
-	f := executor.NewFake()
+func headerFake(t *testing.T) *executor.Fake {
+	t.Helper()
+	f := executor.NewFake(t)
 	f.Script("PING", executor.Reply{Value: "PONG"}, time.Millisecond)
 	f.Script("INFO", executor.Reply{Value: infoReply}, time.Millisecond)
 	f.Script("DBSIZE", executor.Reply{Value: int64(42)}, time.Millisecond)
+	f.Script("SCAN", executor.Reply{Value: []any{"0", []any{}}}, time.Millisecond)
 	return f
 }
 
@@ -85,7 +101,7 @@ func headerRows(m tea.Model) []string {
 func autoCount(f *executor.Fake, name string) int {
 	n := 0
 	for _, r := range f.Records() {
-		if r.Auto && r.Display == name {
+		if r.Auto && r.Display() == name {
 			n++
 		}
 	}
@@ -93,7 +109,7 @@ func autoCount(f *executor.Fake, name string) int {
 }
 
 func TestAC4_HeaderShowsAllFieldsFromInfoAndDbsize(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, _ := startClock(t, f)
 	want := []string{
 		" Server:  127.0.0.1:6379 db0    Keys:    42",
@@ -115,7 +131,7 @@ func TestAC4_HeaderShowsAllFieldsFromInfoAndDbsize(t *testing.T) {
 }
 
 func TestHEAD2_RefreshesEveryFiveSecondsWithTick(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, c := startClock(t, f)
 	if len(c.waits) != 1 || c.waits[0] != 5*time.Second {
 		t.Fatalf("after the first refresh a 5s tick must be scheduled, got %v", c.waits)
@@ -134,7 +150,7 @@ func TestHEAD2_RefreshesEveryFiveSecondsWithTick(t *testing.T) {
 }
 
 func TestHEAD3_FailedRefreshFlashesWarningAndKeepsStaleValues(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, c := startClock(t, f)
 	f.Script("INFO", executor.Reply{Err: errors.New("LOADING Redis is loading")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
@@ -158,7 +174,7 @@ func TestHEAD3_FailedRefreshFlashesWarningAndKeepsStaleValues(t *testing.T) {
 }
 
 func TestHELP5_FlashDisappearsWhenItsTimeIsUp(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, c := startClock(t, f)
 	f.Script("DBSIZE", executor.Reply{Err: errors.New("boom")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second) // refresh fails, warn flash starts
@@ -177,7 +193,7 @@ func TestHELP5_FlashDisappearsWhenItsTimeIsUp(t *testing.T) {
 }
 
 func TestCMD1_AutoCommandsDoNotReplaceCommandBar(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, _ := startClock(t, f)
 	lines := strings.Split(screen(m), "\n")
 	if got := strings.TrimSpace(lines[len(lines)-1]); !strings.HasPrefix(got, "PING") {
@@ -186,7 +202,7 @@ func TestCMD1_AutoCommandsDoNotReplaceCommandBar(t *testing.T) {
 }
 
 func TestHELP5_ManyFlashesShareOneRepaintTickChain(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, c := startClock(t, f)
 	for i := 0; i < 4; i++ {
 		f.Script("INFO", executor.Reply{Err: errors.New("boom " + string(rune('a'+i)))}, time.Millisecond)
@@ -223,7 +239,7 @@ func width80(t *testing.T, f *executor.Fake) (tea.Model, *clock) {
 }
 
 func TestHEAD1_ThreeLinesAt80Columns(t *testing.T) {
-	m, _ := width80(t, headerFake())
+	m, _ := width80(t, headerFake(t))
 	want := []string{
 		" Server:  127.0.0.1:6379 db0    Keys:    42",
 		" Version: Redis 7.4.1           Memory:  1.00M",
@@ -238,7 +254,7 @@ func TestHEAD1_ThreeLinesAt80Columns(t *testing.T) {
 }
 
 func TestHEAD3_StaleAndFlashShowTogether(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, c := width80(t, f)
 	f.Script("INFO", executor.Reply{Err: errors.New("LOADING dataset")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
@@ -259,7 +275,7 @@ func TestHEAD3_StaleAndFlashShowTogether(t *testing.T) {
 }
 
 func TestHEAD1_BorderTitleShowsDatabaseWithoutFlash(t *testing.T) {
-	m, _ := width80(t, headerFake())
+	m, _ := width80(t, headerFake(t))
 	want := "╭─ db0 ─" + strings.Repeat("─", 80-9) + "╮"
 	if got := topBorder(m); got != want {
 		t.Errorf("border = %q\nwant     %q", got, want)
@@ -267,7 +283,7 @@ func TestHEAD1_BorderTitleShowsDatabaseWithoutFlash(t *testing.T) {
 }
 
 func TestHELP5_LongFlashIsCutInTheBorderAt80Columns(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, c := width80(t, f)
 	long := "LOADING the dataset is still being loaded into memory please wait for it to finish"
 	f.Script("INFO", executor.Reply{Err: errors.New(long)}, time.Millisecond)
@@ -285,7 +301,7 @@ func TestHELP5_LongFlashIsCutInTheBorderAt80Columns(t *testing.T) {
 }
 
 func TestHEAD1_FallsBackToOneLineBelow24Rows(t *testing.T) {
-	m, _ := startClock(t, headerFake())
+	m, _ := startClock(t, headerFake(t))
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 23})
 	lines := strings.Split(screen(m), "\n")
 	if len(lines) != 23 {
@@ -298,7 +314,7 @@ func TestHEAD1_FallsBackToOneLineBelow24Rows(t *testing.T) {
 }
 
 func TestHELP5_FallbackFlashesInTheBorderTitleAndStaleStaysInTheLine(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, c := startClock(t, f)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 23})
 	f.Script("INFO", executor.Reply{Err: errors.New("LOADING dataset")}, time.Millisecond)
@@ -314,7 +330,7 @@ func TestHELP5_FallbackFlashesInTheBorderTitleAndStaleStaysInTheLine(t *testing.
 
 func TestHEAD1_BodyHeightFollowsHeaderHeight(t *testing.T) {
 	for _, tc := range []struct{ rows, header int }{{23, 1}, {24, 3}, {30, 3}, {50, 3}} {
-		m, _ := startClock(t, headerFake())
+		m, _ := startClock(t, headerFake(t))
 		m, _ = run(t, m, tea.WindowSizeMsg{Width: 100, Height: tc.rows})
 		lines := strings.Split(screen(m), "\n")
 		if len(lines) != tc.rows {
@@ -335,7 +351,7 @@ const longAddr = "redis-primary.payments.svc.cluster.local:6379"
 // address, and returns the screen lines.
 func staleAt(t *testing.T, height int) []string {
 	t.Helper()
-	f := headerFake()
+	f := headerFake(t)
 	f.Script("DBSIZE", executor.Reply{Value: int64(1204)}, time.Millisecond)
 	m, c := startClockAt(t, f, longAddr)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: height})
@@ -397,7 +413,7 @@ func TestHEAD1_LongAddressFitsWidth(t *testing.T) {
 		"too long":      "redis-primary-replica-0.payments.svc.cluster.local.example:6379",
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := headerFake()
+			f := headerFake(t)
 			f.Script("DBSIZE", executor.Reply{Value: int64(1204)}, time.Millisecond)
 			m, _ := startClockAt(t, f, addr)
 			m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -409,7 +425,7 @@ func TestHEAD1_LongAddressFitsWidth(t *testing.T) {
 }
 
 func TestHELP5_MultiLineFlashStaysOneLine(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, c := width80(t, f)
 	f.Script("INFO", executor.Reply{Err: errors.New("ERR first\nsecond\tthird")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
@@ -420,7 +436,7 @@ func TestHELP5_MultiLineFlashStaysOneLine(t *testing.T) {
 }
 
 func TestHELP5_BorderKeepsItsColourAfterFlash(t *testing.T) {
-	f := headerFake()
+	f := headerFake(t)
 	m, c := width80(t, f)
 	f.Script("INFO", executor.Reply{Err: errors.New("boom")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
@@ -461,9 +477,9 @@ func TestHELP5_BorderKeepsItsColourAfterFlash(t *testing.T) {
 
 func TestHELP5_FlashIconPerLevel(t *testing.T) {
 	for level, icon := range map[flash.Level]string{flash.Info: "ℹ", flash.Warn: "⚠", flash.Error: "✗"} {
-		m, _ := width80(t, headerFake())
+		m, _ := width80(t, headerFake(t))
 		model := m.(app.Model)
-		model.Flash(level, "msg")
+		model, _ = model.Flash(level, "msg")
 		if b, want := topBorder(model), "╭─ db0 ── "+icon+" msg ─"; !strings.HasPrefix(b, want) {
 			t.Errorf("level %d: border = %q, want prefix %q", level, b, want)
 		}

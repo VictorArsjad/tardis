@@ -12,6 +12,8 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/keys"
 )
 
 // Fallback size used until the terminal reports one (TERM unset or dumb).
@@ -57,6 +59,7 @@ type Model struct {
 	w, h int
 	last *executor.Record // last recorded command, nil before the first reply
 	hdr  headerState      // header values, refresh pause and flash queue (header.go)
+	keys keys.Model       // the keys list, drawn as the frame's body
 }
 
 // New builds the root model around an executor.
@@ -64,39 +67,69 @@ func New(exec executor.Executor, opts Options) Model {
 	if opts.Clock == nil {
 		opts.Clock = realClock{}
 	}
-	return Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState()}
+	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec)}
+	return m.resize(defaultWidth, defaultHeight)
 }
 
-type recordedMsg struct{ rec executor.Record }
+// resize sets the window size and gives the keys list the bordered body.
+func (m Model) resize(w, h int) Model {
+	m.w, m.h = w, h
+	m.keys = m.keys.Resize(m.bodySize())
+	return m
+}
 
-func (m Model) call(c executor.Cmd) tea.Cmd {
+// pingedMsg is the PING reply; the command bar reads the executor, not the msg.
+type pingedMsg struct{ ok bool }
+
+func (m Model) ping() tea.Cmd {
 	return func() tea.Msg {
-		return recordedMsg{m.exec.Do(context.Background(), c).Record}
+		res := m.exec.Do(context.Background(), executor.Cmd{Args: []any{"PING"}})
+		return pingedMsg{ok: res.Err == nil}
 	}
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.call(executor.Cmd{Args: []any{"PING"}}), m.refresh())
+	return tea.Batch(m.ping(), m.refresh())
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m2, cmd := m.update(msg)
+	return m2.syncBar(), cmd
+}
+
+// syncBar points the command bar at the executor's last user-caused command,
+// whichever message just arrived: one path for every Redis call.
+func (m Model) syncBar() Model {
+	if r, ok := m.exec.LastUser(); ok {
+		m.last = &r
+	}
+	return m
+}
+
+func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 	if m2, cmd, ok := m.updateHeader(msg); ok {
 		return m2, cmd
 	}
+	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.w, m.h = msg.Width, msg.Height
-	case recordedMsg:
-		if !msg.rec.Auto { // background refreshes must not hide the user's command
-			m.last = &msg.rec
+		return m.resize(msg.Width, msg.Height), nil
+	case pingedMsg:
+		if msg.ok { // the connection works: load the keys
+			m.keys, cmd = m.keys.Start()
 		}
+		return m, cmd
+	case flash.Message:
+		return m.Flash(msg.Level, msg.Text)
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
+			m.keys.Stop()
 			return m, tea.Quit
 		}
 	}
-	return m, nil
+	m.keys, cmd = m.keys.Update(msg) // everything else is the keys list's
+	return m, cmd
 }
 
 func (m Model) View() tea.View {
@@ -107,9 +140,8 @@ func (m Model) View() tea.View {
 
 func (m Model) render() string {
 	hdr := m.headerView()
-	// header + border(2 + body) + hint(1) + command bar(1)
-	frame := m.frame(max(3, m.h-lineCount(hdr)-2))
-	parts := []string{frame, " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
+	// The two lines after the frame are the bars that barRows counts.
+	parts := []string{m.frame(m.frameHeight(hdr)), " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
 	if hdr != "" {
 		parts = append([]string{hdr}, parts...)
 	}
@@ -122,13 +154,13 @@ func (m Model) commandBar() string {
 	}
 	r := m.last
 	if !r.OK {
-		return fmt.Sprintf("%s   ✗ %s  %s", r.Display, r.Err, latency(r.Latency))
+		return fmt.Sprintf("%s   ✗ %s  %s", r.Display(), r.Err, latency(r.Latency))
 	}
 	noun := "items"
 	if r.Items == 1 {
 		noun = "item"
 	}
-	return fmt.Sprintf("%s   ✓ %d %s  %s", r.Display, r.Items, noun, latency(r.Latency))
+	return fmt.Sprintf("%s   ✓ %d %s  %s", r.Display(), r.Items, noun, latency(r.Latency))
 }
 
 func latency(d time.Duration) string {

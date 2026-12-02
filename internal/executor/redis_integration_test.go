@@ -27,7 +27,7 @@ func TestM0_PingAgainstServer(t *testing.T) {
 	if res.Err != nil || res.Value != "PONG" {
 		t.Fatalf("PING = %v, %v", res.Value, res.Err)
 	}
-	if !res.Record.OK || res.Record.Display != "PING" {
+	if !res.Record.OK || res.Record.Display() != "PING" {
 		t.Errorf("record = %+v", res.Record)
 	}
 }
