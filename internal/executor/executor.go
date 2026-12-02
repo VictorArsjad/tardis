@@ -231,10 +231,17 @@ func countItems(v any) int {
 	}
 }
 
+// secretConfigs are the CONFIG SET parameters whose value is a secret.
+var secretConfigs = map[string]bool{
+	"requirepass": true, "masterauth": true, "primaryauth": true,
+	"tls-key-file-pass": true, "tls-client-key-file-pass": true,
+}
+
 // redact renders args as strings with the session secret masked and every
 // credential argument hidden: AUTH's, HELLO ... AUTH user pass, MIGRATE ...
-// AUTH pass / AUTH2 user pass, and the value of CONFIG SET requirepass or
-// masterauth (a refused CONFIG SET is still logged).
+// AUTH pass / AUTH2 user pass, ACL SETUSER's password and hash rules (>pw,
+// <pw, #hash, !hash) and the value of the secret CONFIG SET parameters (a
+// refused CONFIG SET or ACL SETUSER is still logged).
 func redact(args []any, secret string) []string {
 	parts := make([]string, len(args))
 	for i, a := range args {
@@ -251,27 +258,44 @@ func redact(args []any, secret string) []string {
 	switch strings.ToUpper(parts[0]) {
 	case "AUTH":
 		hide(1, len(parts))
-	case "HELLO":
-		for i := 1; i < len(parts); i++ {
-			if strings.EqualFold(parts[i], "AUTH") {
+	case "HELLO": // HELLO [protover [AUTH user pass] [SETNAME name]]: walk the options, so a SETNAME value that reads AUTH is a value
+		for i := 2; i < len(parts); {
+			switch strings.ToUpper(parts[i]) {
+			case "AUTH":
 				hide(i+1, 2)
-				break
+				i += 3
+			case "SETNAME":
+				i += 2
+			default:
+				i++
 			}
 		}
-	case "MIGRATE": // the key names after KEYS are data, not options
-		for i := 1; i < len(parts) && !strings.EqualFold(parts[i], "KEYS"); i++ {
+	case "MIGRATE": // MIGRATE host port key db timeout [options] [KEYS k...]: the options start at the sixth argument
+		for i := 6; i < len(parts) && !strings.EqualFold(parts[i], "KEYS"); {
 			switch strings.ToUpper(parts[i]) {
 			case "AUTH":
 				hide(i+1, 1)
+				i += 2
 			case "AUTH2":
 				hide(i+1, 2)
+				i += 3
+			default:
+				i++
 			}
 		}
 	case "CONFIG":
 		if len(parts) > 2 && strings.EqualFold(parts[1], "SET") {
 			for i := 2; i+1 < len(parts); i += 2 {
-				if n := strings.ToLower(parts[i]); n == "requirepass" || n == "masterauth" {
+				if secretConfigs[strings.ToLower(parts[i])] {
 					hide(i+1, 1)
+				}
+			}
+		}
+	case "ACL":
+		if len(parts) > 3 && strings.EqualFold(parts[1], "SETUSER") {
+			for i := 3; i < len(parts); i++ {
+				if strings.ContainsAny(parts[i][:min(1, len(parts[i]))], "><#!") {
+					hide(i, 1)
 				}
 			}
 		}

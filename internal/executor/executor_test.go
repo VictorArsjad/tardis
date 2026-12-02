@@ -242,6 +242,22 @@ func TestCMD6_RedactsEverySecretBearingCommand(t *testing.T) {
 		{[]any{"CONFIG", "SET", "masterauth", "hunter2"}, "CONFIG SET masterauth ***"},
 		{[]any{"config", "set", "maxmemory", "1", "RequirePass", "hunter2"}, "config set maxmemory 1 RequirePass ***"},
 		{[]any{"CONFIG", "GET", "masterauth"}, "CONFIG GET masterauth"},
+		// Review round: positional MIGRATE arguments are never options.
+		{[]any{"MIGRATE", "h", 6379, "KEYS", 0, 1000, "AUTH", "hunter2"}, "MIGRATE h 6379 KEYS 0 1000 AUTH ***"},
+		{[]any{"MIGRATE", "h", 6379, "KEYS", 0, 1000, "AUTH2", "bob", "hunter2"}, "MIGRATE h 6379 KEYS 0 1000 AUTH2 *** ***"},
+		{[]any{"MIGRATE", "h", 6379, "", 0, 1000, "AUTH", "KEYS", "KEYS", "a"}, "MIGRATE h 6379  0 1000 AUTH *** KEYS a"},
+		// HELLO is parsed by its options: SETNAME's value may be the word AUTH.
+		{[]any{"HELLO", 3, "SETNAME", "AUTH", "AUTH", "bob", "hunter2"}, "HELLO 3 SETNAME AUTH AUTH *** ***"},
+		{[]any{"HELLO", 3, "AUTH", "bob", "hunter2", "SETNAME", "x"}, "HELLO 3 AUTH *** *** SETNAME x"},
+		{[]any{"HELLO", 3, "AUTH", "bob"}, "HELLO 3 AUTH ***"},
+		// ACL SETUSER: password and hash rules (>pw <pw #hash !hash); the rest stays.
+		{[]any{"ACL", "SETUSER", "bob", "on", ">hunter2", "<old", "#abc123", "!def456", "~key:*", "+@read"}, "ACL SETUSER bob on *** *** *** *** ~key:* +@read"},
+		{[]any{"acl", "setuser", "bob", "resetpass", ">hunter2"}, "acl setuser bob resetpass ***"},
+		{[]any{"ACL", "GETUSER", ">bob"}, "ACL GETUSER >bob"},
+		// CONFIG SET: every secret name, case-insensitive, any pair.
+		{[]any{"CONFIG", "SET", "primaryauth", "hunter2"}, "CONFIG SET primaryauth ***"},
+		{[]any{"CONFIG", "SET", "TLS-KEY-FILE-PASS", "hunter2", "tls-client-key-file-pass", "hunter2", "maxmemory", "1"}, "CONFIG SET TLS-KEY-FILE-PASS *** tls-client-key-file-pass *** maxmemory 1"},
+		{[]any{"CONFIG", "SET", "masteruser", "bob"}, "CONFIG SET masteruser bob"},
 	} {
 		rec := f.Refuse(executor.Cmd{Args: tc.args}, "refused")
 		if rec.Full() != tc.want || rec.Display() != tc.want || strings.Contains(rec.Full(), "hunter2") {
