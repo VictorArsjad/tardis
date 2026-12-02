@@ -16,8 +16,18 @@ type Redis struct {
 	selectMu sync.Mutex // held for a whole Select
 	clientMu sync.Mutex // guards client and retired, which Select replaces
 	client   *redis.Client
-	timeout  time.Duration
-	retired  []*retiredClient
+	// base is a private copy of the options the first client was built with,
+	// taken before it was used. Select builds every new client from it and never
+	// from client.Options(): go-redis mutates its live options while dialling a
+	// connection (initConn sets MaintNotificationsConfig.Mode = ModeDisabled
+	// when the server, such as Redis 6.0, refuses the handshake), so reading
+	// them while a call is in flight is a data race. Never written after
+	// NewRedis. Func and interface fields (Dialer, OnConnect, credential
+	// providers) and the TLSConfig pointer are shared with the clients: they are
+	// the caller's and go-redis only reads them.
+	base    redis.Options
+	timeout time.Duration
+	retired []*retiredClient
 }
 
 type retiredClient struct {
@@ -27,7 +37,15 @@ type retiredClient struct {
 
 // NewRedis wraps a go-redis client. Redis owns it; call Close when done.
 func NewRedis(client *redis.Client) *Redis {
-	return &Redis{client: client, timeout: DefaultTimeout}
+	base := *client.Options() // the client has not been used yet
+	if base.MaintNotificationsConfig != nil {
+		cfg := *base.MaintNotificationsConfig // go-redis mutates this struct in place
+		base.MaintNotificationsConfig = &cfg
+	}
+	// NewClient stores the processor it made in the live options; a second
+	// client given the same one fails to register its handlers.
+	base.PushNotificationProcessor = nil
+	return &Redis{client: client, base: base, timeout: DefaultTimeout}
 }
 
 // Close closes the client in use and every retired one, and stops their timers.
@@ -97,7 +115,7 @@ func (r *Redis) Select(ctx context.Context, db int) Result {
 	defer r.selectMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	opts := *r.current().Options()
+	opts := r.base // NewClient clones the pointed-to config, so this copy stays pristine
 	opts.DB = db
 	next := redis.NewClient(&opts)
 	cmd := Cmd{Args: []any{"SELECT", db}}
