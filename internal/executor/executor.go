@@ -82,6 +82,10 @@ type Result struct {
 type Executor interface {
 	Do(ctx context.Context, c Cmd) Result
 	Pipeline(ctx context.Context, cmds []Cmd) []Result
+	// Select switches the database of every later call (not only of one
+	// pooled connection) and records SELECT n as a user command. When Redis
+	// refuses, the database stays as it was and the Result carries the error.
+	Select(ctx context.Context, db int) Result
 	Records() []Record
 	// LastUser is the newest record that is not Auto: the command bar shows it.
 	LastUser() (Record, bool)
