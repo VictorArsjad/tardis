@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,13 +14,15 @@ import (
 //
 // It is a value: every method returns the new Prompt. It owns editing, history
 // and tab completion, and nothing about what the text means; the owner reads
-// the PromptEvent that Update returns. The history outlives each opening, so
+// the PromptResult that Update returns. The history outlives each opening, so
 // up/down walk everything submitted in this session through this prompt.
+//
+// The owner must check Active before routing a key press here: while the
+// prompt is open it takes every key, and while it is closed Update ignores them.
 type Prompt struct {
-	prefix   string
-	complete func(text string) []string // optional: candidates for the text typed so far
-	open     bool
-	text     string
+	prefix string
+	open   bool
+	text   string
 
 	history []string
 	hpos    int    // index into history while walking it; len(history) when not
@@ -42,15 +45,18 @@ const (
 	PromptCanceled
 )
 
+// PromptResult is what one key press did besides editing the text. Text is
+// the submitted line when Event is PromptSubmitted, and empty otherwise.
+type PromptResult struct {
+	Event PromptEvent
+	Text  string
+}
+
 // maxPromptHistory bounds the session history.
 const maxPromptHistory = 200
 
-// NewPrompt returns a closed prompt. complete may be nil; otherwise Tab asks it
-// for the full replacement texts that fit the text typed so far and cycles
-// through them on repeated presses.
-func NewPrompt(prefix string, complete func(text string) []string) Prompt {
-	return Prompt{prefix: prefix, complete: complete}
-}
+// NewPrompt returns a closed prompt.
+func NewPrompt(prefix string) Prompt { return Prompt{prefix: prefix} }
 
 // Open shows the prompt with empty text.
 func (p Prompt) Open() Prompt {
@@ -68,9 +74,13 @@ func (p Prompt) Text() string { return p.text }
 
 // Update handles one key press. While the prompt is closed it does nothing.
 // ctrl-c is not handled: quitting stays with the root model.
-func (p Prompt) Update(k tea.KeyPressMsg) (Prompt, PromptEvent, string) {
+//
+// complete may be nil. Otherwise Tab asks it for the full replacement texts
+// that fit the text typed so far and cycles through them on repeated presses;
+// the hook is passed on every call so the owner can offer what is current.
+func (p Prompt) Update(k tea.KeyPressMsg, complete func(text string) []string) (Prompt, PromptResult) {
 	if !p.open {
-		return p, PromptNone, ""
+		return p, PromptResult{}
 	}
 	key := k.String()
 	if key != "tab" {
@@ -81,15 +91,18 @@ func (p Prompt) Update(k tea.KeyPressMsg) (Prompt, PromptEvent, string) {
 		text := p.text
 		p.open = false
 		if strings.TrimSpace(text) != "" && (len(p.history) == 0 || p.history[len(p.history)-1] != text) {
-			p.history = append(p.history, text)
-			if len(p.history) > maxPromptHistory {
-				p.history = p.history[1:]
+			// A copy, never an append or a reslice of the old slice: earlier
+			// copies of the Prompt value keep the history they had.
+			keep := p.history
+			if len(keep) >= maxPromptHistory {
+				keep = keep[len(keep)-maxPromptHistory+1:]
 			}
+			p.history = append(slices.Clone(keep), text)
 		}
-		return p, PromptSubmitted, text
+		return p, PromptResult{PromptSubmitted, text}
 	case "esc":
 		p.open, p.text = false, ""
-		return p, PromptCanceled, ""
+		return p, PromptResult{Event: PromptCanceled}
 	case "backspace":
 		if r := []rune(p.text); len(r) > 0 {
 			p.text = string(r[:len(r)-1])
@@ -114,25 +127,25 @@ func (p Prompt) Update(k tea.KeyPressMsg) (Prompt, PromptEvent, string) {
 			p.text = p.draft
 		}
 	case "tab":
-		p = p.tab()
+		p = p.tab(complete)
 	default:
 		if k.Text != "" {
 			p.text += k.Text
 			p.hpos = len(p.history) // typing leaves the history walk
 		}
 	}
-	return p, PromptNone, ""
+	return p, PromptResult{}
 }
 
 // tab puts the next candidate in the text. The candidates are fixed when the
 // first Tab of a run is pressed, so cycling is not disturbed by the text the
 // previous Tab put in.
-func (p Prompt) tab() Prompt {
-	if p.complete == nil {
+func (p Prompt) tab(complete func(string) []string) Prompt {
+	if complete == nil {
 		return p
 	}
 	if p.cands == nil {
-		p.cands = p.complete(p.text)
+		p.cands = complete(p.text)
 		p.cidx = -1
 	}
 	if len(p.cands) == 0 {

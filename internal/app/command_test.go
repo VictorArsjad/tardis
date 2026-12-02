@@ -2,11 +2,14 @@ package app_test
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
 
@@ -16,8 +19,8 @@ func bars(m tea.Model) (hint, cmd string) {
 	return l[len(l)-2], l[len(l)-1]
 }
 
-// userCmds are the displays of every command the user caused or tardis sent
-// after the first n records.
+// cmdsAfter are the displays of every command sent after the first n records,
+// the user's and tardis's own.
 func cmdsAfter(f *executor.Fake, n int) []string {
 	var out []string
 	for _, r := range f.Records()[n:] {
@@ -191,33 +194,135 @@ func TestRAW2_HistoryDoesNotMoveTheKeysSelectionOrKeepEmptyLines(t *testing.T) {
 	}
 }
 
-func TestCONN6_TabCompletesDatabaseNumbers(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(3)})
+// keyspaceInfo is an INFO reply whose # Keyspace lists the given databases.
+func keyspaceInfo(dbs ...int) string {
+	out := infoReply + "# Keyspace\r\n"
+	for _, n := range dbs {
+		out += fmt.Sprintf("db%d:keys=3,expires=0,avg_ttl=0\r\n", n)
+	}
+	return out
+}
+
+// startDB is startKeys on database current, with INFO listing keyspace.
+func startDB(t *testing.T, current int, keyspace ...int) (tea.Model, *executor.Fake) {
+	t.Helper()
+	f := executor.NewFake(t)
+	(&db{names: numbered(3)}).install(f)
+	f.Script("INFO", executor.Reply{Value: keyspaceInfo(keyspace...)}, 0)
+	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", DB: current, Clock: noTick})
+	m, _ = run(t, m, m.Init()())
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	return m, f
+}
+
+// PRD A9: Tab after `:db ` cycles through the databases that hold keys (from
+// the INFO the header refresh sends) and the current one, ascending.
+func TestA9_TabCompletesDatabasesThatHoldKeys(t *testing.T) {
+	m, _ := startDB(t, 3, 0, 5, 9)
+	line := func(want string) {
+		t.Helper()
+		if hint, _ := bars(m); hint != want {
+			t.Errorf("prompt = %q, want %q", hint, want)
+		}
+	}
 	m = press(t, m, ":", "d", "tab")
-	if hint, _ := bars(m); hint != " :db █" {
-		t.Errorf("command name completion: %q", hint)
-	}
+	line(" :db █")
 	m = press(t, m, "tab")
-	if hint, _ := bars(m); hint != " :db 0█" {
-		t.Errorf("first number: %q", hint)
-	}
+	line(" :db 0█")
 	m = press(t, m, "tab")
-	if hint, _ := bars(m); hint != " :db 1█" {
-		t.Errorf("next number: %q", hint)
+	line(" :db 3█") // the current database is always offered
+	m = press(t, m, "tab", "tab")
+	line(" :db 9█")
+	m = press(t, m, "tab")
+	line(" :db 0█") // wraps
+	// A typed number narrows the candidates; no match leaves the text alone.
+	m = press(t, m, "ctrl+u", "d", "b", " ", "9", "tab")
+	line(" :db 9█")
+	m = press(t, m, "7", "tab")
+	line(" :db 97█")
+}
+
+// With nothing in the keyspace the current database is still offered.
+func TestA9_TabOffersTheCurrentDatabaseWhenKeyspaceIsEmpty(t *testing.T) {
+	m, _ := startDB(t, 4)
+	m = press(t, m, ":", "d", "b", " ", "tab")
+	if hint, _ := bars(m); hint != " :db 4█" {
+		t.Errorf("prompt = %q", hint)
 	}
-	// Typing narrows it: numbers starting with 1, cycling 1, 10..15, then back.
-	m = press(t, m, "esc", ":", "d", "b", " ", "1", "tab", "tab")
-	if hint, _ := bars(m); hint != " :db 10█" {
-		t.Errorf("narrowed: %q", hint)
+}
+
+func TestRAW4_CtrlCQuitsWhileThePromptIsOpen(t *testing.T) {
+	m, _ := startKeys(t, &db{names: numbered(3)})
+	m = press(t, m, ":", "d")
+	if _, quit := run(t, m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); !quit {
+		t.Error("ctrl-c must quit with the prompt open")
 	}
-	m = press(t, m, "tab", "tab", "tab", "tab", "tab", "tab")
-	if hint, _ := bars(m); hint != " :db 1█" {
-		t.Errorf("cycle should wrap: %q", hint)
+}
+
+// `:q` takes no arguments: `:q extra` is not an internal command, so it falls
+// to the raw-command path (ticket 18), which says so for now.
+func TestRAW4_QWithArgumentsIsNotQuit(t *testing.T) {
+	m, _ := startKeys(t, &db{names: numbered(3)})
+	m = press(t, m, ":", "q", " ", "x")
+	m, quit := run(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if quit {
+		t.Error(":q extra must not quit")
 	}
-	// Nothing completes after a number that matches nothing.
-	m = press(t, m, "9", "tab")
-	if hint, _ := bars(m); hint != " :db 19█" {
-		t.Errorf("no candidates: %q", hint)
+	if b := topBorder(m); !strings.Contains(b, "ℹ not implemented yet") {
+		t.Errorf("border = %q", b)
+	}
+}
+
+// While a SELECT is in flight another :db is refused, so the replies cannot
+// arrive in an order that disagrees with the executor's.
+func TestCONN6_DbIsIgnoredWhileASelectIsInFlight(t *testing.T) {
+	m, f := startKeys(t, &db{names: numbered(3)})
+	selectOK(f)
+	n := len(f.Records())
+	m, _ = m.Update(tea.KeyPressMsg{Code: ':', Text: ":"})
+	for _, k := range []string{"d", "b", " ", "2"} {
+		m, _ = m.Update(tea.KeyPressMsg{Code: rune(k[0]), Text: k})
+	}
+	m, held := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // SELECT 2 starts, unanswered
+	if held == nil {
+		t.Fatal("Enter should start the SELECT")
+	}
+	m = press(t, m, ":", "d", "b", " ", "3", "enter")
+	if b := topBorder(m); !strings.Contains(b, "ℹ SELECT in progress") {
+		t.Errorf("border = %q", b)
+	}
+	m, _ = run(t, m, held()) // now the first SELECT's reply arrives
+	if got := cmdsAfter(f, n); !slices.Contains(got, "SELECT 2") || slices.Contains(got, "SELECT 3") {
+		t.Errorf("trace = %v", got)
+	}
+	if b := topBorder(m); !strings.Contains(b, "db2") {
+		t.Errorf("border = %q", b)
+	}
+	m = press(t, m, ":", "d", "b", " ", "3", "enter") // and now a new one is accepted
+	if b := topBorder(m); !strings.Contains(b, "db3") {
+		t.Errorf("after the reply: border = %q", b)
+	}
+}
+
+// A header refresh that started under the old database and lands after the
+// switch is dropped: its counts belong to the wrong database.
+func TestCONN6_StaleHeaderRefreshIsDroppedAfterDbSwitch(t *testing.T) {
+	f := executor.NewFake(t)
+	(&db{names: numbered(3)}).install(f)
+	selectOK(f)
+	var m tea.Model = app.New(f, app.Options{Addr: "x", Clock: noTick})
+	batch := m.Init()().(tea.BatchMsg)
+	stale := batch[1]() // the refresh runs now, under db0: DBSIZE 1204
+	m, _ = run(t, m, batch[0]())
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 24})
+	f.Script("DBSIZE", executor.Reply{Value: int64(7)}, 0) // what db2 holds
+	m = press(t, m, ":", "d", "b", " ", "2", "enter")
+	if h := headerLine(m); !strings.Contains(h, "7") || !strings.Contains(h, "db2") {
+		t.Fatalf("after the switch: %s", h)
+	}
+	m, _ = run(t, m, stale)
+	if h := headerLine(m); strings.Contains(h, "1204") || !strings.Contains(h, "7") {
+		t.Errorf("a stale refresh overwrote the header:\n%s", h)
 	}
 }
 

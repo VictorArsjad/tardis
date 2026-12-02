@@ -122,6 +122,8 @@ func press(t *testing.T, m tea.Model, keys ...string) tea.Model {
 			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
 		case "tab":
 			msg = tea.KeyPressMsg{Code: tea.KeyTab}
+		case "ctrl+u":
+			msg = tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}
 		case "backspace":
 			msg = tea.KeyPressMsg{Code: tea.KeyBackspace}
 		default:

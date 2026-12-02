@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -10,12 +11,6 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/flash"
 )
-
-// databases is how many databases Tab offers after `:db `. Redis defaults to
-// 16; reading `databases` with CONFIG GET would cost a round trip and fail
-// where CONFIG is denied, so the real count is not asked for (a higher index
-// can still be typed, and Redis answers for it).
-const databases = 16
 
 // internalCommands are the words reserved for tardis (RAW-4); everything else
 // is for ticket 18's raw commands.
@@ -27,37 +22,44 @@ type selectedMsg struct {
 	err error
 }
 
-// completeCommand is the `:` prompt's Tab hook: command names first, then the
-// database numbers after `:db `.
-func completeCommand(text string) []string {
-	name, arg, hasArg := strings.Cut(text, " ")
-	var out []string
-	if !hasArg {
-		for _, c := range internalCommands {
-			if strings.HasPrefix(c, text) {
-				out = append(out, c)
+// selectingText is the flash for a `:db` typed while a SELECT is in flight.
+const selectingText = "SELECT in progress"
+
+// completeCommand is the `:` prompt's Tab hook: command names first, then, after
+// `:db `, the databases that hold keys (the latest INFO) and the current one
+// (PRD A9). It is built per key press from the model's current state.
+func (m Model) completeCommand() func(string) []string {
+	return func(text string) []string {
+		name, arg, hasArg := strings.Cut(text, " ")
+		var out []string
+		if !hasArg {
+			for _, c := range internalCommands {
+				if strings.HasPrefix(c, text) {
+					out = append(out, c)
+				}
+			}
+			return out
+		}
+		if name != "db" {
+			return nil
+		}
+		dbs := append(slices.Clone(m.hdr.state.Info.Databases), m.db)
+		slices.Sort(dbs)
+		for _, n := range slices.Compact(dbs) {
+			if s := strconv.Itoa(n); strings.HasPrefix(s, arg) {
+				out = append(out, "db "+s)
 			}
 		}
 		return out
 	}
-	if name != "db" {
-		return nil
-	}
-	for n := range databases {
-		if s := strconv.Itoa(n); strings.HasPrefix(s, arg) {
-			out = append(out, "db "+s)
-		}
-	}
-	return out
 }
 
 // promptKey sends a key press to the open `:` prompt and acts on its result.
 func (m Model) promptKey(k tea.KeyPressMsg) (Model, tea.Cmd) {
-	var ev PromptEvent
-	var text string
-	m.cmd, ev, text = m.cmd.Update(k)
-	if ev == PromptSubmitted {
-		return m.runCommand(text)
+	var res PromptResult
+	m.cmd, res = m.cmd.Update(k, m.completeCommand())
+	if res.Event == PromptSubmitted {
+		return m.runCommand(res.Text)
 	}
 	return m, nil
 }
@@ -88,6 +90,10 @@ func (m Model) selectDB(args []string) (Model, tea.Cmd) {
 	if err != nil || n < 0 {
 		return m.Flash(flash.Error, fmt.Sprintf("%q is not a database number", args[0]))
 	}
+	if m.selecting {
+		return m.Flash(flash.Info, selectingText)
+	}
+	m.selecting = true
 	return m, func() tea.Msg {
 		return selectedMsg{db: n, err: m.exec.Select(context.Background(), n).Err}
 	}
@@ -96,11 +102,12 @@ func (m Model) selectDB(args []string) (Model, tea.Cmd) {
 // selected applies the SELECT reply: on success the keyspace reloads from
 // cursor 0 and the header counts are refreshed; on error nothing changes.
 func (m Model) selected(msg selectedMsg) (Model, tea.Cmd) {
+	m.selecting = false
 	if msg.err != nil {
 		return m.Flash(flash.Error, "SELECT failed: "+msg.err.Error())
 	}
 	m.db = msg.db
 	var load tea.Cmd
 	m.keys, load = m.keys.Restart()
-	return m, tea.Batch(load, m.refreshOnce())
+	return m, tea.Batch(load, m.refresh())
 }

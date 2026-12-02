@@ -54,14 +54,15 @@ type Options struct {
 
 // Model is the root model.
 type Model struct {
-	exec executor.Executor
-	opts Options
-	w, h int
-	last *executor.Record // last recorded command, nil before the first reply
-	hdr  headerState      // header values, refresh pause and flash queue (header.go)
-	keys keys.Model       // the keys list, drawn as the frame's body
-	db   int              // selected database, shown in the header and the top border
-	cmd  Prompt           // the `:` prompt (command.go); while open it takes the hint bar's line
+	exec      executor.Executor
+	opts      Options
+	w, h      int
+	last      *executor.Record // last recorded command, nil before the first reply
+	hdr       headerState      // header values, refresh pause and flash queue (header.go)
+	keys      keys.Model       // the keys list, drawn as the frame's body
+	db        int              // selected database, shown in the header and the top border
+	selecting bool             // a `:db` SELECT is in flight (command.go)
+	cmd       Prompt           // the `:` prompt (command.go); while open it takes the hint bar's line
 }
 
 // New builds the root model around an executor.
@@ -69,7 +70,7 @@ func New(exec executor.Executor, opts Options) Model {
 	if opts.Clock == nil {
 		opts.Clock = realClock{}
 	}
-	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec), db: opts.DB, cmd: NewPrompt(":", completeCommand)}
+	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec), db: opts.DB, cmd: NewPrompt(":")}
 	return m.resize(defaultWidth, defaultHeight)
 }
 
@@ -91,7 +92,7 @@ func (m Model) ping() tea.Cmd {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.ping(), m.refresh())
+	return tea.Batch(m.ping(), m.refresh(), m.nextRefresh())
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

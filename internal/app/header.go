@@ -25,7 +25,7 @@ type (
 	flashTickMsg   time.Time
 	refreshedMsg   struct {
 		info, dbsize executor.Result
-		once         bool // do not re-arm the refresh tick: it was not started by one
+		db           int // the database selected when the refresh started
 	}
 )
 
@@ -42,20 +42,17 @@ func newHeaderState() headerState { return headerState{} }
 // this comes from and sets hdr.dialog (or replaces this method).
 func (m Model) dialogOpen() bool { return m.hdr.dialog }
 
-// refresh sends INFO and DBSIZE as auto commands in one pipeline.
-func (m Model) refresh() tea.Cmd { return m.refreshCmd(false) }
-
-// refreshOnce is refresh outside the tick chain (after `:db`), so the chain is
-// not doubled.
-func (m Model) refreshOnce() tea.Cmd { return m.refreshCmd(true) }
-
-func (m Model) refreshCmd(once bool) tea.Cmd {
+// refresh sends INFO and DBSIZE as auto commands in one pipeline. The reply
+// carries the database it was started under: after a `:db` a reply that comes
+// late describes the wrong database and is dropped.
+func (m Model) refresh() tea.Cmd {
+	db := m.db
 	return func() tea.Msg {
 		rs := m.exec.Pipeline(context.Background(), []executor.Cmd{
 			{Args: []any{"INFO"}, Auto: true},
 			{Args: []any{"DBSIZE"}, Auto: true},
 		})
-		return refreshedMsg{rs[0], rs[1], once}
+		return refreshedMsg{rs[0], rs[1], db}
 	}
 }
 
@@ -92,14 +89,18 @@ func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
 		if m.dialogOpen() {
 			return m, m.nextRefresh(), true
 		}
-		return m, m.refresh(), true
+		// The next tick is armed here and nowhere else, so the one chain is
+		// never doubled by a refresh started for another reason (`:db`). A
+		// refresh is bounded by the executor timeout, below the period, so
+		// refreshes do not overlap.
+		return m, tea.Batch(m.refresh(), m.nextRefresh()), true
 	case refreshedMsg:
+		if msg.db != m.db {
+			return m, nil, true
+		}
 		var err error
 		m.hdr.state, err = m.hdr.state.Apply(msg.info, msg.dbsize)
 		var cmds []tea.Cmd
-		if !msg.once {
-			cmds = append(cmds, m.nextRefresh())
-		}
 		if err != nil {
 			var c tea.Cmd
 			m, c = m.Flash(flash.Warn, err.Error())
