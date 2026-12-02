@@ -203,7 +203,7 @@ func TestCONN6_CallsSurviveConcurrentSelects(t *testing.T) {
 	seedDB(t, addr, dbs[0], 1)
 	seedDB(t, addr, dbs[1], 2)
 	ex := executor.NewRedis(redis.NewClient(&redis.Options{Addr: addr}))
-	ex.SetTimeout(300 * time.Millisecond)
+	ex.SetRetireDelay(time.Second) // calls keep the default timeout; only retirement is shortened
 	testkit.Guard(t, ex)
 
 	stop := make(chan struct{})

@@ -27,7 +27,9 @@ type Redis struct {
 	// the caller's and go-redis only reads them.
 	base    redis.Options
 	timeout time.Duration
-	retired []*retiredClient
+	// retireAfter is how long a retired client lives; 0 means timeout.
+	retireAfter time.Duration
+	retired     []*retiredClient
 }
 
 type retiredClient struct {
@@ -129,7 +131,7 @@ func (r *Redis) Select(ctx context.Context, db int) Result {
 	r.clientMu.Lock()
 	defer r.clientMu.Unlock()
 	rc := &retiredClient{c: r.client}
-	rc.t = time.AfterFunc(r.timeout, func() {
+	rc.t = time.AfterFunc(r.retireDelay(), func() {
 		r.clientMu.Lock()
 		defer r.clientMu.Unlock()
 		if i := slices.Index(r.retired, rc); i >= 0 { // Close may have taken it
@@ -147,4 +149,13 @@ func (r *Redis) current() *redis.Client {
 	r.clientMu.Lock()
 	defer r.clientMu.Unlock()
 	return r.client
+}
+
+// retireDelay is how long a replaced client is kept: one call timeout, after
+// which no call that started on it can still be running.
+func (r *Redis) retireDelay() time.Duration {
+	if r.retireAfter > 0 {
+		return r.retireAfter
+	}
+	return r.timeout
 }
