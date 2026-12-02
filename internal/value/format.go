@@ -3,6 +3,7 @@ package value
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -49,7 +50,9 @@ func Detect(b []byte, partial bool) Format {
 		return Hex
 	}
 	if isJSONContainer(b) {
-		return JSON
+		if _, err := pretty(b); err == nil {
+			return JSON
+		}
 	}
 	return Text
 }
@@ -87,25 +90,99 @@ func isJSONContainer(b []byte) bool {
 	return len(t) > 0 && (t[0] == '{' || t[0] == '[') && json.Valid(b)
 }
 
+// Notes Render returns when it shows the text although JSON was asked for.
+const (
+	NoteNotJSON  = "not valid JSON"
+	NoteTooBig   = "JSON too deep/large to pretty-print"
+	maxJSONDepth = 64
+	maxJSONOut   = 1 << 20
+)
+
 // Render is the screen lines of b in format f, not yet wrapped to a width.
 // base is where b starts in the value (a window's offset), for the hex
-// offsets. ok is false when f is JSON and b is not valid JSON: the lines are
-// then the text, and the caller says so.
-func Render(b []byte, f Format, base int64) (lines []string, ok bool) {
+// offsets. When f is JSON and b cannot be shown as JSON, the lines are the
+// text and note says why (NoteNotJSON, NoteTooBig); otherwise note is empty.
+func Render(b []byte, f Format, base int64) (lines []string, note string) {
 	switch f {
 	case JSON:
-		if json.Valid(b) {
-			var out bytes.Buffer
-			if json.Indent(&out, b, "", "  ") == nil {
-				return strings.Split(out.String(), "\n"), true
+		if !json.Valid(b) {
+			return textLines(b), NoteNotJSON
+		}
+		out, err := pretty(b)
+		if err != nil {
+			return textLines(b), NoteTooBig
+		}
+		return strings.Split(string(out), "\n"), ""
+	case Hex:
+		return hexLines(b, base), ""
+	}
+	return textLines(b), ""
+}
+
+var errTooBig = errors.New("JSON too deep or large")
+
+// pretty indents valid JSON with two spaces, keeping every token as written.
+// Valid JSON can indent to far more than it is (9000 brackets make 160 MB), so
+// it gives up past maxJSONDepth levels, or when the output would pass four
+// times the input (at least 4 KB, at most maxJSONOut).
+func pretty(b []byte) ([]byte, error) {
+	limit := min(max(4*len(b), 4096), maxJSONOut)
+	out := make([]byte, 0, min(2*len(b), limit))
+	depth := 0
+	nl := func() {
+		out = append(out, '\n')
+		for range depth {
+			out = append(out, ' ', ' ')
+		}
+	}
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		switch c {
+		case '"':
+			start := i
+			for i++; i < len(b) && b[i] != '"'; i++ {
+				if b[i] == '\\' {
+					i++
+				}
+			}
+			out = append(out, b[start:min(i+1, len(b))]...)
+		case '{', '[':
+			out = append(out, c)
+			j := i + 1
+			for j < len(b) && isSpace(b[j]) {
+				j++
+			}
+			if j < len(b) && (b[j] == '}' || b[j] == ']') { // empty container stays {} or []
+				out = append(out, b[j])
+				i = j
+				break
+			}
+			if depth++; depth > maxJSONDepth {
+				return nil, errTooBig
+			}
+			nl()
+		case '}', ']':
+			depth--
+			nl()
+			out = append(out, c)
+		case ',':
+			out = append(out, c)
+			nl()
+		case ':':
+			out = append(out, ':', ' ')
+		default:
+			if !isSpace(c) {
+				out = append(out, c)
 			}
 		}
-		return textLines(b), false
-	case Hex:
-		return hexLines(b, base), true
+		if len(out) > limit {
+			return nil, errTooBig
+		}
 	}
-	return textLines(b), true
+	return out, nil
 }
+
+func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
 
 // textLines splits b into lines, expands tabs, drops carriage returns and
 // escapes every byte that would break the layout (a terminal escape, a bad

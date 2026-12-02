@@ -78,9 +78,9 @@ func TestVIEW10_FCyclesTextJSONHex(t *testing.T) {
 }
 
 func TestVIEW10_JSONIsPrettyPrintedWithTwoSpaces(t *testing.T) {
-	lines, ok := value.Render([]byte(`{"user_id":1042,"roles":["admin","billing"],"n":{"x":1.50}}`), value.JSON, 0)
-	if !ok {
-		t.Fatal("valid JSON reported as not valid")
+	lines, note := value.Render([]byte(`{"user_id":1042,"roles":["admin","billing"],"n":{"x":1.50}}`), value.JSON, 0)
+	if note != "" {
+		t.Fatalf("valid JSON came with the note %q", note)
 	}
 	want := []string{
 		`{`,
@@ -100,9 +100,9 @@ func TestVIEW10_JSONIsPrettyPrintedWithTwoSpaces(t *testing.T) {
 }
 
 func TestVIEW10_JSONFormatOnNonJSONShowsTheTextAndSaysSo(t *testing.T) {
-	lines, ok := value.Render([]byte("not json\nat all"), value.JSON, 0)
-	if ok {
-		t.Error("ok = true for invalid JSON")
+	lines, note := value.Render([]byte("not json\nat all"), value.JSON, 0)
+	if note != "not valid JSON" {
+		t.Errorf("note = %q for invalid JSON", note)
 	}
 	if strings.Join(lines, "|") != "not json|at all" {
 		t.Errorf("lines = %q, want the text", lines)
@@ -154,5 +154,43 @@ func TestVIEW11_RenderNeverChangesTheBytes(t *testing.T) {
 	}
 	if !bytes.Equal(in, keep) {
 		t.Errorf("input changed: %q", in)
+	}
+}
+
+// A tiny value that indents to a huge one must not be pretty-printed: 9000
+// brackets are valid JSON and would indent to ~162 MB.
+func TestVIEW10_ADeeplyNestedBombIsNotPrettyPrinted(t *testing.T) {
+	bombs := map[string]string{
+		"deep":          strings.Repeat("[", 9000) + strings.Repeat("]", 9000),
+		"wide and deep": "[" + strings.Repeat(strings.Repeat("[", 60)+strings.Repeat("]", 60)+",", 99) + strings.Repeat("[", 60) + strings.Repeat("]", 60) + "]", // 61 deep, 100 times
+	}
+	for name, bomb := range bombs {
+		if got := value.Detect([]byte(bomb), false); got == value.JSON {
+			t.Errorf("%s: Detect picked JSON for a value that cannot be pretty-printed", name)
+		}
+		lines, note := value.Render([]byte(bomb), value.JSON, 0)
+		if note != "JSON too deep/large to pretty-print" {
+			t.Errorf("%s: note = %q", name, note)
+		}
+		total := 0
+		for _, l := range lines {
+			total += len(l) + 1
+		}
+		if total > 1<<20 || total > 4*len(bomb)+4096 {
+			t.Errorf("%s: rendered %d bytes from %d", name, total, len(bomb))
+		}
+	}
+}
+
+func TestVIEW10_ModestNestingStillPrettyPrints(t *testing.T) {
+	in := strings.Repeat("[", 40) + "1" + strings.Repeat("]", 40)
+	if value.Detect([]byte(in), false) != value.JSON {
+		t.Error("40 levels is ordinary JSON")
+	}
+	if _, note := value.Render([]byte(in), value.JSON, 0); note != "" {
+		t.Errorf("note = %q", note)
+	}
+	if lines, _ := value.Render([]byte("[[],{}]"), value.JSON, 0); strings.Join(lines, "|") != "[|  [],|  {}|]" {
+		t.Errorf("empty containers: %q", lines)
 	}
 }

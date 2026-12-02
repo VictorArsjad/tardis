@@ -467,3 +467,18 @@ func TestGolden_Value(t *testing.T) {
 		}
 	}
 }
+
+func TestVIEW10_FToJSONOnABombShowsTheTextAndSaysItIsTooBig(t *testing.T) {
+	bomb := strings.Repeat("[", 9000) + strings.Repeat("]", 9000)
+	m, _, _ := openAt(t, stringDB(bomb), 80, 24)
+	if top, _ := borders(m); !strings.Contains(top, "fmt text") {
+		t.Errorf("a bomb must open as text: %q", top)
+	}
+	m = press(t, m, "f")
+	if top, _ := borders(m); !strings.Contains(top, "JSON too deep/large to pretty-print") {
+		t.Errorf("no flash: %q", top)
+	}
+	if len(rawScreen(m)) > 100_000 {
+		t.Errorf("the screen is %d bytes", len(rawScreen(m)))
+	}
+}

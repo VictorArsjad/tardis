@@ -135,11 +135,11 @@ func (m Model) valueAct(a keymap.Action) (Model, tea.Cmd) {
 			return m, nil
 		}
 		m.val.format, m.val.manual = m.val.format.Next(), true
-		var ok bool
-		m.val.lines, ok = value.Render(m.val.str.Data, m.val.format, m.val.str.Start)
+		var note string
+		m.val.lines, note = value.Render(m.val.str.Data, m.val.format, m.val.str.Start)
 		m.val.top = 0
-		if !ok {
-			return m.Flash(flash.Info, "not valid JSON")
+		if note != "" {
+			return m.Flash(flash.Info, note)
 		}
 	case keymap.ValueMore:
 		s := m.val.str
