@@ -20,6 +20,10 @@ var helpHead = lipgloss.NewStyle().Bold(true)
 type overlayState struct {
 	box overlay.Box
 	key func(Model, tea.KeyPressMsg) (Model, tea.Cmd)
+	// rebuild, when set, makes the box's content from the model on every
+	// message and resize (the command log); it returns the box and the content
+	// line to keep in view, -1 for none.
+	rebuild func(Model, overlay.Box) (overlay.Box, int)
 }
 
 // keyCtx is the mode and session facts the keymap's rows depend on. Read-only
@@ -46,7 +50,14 @@ func (m Model) closeOverlay() Model {
 func (m Model) fitOverlay() Model {
 	if m.over != nil {
 		o := *m.over
+		reveal := -1
+		if o.rebuild != nil {
+			o.box, reveal = o.rebuild(m, o.box)
+		}
 		o.box = o.box.Fit(overlay.Rect{W: m.w, H: m.h}, m.frameArea())
+		if reveal >= 0 {
+			o.box = o.box.Reveal(reveal)
+		}
 		m.over = &o
 	}
 	return m

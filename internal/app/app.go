@@ -71,6 +71,7 @@ type Model struct {
 	flt       Prompt           // the `/` filter prompt; it has its own history and shares the hint bar's line
 	nav       navStack         // the navigation stack: the keys list, then the open key (nav.go)
 	over      *overlayState    // the open overlay (the help modal), nil when none (help.go)
+	lg        logState         // the command log's hide-auto choice and selection (log.go)
 }
 
 // New builds the root model around an executor.
@@ -106,7 +107,7 @@ func (m Model) Init() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m2, cmd := m.update(msg)
-	return m2.syncBar(), cmd
+	return m2.syncBar().refreshOverlay(), cmd
 }
 
 // syncBar points the command bar at the executor's last user-caused command,
@@ -164,6 +165,8 @@ func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
 		m.cmd = m.cmd.Open()
 	case keymap.Help:
 		return m.showOverlay(m.helpBox(), helpKey), nil
+	case keymap.ShowLog:
+		return m.showLog(), nil
 	case keymap.Filter:
 		m.flt = m.flt.OpenWith(m.keys.Filter())
 	case keymap.Open:
@@ -215,6 +218,9 @@ func (m Model) commandBar() string {
 		return ""
 	}
 	r := m.last
+	if r.Refused {
+		return refusedText(r)
+	}
 	if !r.OK {
 		return fmt.Sprintf("%s   ✗ %s  %s", r.Display(), r.Err, latency(r.Latency))
 	}

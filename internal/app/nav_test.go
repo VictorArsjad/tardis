@@ -288,7 +288,7 @@ func TestHELP1_QuestionMarkOpensAModalOverTheDimmedViewAndEscClosesIt(t *testing
 			t.Errorf("help lacks %q:\n%s", want, out)
 		}
 	}
-	if rowWith(out, "│ alph") == "" || rowWith(out, "│ zeta") == "" || !strings.Contains(out, "TTL") {
+	if rowWith(out, "│ alph") == "" || rowWith(out, "│ zeta") == "" || !strings.Contains(out, "╭─ KEYS  db0") {
 		t.Errorf("the view must stay visible around the box:\n%s", out)
 	}
 	m = press(t, m, "esc")
