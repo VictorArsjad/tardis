@@ -3,6 +3,7 @@ package keys
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -15,34 +16,110 @@ import (
 func loadPage(ctx context.Context, ex executor.Executor, req scanReq) tea.Cmd {
 	gen, cursor, room, auto, seen := req.gen, req.cursor, req.room, req.auto, req.seen
 	return func() tea.Msg {
+		// Only the first page of a walk asks about an exact name (KEYS-11): the
+		// answer must not wait for a SCAN that may need many pages to find it.
+		var exact exactResult
+		if cursor == "0" {
+			var err error
+			if exact, err = lookupExact(ctx, ex, req.filter, auto); err != nil {
+				return failed(ctx, gen, err)
+			}
+		}
 		var names []string
 		for range maxEmptyPages {
-			if ctx.Err() != nil {
+			res, stop := doOrStop(ctx, ex, executor.Cmd{Args: req.filter.scanArgs(cursor), Auto: auto})
+			if stop {
 				return PageMsg{gen: gen, canceled: true}
 			}
-			res := ex.Do(ctx, executor.Cmd{Args: []any{"SCAN", cursor, "COUNT", scanCount}, Auto: auto})
 			if res.Err != nil {
-				return PageMsg{gen: gen, err: res.Err}
+				return PageMsg{gen: gen, err: fmt.Errorf("SCAN failed: %w", res.Err)}
 			}
 			next, got, err := parseScan(res.Value)
 			if err != nil {
-				return PageMsg{gen: gen, err: err}
+				return PageMsg{gen: gen, err: fmt.Errorf("SCAN failed: %w", err)}
 			}
 			cursor, names = next, got
 			if len(names) > 0 || cursor == "0" {
 				break
 			}
 		}
-		if ctx.Err() != nil {
-			return PageMsg{gen: gen, canceled: true}
-		}
 		sparse := len(names) == 0 && cursor != "0" // maxEmptyPages empty pages in a row
 		names = unseen(names, seen)
+		if exact.kind == exactPinned {
+			// The pin is listed first and SCAN may return it too; it also takes
+			// one of the room.
+			names = slices.DeleteFunc(names, func(n string) bool { return n == exact.it.name })
+			room--
+		}
 		if len(names) > room {
 			names = names[:max(0, room)]
 		}
-		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, names), sparse: sparse}
+		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, names), sparse: sparse, exact: exact}
 	}
+}
+
+// doOrStop runs c; stop reports that the walk was canceled meanwhile, in which
+// case the result is to be ignored (a canceled call fails with the context's
+// error, which is not the server's).
+func doOrStop(ctx context.Context, ex executor.Executor, c executor.Cmd) (res executor.Result, stop bool) {
+	if ctx.Err() != nil {
+		return res, true
+	}
+	res = ex.Do(ctx, c)
+	return res, ctx.Err() != nil
+}
+
+// failed is the page for err, or the canceled page if the walk was stopped.
+func failed(ctx context.Context, gen int, err error) PageMsg {
+	if ctx.Err() != nil {
+		return PageMsg{gen: gen, canceled: true}
+	}
+	return PageMsg{gen: gen, err: err}
+}
+
+// exactKind says what EXISTS found for an exact key name.
+type exactKind int
+
+const (
+	exactNone      exactKind = iota // the filter is not one plain name
+	exactPinned                     // the key exists: pin it at the top
+	exactMissing                    // EXISTS 0, or the key was gone by TYPE
+	exactWrongType                  // exists, but not the type: term's type
+)
+
+// exactResult is the outcome of the exact-name lookup; it holds the key's name
+// and, for exactPinned and exactWrongType, its TYPE and TTL.
+type exactResult struct {
+	kind exactKind
+	it   item
+}
+
+// lookupExact asks EXISTS about the filter's exact name, if it has one and then
+// TYPE and TTL of the key in one pipeline. A key that EXISTS finds but TYPE
+// calls "none" (or cannot answer for) was deleted in between: it is missing.
+func lookupExact(ctx context.Context, ex executor.Executor, f filter, auto bool) (exactResult, error) {
+	name := f.exact()
+	if name == "" {
+		return exactResult{}, nil
+	}
+	res, stop := doOrStop(ctx, ex, executor.Cmd{Args: []any{"EXISTS", name}, Auto: auto})
+	switch {
+	case stop:
+		return exactResult{}, ctx.Err()
+	case res.Err != nil:
+		return exactResult{}, fmt.Errorf("EXISTS failed: %w", res.Err)
+	}
+	if n, _ := res.Value.(int64); n == 0 {
+		return exactResult{kind: exactMissing, it: item{name: name}}, nil
+	}
+	it := describe(ctx, ex, []string{name})[0]
+	switch {
+	case it.typ == "" || it.typ == "none":
+		return exactResult{kind: exactMissing, it: item{name: name}}, nil
+	case f.typ != "" && it.typ != f.typ:
+		return exactResult{kind: exactWrongType, it: it}, nil
+	}
+	return exactResult{kind: exactPinned, it: it}, nil
 }
 
 func parseScan(v any) (cursor string, names []string, err error) {

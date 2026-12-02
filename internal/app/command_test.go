@@ -34,7 +34,7 @@ func selectOK(f *executor.Fake) {
 }
 
 func TestRAW1_ColonOpensPromptOnTheHintLine(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(3)})
+	m, _ := startKeys(t, &db{Names: numbered(3)})
 	m = press(t, m, ":", "d", "b", " ", "2")
 	hint, cmd := bars(m)
 	if hint != " :db 2█" {
@@ -49,7 +49,7 @@ func TestRAW1_ColonOpensPromptOnTheHintLine(t *testing.T) {
 }
 
 func TestRAW1_KeysGoToThePromptWhileItIsOpen(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(5)})
+	m, f := startKeys(t, &db{Names: numbered(5)})
 	before := rowWith(screen(m), "▶")
 	n := len(f.Records())
 	m = press(t, m, ":", "j", "j", "g", "m")
@@ -65,7 +65,7 @@ func TestRAW1_KeysGoToThePromptWhileItIsOpen(t *testing.T) {
 }
 
 func TestRAW1_EscClosesThePromptWithoutACommand(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(3)})
+	m, f := startKeys(t, &db{Names: numbered(3)})
 	n := len(f.Records())
 	m = press(t, m, ":", "d", "b", "esc")
 	hint, _ := bars(m)
@@ -82,7 +82,7 @@ func TestRAW1_EscClosesThePromptWithoutACommand(t *testing.T) {
 }
 
 func TestRAW1_HintBarShowsHowToQuit(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(3)})
+	m, _ := startKeys(t, &db{Names: numbered(3)})
 	hint, _ := bars(m)
 	if !strings.Contains(hint, ": command") || !strings.Contains(hint, ":q quit") || strings.Contains(hint, " q quit") {
 		t.Errorf("hint bar = %q", hint)
@@ -90,10 +90,10 @@ func TestRAW1_HintBarShowsHowToQuit(t *testing.T) {
 }
 
 func TestCONN6_DbSwitchesAndReloadsTheKeyspace(t *testing.T) {
-	d := &db{names: []string{"old:1", "old:2"}}
+	d := &db{Names: []string{"old:1", "old:2"}}
 	m, f := startKeys(t, d)
 	selectOK(f)
-	d.names = []string{"new:1"}
+	d.Names = []string{"new:1"}
 	n := len(f.Records())
 	m = press(t, m, ":", "d", "b", " ", "2", "enter")
 
@@ -129,7 +129,7 @@ func TestCONN6_DbSwitchesAndReloadsTheKeyspace(t *testing.T) {
 }
 
 func TestCONN6_NotANumberIsAnErrorFlash(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(3)})
+	m, f := startKeys(t, &db{Names: numbered(3)})
 	selectOK(f)
 	n := len(f.Records())
 	m = press(t, m, ":", "d", "b", " ", "x", "enter")
@@ -145,7 +145,7 @@ func TestCONN6_NotANumberIsAnErrorFlash(t *testing.T) {
 }
 
 func TestCONN6_RedisRefusalKeepsTheDatabase(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(3)})
+	m, f := startKeys(t, &db{Names: numbered(3)})
 	f.Script("SELECT", executor.Reply{Err: errors.New("ERR DB index is out of range")}, 0)
 	n := len(f.Records())
 	m = press(t, m, ":", "d", "b", " ", "9", "9", "enter")
@@ -162,7 +162,7 @@ func TestCONN6_RedisRefusalKeepsTheDatabase(t *testing.T) {
 }
 
 func TestRAW2_UpDownWalkTheSessionHistory(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(3)})
+	m, f := startKeys(t, &db{Names: numbered(3)})
 	selectOK(f)
 	m = press(t, m, ":", "d", "b", " ", "1", "enter")
 	m = press(t, m, ":", "d", "b", " ", "3", "enter")
@@ -186,7 +186,7 @@ func TestRAW2_UpDownWalkTheSessionHistory(t *testing.T) {
 }
 
 func TestRAW2_HistoryDoesNotMoveTheKeysSelectionOrKeepEmptyLines(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(3)})
+	m, _ := startKeys(t, &db{Names: numbered(3)})
 	m = press(t, m, ":", "enter") // an empty line is not kept
 	m = press(t, m, ":", "up")
 	if hint, _ := bars(m); hint != " :█" {
@@ -207,7 +207,7 @@ func keyspaceInfo(dbs ...int) string {
 func startDB(t *testing.T, current int, keyspace ...int) (tea.Model, *executor.Fake) {
 	t.Helper()
 	f := executor.NewFake(t)
-	(&db{names: numbered(3)}).install(f)
+	installDB(f, &db{Names: numbered(3)})
 	f.Script("INFO", executor.Reply{Value: keyspaceInfo(keyspace...)}, 0)
 	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", DB: current, Clock: noTick})
 	m, _ = run(t, m, m.Init()())
@@ -252,7 +252,7 @@ func TestA9_TabOffersTheCurrentDatabaseWhenKeyspaceIsEmpty(t *testing.T) {
 }
 
 func TestRAW4_CtrlCQuitsWhileThePromptIsOpen(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(3)})
+	m, _ := startKeys(t, &db{Names: numbered(3)})
 	m = press(t, m, ":", "d")
 	if _, quit := run(t, m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); !quit {
 		t.Error("ctrl-c must quit with the prompt open")
@@ -262,7 +262,7 @@ func TestRAW4_CtrlCQuitsWhileThePromptIsOpen(t *testing.T) {
 // `:q` takes no arguments: `:q extra` is not an internal command, so it falls
 // to the raw-command path (ticket 18), which says so for now.
 func TestRAW4_QWithArgumentsIsNotQuit(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(3)})
+	m, _ := startKeys(t, &db{Names: numbered(3)})
 	m = press(t, m, ":", "q", " ", "x")
 	m, quit := run(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if quit {
@@ -276,7 +276,7 @@ func TestRAW4_QWithArgumentsIsNotQuit(t *testing.T) {
 // While a SELECT is in flight another :db is refused, so the replies cannot
 // arrive in an order that disagrees with the executor's.
 func TestCONN6_DbIsIgnoredWhileASelectIsInFlight(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(3)})
+	m, f := startKeys(t, &db{Names: numbered(3)})
 	selectOK(f)
 	n := len(f.Records())
 	m, _ = m.Update(tea.KeyPressMsg{Code: ':', Text: ":"})
@@ -308,7 +308,7 @@ func TestCONN6_DbIsIgnoredWhileASelectIsInFlight(t *testing.T) {
 // switch is dropped: its counts belong to the wrong database.
 func TestCONN6_StaleHeaderRefreshIsDroppedAfterDbSwitch(t *testing.T) {
 	f := executor.NewFake(t)
-	(&db{names: numbered(3)}).install(f)
+	installDB(f, &db{Names: numbered(3)})
 	selectOK(f)
 	var m tea.Model = app.New(f, app.Options{Addr: "x", Clock: noTick})
 	batch := m.Init()().(tea.BatchMsg)
@@ -327,7 +327,7 @@ func TestCONN6_StaleHeaderRefreshIsDroppedAfterDbSwitch(t *testing.T) {
 }
 
 func TestRAW4_OtherInputIsNotImplementedYet(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(3)})
+	m, f := startKeys(t, &db{Names: numbered(3)})
 	n := len(f.Records())
 	m = press(t, m, ":", "g", "e", "t", " ", "f", "o", "o", "enter")
 	if b := topBorder(m); !strings.Contains(b, "ℹ not implemented yet") {

@@ -5,6 +5,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/VictorArsjad/tardis/internal/keys"
 	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
@@ -37,7 +38,11 @@ func (m Model) bodySize() (w, h int) {
 // first. It is the one owner of the top border; pane titles (ticket 08) are
 // added here.
 func (m Model) topBorder() string {
-	titles := []string{fmt.Sprintf("db%d", m.db)}
+	title := fmt.Sprintf("db%d", m.db)
+	if f := m.keys.Filter(); f != "" {
+		title += " › " + keys.EscapeName(f) // as typed; control bytes are made safe to draw
+	}
+	titles := []string{title}
 	if m.keys.Scanning() {
 		titles = append(titles, "scanning…")
 	}

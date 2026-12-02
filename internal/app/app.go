@@ -63,6 +63,7 @@ type Model struct {
 	db        int              // selected database, shown in the header and the top border
 	selecting bool             // a `:db` SELECT is in flight (command.go)
 	cmd       Prompt           // the `:` prompt (command.go); while open it takes the hint bar's line
+	flt       Prompt           // the `/` filter prompt; it has its own history and shares the hint bar's line
 }
 
 // New builds the root model around an executor.
@@ -70,7 +71,7 @@ func New(exec executor.Executor, opts Options) Model {
 	if opts.Clock == nil {
 		opts.Clock = realClock{}
 	}
-	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec), db: opts.DB, cmd: NewPrompt(":")}
+	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec), db: opts.DB, cmd: NewPrompt(":"), flt: NewPrompt("/")}
 	return m.resize(defaultWidth, defaultHeight)
 }
 
@@ -133,8 +134,13 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, tea.Quit
 		case m.cmd.Active(): // the prompt owns every other key while it is open
 			return m.promptKey(msg)
+		case m.flt.Active():
+			return m.filterKey(msg)
 		case msg.String() == ":":
 			m.cmd = m.cmd.Open()
+			return m, nil
+		case msg.String() == "/":
+			m.flt = m.flt.OpenWith(m.keys.Filter())
 			return m, nil
 		}
 	}
@@ -164,7 +170,10 @@ func (m Model) hintBar() string {
 	if m.cmd.Active() {
 		return m.cmd.View()
 	}
-	return hintStyle.Render(": command  :q quit")
+	if m.flt.Active() {
+		return m.flt.View()
+	}
+	return hintStyle.Render("/ filter  : command  :q quit")
 }
 
 func (m Model) commandBar() string {

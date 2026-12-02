@@ -175,7 +175,7 @@ func TestQuitKeys(t *testing.T) {
 
 // RAW-4: `:q` + Enter quits, as k9s does.
 func TestRAW4_ColonQQuits(t *testing.T) {
-	m, _ := startKeys(t, &db{names: numbered(3)})
+	m, _ := startKeys(t, &db{Names: numbered(3)})
 	m = press(t, m, ":", "q")
 	_, quit := run(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !quit {
@@ -185,7 +185,7 @@ func TestRAW4_ColonQQuits(t *testing.T) {
 
 // Bare q no longer quits (the PRD moved it to :q).
 func TestRAW4_BareQDoesNothing(t *testing.T) {
-	m, f := startKeys(t, &db{names: numbered(3)})
+	m, f := startKeys(t, &db{Names: numbered(3)})
 	before := len(f.Records())
 	m2, quit := run(t, m, tea.KeyPressMsg{Code: 'q', Text: "q"})
 	if quit {

@@ -32,6 +32,7 @@ var supported = map[string]bool{"string": true, "hash": true, "list": true, "set
 type PageMsg struct {
 	gen    int
 	items  []item
+	exact  exactResult // the first page's answer about an exact name (KEYS-11)
 	cursor string
 	err    error
 	// canceled: the walk was stopped (ctrl-r, quit); sparse: it gave up after
@@ -47,9 +48,10 @@ type item struct {
 	unsupported bool
 }
 
-// scan is the state of one SCAN walk. restart starts a new walk and keeps
-// everything else (ticket 07 adds the filter here), so ctrl-r keeps the filter.
+// scan is the state of one SCAN walk. restart starts a new walk and keeps the
+// filter, so ctrl-r keeps it (KEYS-8).
 type scan struct {
+	filter  filter
 	items   []item
 	seen    map[string]struct{}
 	cursor  string
@@ -97,6 +99,7 @@ func (v viewport) ensureVisible() viewport {
 type scanReq struct {
 	gen    int
 	cursor string
+	filter filter
 	room   int                 // how many more keys the list may take
 	auto   bool                // background load, not caused by the user
 	seen   map[string]struct{} // keys already listed; read only
@@ -133,10 +136,14 @@ func (m Model) Start() (Model, tea.Cmd) { return m.load(true) }
 // Restart drops the loaded keys and starts a new walk from cursor 0, as a
 // background load: the root model calls it when the database changes, and the
 // command bar keeps showing what the user did (the SELECT).
-func (m Model) Restart() (Model, tea.Cmd) {
+func (m Model) Restart() (Model, tea.Cmd) { return m.rescan(true) }
+
+// rescan starts a new walk from cursor 0 with the same filter and the
+// selection at the top; auto marks the load as background.
+func (m Model) rescan(auto bool) (Model, tea.Cmd) {
 	m.scan = m.scan.restart()
 	m.sel, m.top = 0, 0
-	return m.load(true)
+	return m.load(auto)
 }
 
 // load starts a page; auto marks it as background, otherwise the user caused it.
@@ -144,7 +151,7 @@ func (m Model) load(auto bool) (Model, tea.Cmd) {
 	var ctx context.Context
 	ctx, m.cancel = context.WithCancel(context.Background())
 	m.loading = true
-	return m, loadPage(ctx, m.exec, scanReq{gen: m.gen, cursor: m.cursor, room: MaxKeys - len(m.items), auto: auto, seen: m.seen})
+	return m, loadPage(ctx, m.exec, scanReq{gen: m.gen, cursor: m.cursor, filter: m.filter, room: MaxKeys - len(m.items), auto: auto, seen: m.seen})
 }
 
 // Stop cancels the page in flight; the root model calls it on quit.
@@ -180,7 +187,17 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	if p.err != nil {
-		return m, notify(flash.Error, "SCAN failed: "+p.err.Error())
+		return m, notify(flash.Error, p.err.Error())
+	}
+	var flashes []tea.Cmd
+	switch p.exact.kind {
+	case exactPinned: // only a first page has one, so the list is empty
+		m.seen[p.exact.it.name] = struct{}{}
+		m.items = append(m.items, p.exact.it)
+	case exactMissing:
+		flashes = append(flashes, notify(flash.Info, fmt.Sprintf("key %s does not exist (EXISTS → 0)", EscapeName(p.exact.it.name))))
+	case exactWrongType:
+		flashes = append(flashes, notify(flash.Info, fmt.Sprintf("key %s exists but is a %s", EscapeName(p.exact.it.name), p.exact.it.typ)))
 	}
 	for _, it := range p.items {
 		if _, dup := m.seen[it.name]; dup {
@@ -194,14 +211,14 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 	}
 	m.cursor = p.cursor
 	m.done = p.cursor == "0"
-	if p.sparse {
-		return m, notify(flash.Info, "no keys in this stretch, press m")
-	}
-	if !m.done && len(m.items) >= MaxKeys {
+	switch {
+	case p.sparse:
+		flashes = append(flashes, notify(flash.Info, "no keys in this stretch, press m"))
+	case !m.done && len(m.items) >= MaxKeys:
 		m.capped = true
-		return m, notify(flash.Warn, CappedText)
+		flashes = append(flashes, notify(flash.Warn, CappedText))
 	}
-	return m, nil
+	return m, tea.Batch(flashes...)
 }
 
 // current is the selected item, if the list has one.
@@ -230,10 +247,13 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.load(false)
+	case "esc":
+		if m.filter.raw == "" {
+			return m, nil
+		}
+		return m.ClearFilter()
 	case "ctrl+r":
-		m.scan = m.scan.restart()
-		m.sel, m.top = 0, 0
-		return m.load(false)
+		return m.rescan(false)
 	case "enter":
 		if it, ok := m.current(); ok && it.unsupported {
 			return m, notify(flash.Info, fmt.Sprintf("%s has an unsupported type; tardis cannot open it", EscapeName(it.name)))
