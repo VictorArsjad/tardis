@@ -243,6 +243,11 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.load(false)
+	case "esc":
+		if m.filter.raw == "" {
+			return m, nil
+		}
+		return m.ClearFilter()
 	case "ctrl+r":
 		m.scan = m.scan.restart()
 		m.sel, m.top = 0, 0
