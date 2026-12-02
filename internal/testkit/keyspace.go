@@ -20,7 +20,7 @@ type Keyspace struct {
 	// Values are the bytes of string keys, for GET, STRLEN and GETRANGE. A key
 	// without an entry here keeps GETRANGE's older canned answer ("abc").
 	Values map[string]string
-	Dups  bool              // every page repeats the previous page's last key
+	Dups   bool // every page repeats the previous page's last key
 }
 
 // TypeOf is the type TYPE answers for name.
