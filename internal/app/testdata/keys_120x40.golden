@@ -2,13 +2,13 @@
  Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3
 ╭─ KEYS  db0 ──────────────────────────────────┬─ VALUE ───────────────────────────────────────────────────────────────╮
-│ KEY         TYPE             TTL             │ Enter opens the selected key                                          │
-│ session:10… string           7200 (2h)       │                                                                       │
-│ user:1042   hash             45 (45s)        │                                                                       │
-│ queue:jobs  list             -1 (none)       │                                                                       │
-│ bin\xff\x0… string           -1 (none)       │                                                                       │
-│ stats:json  unsupported type -1 (none)       │                                                                       │
-│ a-key-name… string           -1 (none)       │                                                                       │
+│ KEY               TYPE             TTL       │ Enter opens the selected key                                          │
+│ session:1042      string           7200 (2h) │                                                                       │
+│ user:1042         hash             45 (45s)  │                                                                       │
+│ queue:jobs        list             -1 (none) │                                                                       │
+│ bin\xff\x00key    string           -1 (none) │                                                                       │
+│ stats:json        unsupported type -1 (none) │                                                                       │
+│ a-key-name-that-… string           -1 (none) │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │

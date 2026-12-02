@@ -2,7 +2,7 @@
  Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3       (stale)
 ╭─ KEYS  db0 ── ⚠ INFO: LOADING Redis is loading the dataset in memory ────────╮
-│ KEY                                         TYPE             TTL             │
+│ KEY                                                                 TYPE TTL │
 │ (no keys)                                                                    │
 │                                                                              │
 │                                                                              │

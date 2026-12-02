@@ -10,11 +10,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/keymap"
 )
 
-// internalCommands are the words reserved for tardis (RAW-4); everything else
-// is for ticket 18's raw commands.
-var internalCommands = []string{"db ", "q"}
+// internalCommands are the words reserved for tardis (RAW-4), from the keymap's
+// command rows; everything else is for ticket 18's raw commands.
+var internalCommands = keymap.Commands()
 
 // selectedMsg is the reply to a `:db` SELECT.
 type selectedMsg struct {

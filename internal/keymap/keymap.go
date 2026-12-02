@@ -167,6 +167,18 @@ func matchIn(tbl []Binding, c Ctx, key string) (Action, bool) {
 // are dropped, unavailable ones carry their reason.
 func For(v View, c Ctx) []Row { return rowsOf(table(v), c) }
 
+// Routes is every binding that is valid in view v under c, listed or not, and
+// not hidden or unavailable: what a test presses to prove each row routes.
+func Routes(v View, c Ctx) []Binding {
+	var out []Binding
+	for _, b := range table(v) {
+		if shown, why := b.state(c); shown && why == "" {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 // Match is the action key triggers in view v under c. It applies validity,
 // Write (READ-1) and Cap (CAP-1): a key that is hidden or unavailable does
 // not match.

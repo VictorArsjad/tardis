@@ -2,11 +2,11 @@
  Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3
 ╭─ KEYS  db0 ──────────────────────────────────┬─ user:1042  (hash) ───────────────────────────────────────────────────╮
-│ KEY         TYPE             TTL             │ TYPE  hash                                                            │
-│ alpha       string           -1 (none)       │ TTL   7200 (2h)                                                       │
-│ user:1042   hash             7200 (2h)       │                                                                       │
-│ user:1043   hash             -1 (none)       │ (the value itself is not shown yet)                                   │
-│ zeta        string           -1 (none)       │                                                                       │
+│ KEY                         TYPE   TTL       │ TYPE  hash                                                            │
+│ alpha                       string -1 (none) │ TTL   7200 (2h)                                                       │
+│ user:1042                   hash   7200 (2h) │                                                                       │
+│ user:1043                   hash   -1 (none) │ (the value itself is not shown yet)                                   │
+│ zeta                        string -1 (none) │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │

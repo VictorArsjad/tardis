@@ -2,11 +2,11 @@
  Version: Redis 7.4.1           Memory:  1.00M                                  
  Role:    master                Clients: 3                                      
 ╭─ KEYS  db0 ──────────────────────────────────────────────────────────────────╮
-│ KEY                                         TYPE             TTL             │
-│ alph┌─ Help: keys list ───────────────────────────────────────────────┐      │
-│ user│ KEY      ACTION                REDIS COMMAND                    │      │
-│ user│ j/k      move selection        none                             │      │
-│ zeta│ g/G      jump to top / bottom  none                             │      │
+│ KEY                                                         TYPE   TTL       │
+│ alph┌─ Help: keys list ───────────────────────────────────────────────┐none) │
+│ user│ KEY      ACTION                REDIS COMMAND                    │ (2h) │
+│ user│ j/k      move selection        none                             │none) │
+│ zeta│ g/G      jump to top / bottom  none                             │none) │
 │     │ Enter    open key              none yet                         │      │
 │     │ /        filter keys           SCAN 0 MATCH <pattern> COUNT 200 │      │
 │     │ m        load more             SCAN <cursor> …                  │      │

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -14,23 +13,41 @@ import (
 
 var helpHead = lipgloss.NewStyle().Bold(true)
 
-// keyCtx is the mode the keymap's entries depend on.
+// overlayState is an open overlay: its box and the handler that owns every
+// key press while it is open (ctrl-c excepted). The help modal's handler
+// scrolls and closes; the confirm dialogs (ticket 15, Yes/No focus) and the
+// `:` reply (ticket 18) bring their own.
+type overlayState struct {
+	box overlay.Box
+	key func(Model, tea.KeyPressMsg) (Model, tea.Cmd)
+}
+
+// keyCtx is the mode and session facts the keymap's rows depend on. Read-only
+// mode and the missing capabilities join it with their tickets.
 func (m Model) keyCtx() keymap.Ctx { return keymap.Ctx{Filter: m.keys.Filter() != ""} }
 
-// showOverlay opens b over the current view, or closes the overlay when b is
-// nil. It is the one place that sets the dialog flag, so the header refresh
-// pauses for every overlay (HEAD-2, dialogOpen).
-func (m Model) showOverlay(b *overlay.Box) Model {
-	m.over = b
-	m.hdr.dialog = b != nil
+// showOverlay opens box over the current view; key handles the keys while it is
+// open. With closeOverlay it is the only code that sets the dialog flag, so the
+// header refresh pauses for every overlay (HEAD-2, dialogOpen).
+func (m Model) showOverlay(box overlay.Box, key func(Model, tea.KeyPressMsg) (Model, tea.Cmd)) Model {
+	m.over = &overlayState{box: box, key: key}
+	m.hdr.dialog = true
 	return m.fitOverlay()
+}
+
+// closeOverlay closes the open overlay and lets the header refresh again.
+func (m Model) closeOverlay() Model {
+	m.over = nil
+	m.hdr.dialog = false
+	return m
 }
 
 // fitOverlay places the open overlay for the current size.
 func (m Model) fitOverlay() Model {
 	if m.over != nil {
-		b := m.over.Fit(overlay.Rect{W: m.w, H: m.h}, m.frameArea())
-		m.over = &b
+		o := *m.over
+		o.box = o.box.Fit(overlay.Rect{W: m.w, H: m.h}, m.frameArea())
+		m.over = &o
 	}
 	return m
 }
@@ -42,41 +59,44 @@ func (m Model) frameArea() overlay.Rect {
 }
 
 // helpBox is the help modal for the current view (HELP-1). Its rows come from
-// the same table as the hint bar (HELP-2).
-func (m Model) helpBox() *overlay.Box {
+// the same table as the hint bar (HELP-2); a row the server cannot serve says
+// so in the Redis column (CAP-4).
+func (m Model) helpBox() overlay.Box {
 	view := m.nav.top().view
-	bs := keymap.For(view, m.keyCtx())
+	rows := keymap.For(view, m.keyCtx())
 	kw, lw := len("KEY"), len("ACTION")
-	for _, b := range bs {
-		kw, lw = max(kw, ansi.StringWidth(b.Key)), max(lw, ansi.StringWidth(b.Label))
+	for _, r := range rows {
+		kw, lw = max(kw, ansi.StringWidth(r.Key)), max(lw, ansi.StringWidth(r.Label))
 	}
 	row := func(k, a, r string) string {
 		return k + strings.Repeat(" ", kw-ansi.StringWidth(k)+2) + a + strings.Repeat(" ", lw-ansi.StringWidth(a)+2) + r
 	}
 	lines := []string{helpHead.Render(row("KEY", "ACTION", "REDIS COMMAND"))}
-	for _, b := range bs {
-		lines = append(lines, row(b.Key, b.Label, b.Redis))
+	for _, r := range rows {
+		lines = append(lines, row(r.Key, r.Label, r.RedisText()))
 	}
-	box := overlay.New("Help: "+view.String(), "j/k scroll   Esc close", lines, "esc", "?")
-	return &box
+	return overlay.New("Help: "+view.String(), "j/k scroll   Esc close", lines, "esc", "?")
 }
 
-// overlayKey routes a key press while an overlay is open: the overlay takes
-// it, and nothing reaches the view underneath.
-func (m Model) overlayKey(k tea.KeyPressMsg) (Model, tea.Cmd) {
-	key := k.String()
-	switch {
-	case m.over.Closes(key):
-		return m.showOverlay(nil), nil
-	case key == "j" || key == "down":
-		b := m.over.Scroll(1)
-		m.over = &b
-	case key == "k" || key == "up":
-		b := m.over.Scroll(-1)
-		m.over = &b
+// scrollKey is the part of an overlay's key handling that any scrolling
+// overlay shares: j/k and the arrows move the content.
+func scrollKey(m Model, k tea.KeyPressMsg) Model {
+	o := *m.over
+	switch k.String() {
+	case "j", "down":
+		o.box = o.box.Scroll(1)
+	case "k", "up":
+		o.box = o.box.Scroll(-1)
 	}
-	return m, nil
+	m.over = &o
+	return m
 }
 
-// dim reports whether the view behind an overlay is dimmed: not under NO_COLOR.
-func dim() bool { return os.Getenv("NO_COLOR") == "" }
+// helpKey is the help modal's handler: Esc or ? close it, j/k scroll, and no
+// other key does anything.
+func helpKey(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
+	if m.over.box.Closes(k.String()) {
+		return m.closeOverlay(), nil
+	}
+	return scrollKey(m, k), nil
+}

@@ -36,7 +36,7 @@ func (it item) ttlText() string {
 // widest loaded row needs and KEY takes the rest. focused is whether this pane
 // has the focus: an unfocused list draws its selection dim.
 func (m Model) View(focused bool) string {
-	kw := max(10, m.w-m.typeW-m.ttlW-3)
+	kw := max(10, m.w-m.typeW-m.ttlW-4) // 3 gaps and a margin on the right
 	line := func(name, typ, ttl string) string {
 		return " " + layout.Fit(name, kw) + " " + layout.Fit(typ, m.typeW) + " " + layout.Fit(ttl, m.ttlW)
 	}

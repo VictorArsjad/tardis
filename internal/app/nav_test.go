@@ -11,6 +11,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/app"
+	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
@@ -371,19 +373,6 @@ func TestHELP1_OnATinyTerminalTheModalFillsTheScreen(t *testing.T) {
 	}
 }
 
-func TestHELP1_ViewIsDimmedExceptUnderNoColor(t *testing.T) {
-	t.Setenv("NO_COLOR", "")
-	m := startAt(t, navDB(), 80, 24)
-	m = press(t, m, "?")
-	if !faintOn.MatchString(bodyRow(m, "alph")) {
-		t.Errorf("view not dimmed: %q", bodyRow(m, "alph"))
-	}
-	t.Setenv("NO_COLOR", "1")
-	if faintOn.MatchString(bodyRow(m, "alph")) {
-		t.Errorf("NO_COLOR: the view must stay undimmed: %q", bodyRow(m, "alph"))
-	}
-}
-
 func TestHEAD2_HeaderRefreshPausesWhileHelpIsOpen(t *testing.T) {
 	m, f, c := startKeysClock(t, navDB())
 	m = press(t, m, "?")
@@ -479,4 +468,110 @@ func TestGolden_Navigation(t *testing.T) {
 
 func sizeName(s [2]int) string {
 	return fmt.Sprintf("%dx%d", s[0], s[1])
+}
+
+// ---- review round: layout and routing details --------------------------------
+
+func longKeyDB() *db {
+	long := "session:" + strings.Repeat("abcdefghij", 7)
+	return &db{Names: []string{long, "user:1042"}}
+}
+
+func TestAC19_OddAndBoundaryWidthsFitWithALongKey(t *testing.T) {
+	for _, w := range []int{99, 100, 101, 121} {
+		m := startAt(t, longKeyDB(), w, 30)
+		for step, view := range []func(tea.Model) tea.Model{
+			func(m tea.Model) tea.Model { return m },
+			func(m tea.Model) tea.Model { return press(t, m, "enter") },
+		} {
+			m = view(m)
+			lines := strings.Split(screen(m), "\n")
+			if len(lines) != 30 {
+				t.Errorf("width %d step %d: %d lines", w, step, len(lines))
+			}
+			for i, l := range lines {
+				if got := visibleWidth(l); i >= 3 && i < 28 && got != w {
+					t.Errorf("width %d step %d: line %d is %d cells: %q", w, step, i, got, l)
+				}
+			}
+			top, bottom := borders(m)
+			if (strings.Contains(top, "┬") != (w >= 100)) || (strings.Contains(bottom, "┴") != (w >= 100)) {
+				t.Errorf("width %d: tee mismatch:\n%s\n%s", w, top, bottom)
+			}
+		}
+	}
+}
+
+func TestAC19_ResizeAcrossTheBoundaryWithTheValuePaneOpenKeepsFocusAndStack(t *testing.T) {
+	m := startAt(t, navDB(), 120, 30)
+	m = press(t, m, "j", "enter")
+	m = resizeTo(t, m, 99, 30) // narrow: the value pane alone
+	if out := screen(m); rowWith(out, "alpha") != "" || !strings.Contains(out, "TYPE  hash") {
+		t.Errorf("narrow after resize:\n%s", out)
+	}
+	if hint, _ := bars(m); !strings.Contains(hint, "Esc back") {
+		t.Errorf("hint = %q", hint)
+	}
+	m = resizeTo(t, m, 100, 30) // wide again: both panes, focus still on the value
+	if out := screen(m); rowWith(out, "alpha") == "" || !strings.Contains(out, "TYPE  hash") {
+		t.Errorf("wide after resize:\n%s", out)
+	}
+	if row := bodyRow(m, "user:1042"); !faintOn.MatchString(row) {
+		t.Errorf("the list must be dim while the value has the focus: %q", row)
+	}
+	m = press(t, m, "j") // swallowed by the value pane
+	if row := bodyRow(m, "user:1042"); !reverseOn.MatchString(row) {
+		t.Errorf("j moved the list: %q", row)
+	}
+	m = press(t, m, "esc")
+	if top, _ := borders(m); strings.Contains(top, "user:1042  (") {
+		t.Errorf("Esc should have popped the value pane: %q", top)
+	}
+}
+
+func TestHELP5_FlashKeepsRoomInTheWideBorderWhenTheKeyNameIsLong(t *testing.T) {
+	for _, w := range []int{100, 101} {
+		m := startAt(t, longKeyDB(), w, 30)
+		m = press(t, m, "enter", ":", "d", "b", " ", "x", "enter")
+		top, _ := borders(m)
+		if !strings.Contains(top, "┬─ session:") || !strings.Contains(top, "✗ ") {
+			t.Errorf("width %d: key title and flash must both show: %q", w, top)
+		}
+		if visibleWidth(top) != w {
+			t.Errorf("width %d: border is %d cells", w, visibleWidth(top))
+		}
+	}
+}
+
+func TestHELP2_HintBarDropsWholeEntriesWhenNarrow(t *testing.T) {
+	full, _ := bars(startAt(t, navDB(), 120, 30))
+	entries := strings.Split(strings.TrimSpace(full), "  ")
+	m := startAt(t, navDB(), 30, 24)
+	hint, _ := bars(m)
+	if visibleWidth(hint) > 30 || !strings.Contains(hint, "? help") {
+		t.Errorf("hint = %q", hint)
+	}
+	for _, e := range strings.Split(strings.TrimSpace(hint), "  ") {
+		ok := false
+		for _, f := range entries {
+			ok = ok || e == f
+		}
+		if !ok {
+			t.Errorf("%q is not a whole hint entry (%q)", e, entries)
+		}
+	}
+}
+
+func TestHELP1_ViewIsDimmedUnlessOptionsSayNoColor(t *testing.T) {
+	for _, noColor := range []bool{false, true} {
+		f := executor.NewFake(t)
+		installDB(f, navDB())
+		var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: noTick, NoColor: noColor})
+		m, _ = run(t, m, m.Init()())
+		m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
+		m = press(t, m, "?")
+		if got := faintOn.MatchString(bodyRow(m, "alph")); got == noColor {
+			t.Errorf("NoColor=%v: dimmed = %v", noColor, got)
+		}
+	}
 }

@@ -3,19 +3,21 @@ package app
 import (
 	"fmt"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/keys"
+	"github.com/VictorArsjad/tardis/internal/layout"
 )
-
-// splitWidth is the terminal width from which the keys list and the value pane
-// sit side by side (AC-19); narrower, one pane shows at a time.
-const splitWidth = 100
 
 // page is one level of the navigation stack: a view, and for the value pane
 // the key it shows.
 type page struct {
-	view  keymap.View
-	entry keys.Entry // the open key, for the value pane
+	view keymap.View
+	// entry is a snapshot of the list row at the moment of Enter. The value
+	// readers (ticket 10) must read the key again from Redis, never trust it:
+	// the key may have changed type or expired since the list was loaded.
+	entry keys.Entry
 }
 
 // navStack is the navigation stack (HELP-4). Its bottom is always the keys
@@ -41,15 +43,14 @@ func (s navStack) pop() navStack {
 	return s[: len(s)-1 : len(s)-1]
 }
 
-// open pushes the value pane for the selected key and reports whether it did.
-// A key of an unsupported type does not open; the keys list says why.
-func (m Model) open() (Model, bool) {
-	e, ok := m.keys.Selected()
-	if !ok || e.Unsupported {
-		return m, false
+// open is Enter: push the value pane for the selected key. keys.Open decides
+// what opens; when nothing does, the command it returns says why.
+func (m Model) open() (Model, tea.Cmd) {
+	e, ok, cmd := m.keys.Open()
+	if ok {
+		m.nav = m.nav.push(page{view: keymap.ValuePane, entry: e})
 	}
-	m.nav = m.nav.push(page{view: keymap.ValuePane, entry: e})
-	return m, true
+	return m, cmd
 }
 
 // keysTitle is the keys pane's breadcrumb: KEYS, the database and the filter.
@@ -63,8 +64,8 @@ func (m Model) keysTitle() string {
 
 // valueTitle is the value pane's title: the open key and its type. The size,
 // TTL and format come with the value readers.
-func (m Model) valueTitle() string {
-	if !m.nav.deep() {
+func (m Model) valueTitle(lay screenLayout) string {
+	if lay.focus != focusValue {
 		return "VALUE"
 	}
 	e := m.nav.top().entry
@@ -78,11 +79,12 @@ func typeLabel(e keys.Entry) string {
 	return e.Type
 }
 
-// valueBody is the value pane's content, h lines. It is a placeholder until
-// the value readers land: the key's type and TTL, which the list already knows.
-func (m Model) valueBody(w, h int) []string {
+// valueBody is the value pane's content, exactly lay.bodyH lines of
+// lay.valueW cells. It is a placeholder until the value readers land: the
+// key's type and TTL, which the list already knows.
+func (m Model) valueBody(lay screenLayout) []string {
 	var lines []string
-	if !m.nav.deep() {
+	if lay.focus != focusValue {
 		lines = []string{hintStyle.Render(" Enter opens the selected key")}
 	} else {
 		e := m.nav.top().entry
@@ -92,11 +94,5 @@ func (m Model) valueBody(w, h int) []string {
 		}
 		lines = []string{" TYPE  " + typeLabel(e), " TTL   " + ttl, "", hintStyle.Render(" (the value itself is not shown yet)")}
 	}
-	for len(lines) < h {
-		lines = append(lines, "")
-	}
-	for i := range lines[:h] {
-		lines[i] = fit(lines[i], w)
-	}
-	return lines[:h]
+	return layout.Block(lines, lay.valueW, lay.bodyH)
 }

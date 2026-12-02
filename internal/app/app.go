@@ -10,13 +10,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/keys"
-	"github.com/VictorArsjad/tardis/internal/overlay"
 )
 
 // Fallback size used until the terminal reports one (TERM unset or dumb).
@@ -53,6 +51,10 @@ type Options struct {
 	// Clock is the source of time and ticks. Nil uses the real one; tests pass
 	// their own so no test waits on real time.
 	Clock Clock
+
+	// NoColor is NO_COLOR, read once by main: the view behind an overlay is
+	// then left undimmed.
+	NoColor bool
 }
 
 // Model is the root model.
@@ -68,7 +70,7 @@ type Model struct {
 	cmd       Prompt           // the `:` prompt (command.go); while open it takes the hint bar's line
 	flt       Prompt           // the `/` filter prompt; it has its own history and shares the hint bar's line
 	nav       navStack         // the navigation stack: the keys list, then the open key (nav.go)
-	over      *overlay.Box     // the open overlay (the help modal), nil when none (help.go)
+	over      *overlayState    // the open overlay (the help modal), nil when none (help.go)
 }
 
 // New builds the root model around an executor.
@@ -83,7 +85,8 @@ func New(exec executor.Executor, opts Options) Model {
 // resize sets the window size and gives the keys list the bordered body.
 func (m Model) resize(w, h int) Model {
 	m.w, m.h = w, h
-	m.keys = m.keys.Resize(m.bodySize())
+	lay := m.layout()
+	m.keys = m.keys.Resize(lay.keysW, lay.bodyH)
 	return m.fitOverlay()
 }
 
@@ -134,36 +137,45 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		return m.selected(msg)
 	case tea.KeyPressMsg:
 		switch {
-		case msg.String() == "ctrl+c":
+		case msg.String() == "ctrl+c": // the one key outside the keymap: it quits in every state
 			m.keys.Stop()
 			return m, tea.Quit
-		case m.over != nil: // an overlay takes every key but ctrl-c
-			return m.overlayKey(msg)
+		case m.over != nil: // an overlay's handler owns every other key
+			return m.over.key(m, msg)
 		case m.cmd.Active(): // the prompt owns every other key while it is open
 			return m.promptKey(msg)
 		case m.flt.Active():
 			return m.filterKey(msg)
-		case msg.String() == ":":
-			m.cmd = m.cmd.Open()
-			return m, nil
-		case msg.String() == "?":
-			return m.showOverlay(m.helpBox()), nil
-		case msg.String() == "esc" && m.nav.deep(): // back, before the list's own Esc clears the filter
-			m.nav = m.nav.pop()
-			return m, nil
-		case m.nav.deep():
-			return m, nil // the value pane has no other keys yet
-		case msg.String() == "/":
-			m.flt = m.flt.OpenWith(m.keys.Filter())
-			return m, nil
-		case msg.String() == "enter":
-			if m2, ok := m.open(); ok {
-				return m2, nil
-			}
 		}
+		if a, ok := keymap.Match(m.nav.top().view, m.keyCtx(), msg.String()); ok {
+			return m.act(a)
+		}
+		return m, nil
 	}
-	m.keys, cmd = m.keys.Update(msg) // everything else is the keys list's
+	m.keys, cmd = m.keys.Update(msg) // pages and the rest are the keys list's
 	return m, cmd
+}
+
+// act does what a key press asked for. The keymap decided which action the
+// key is in the current view; the views never see key names.
+func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
+	switch a {
+	case keymap.Command:
+		m.cmd = m.cmd.Open()
+	case keymap.Help:
+		return m.showOverlay(m.helpBox(), helpKey), nil
+	case keymap.Filter:
+		m.flt = m.flt.OpenWith(m.keys.Filter())
+	case keymap.Open:
+		return m.open()
+	case keymap.Back:
+		m.nav = m.nav.pop()
+	default: // the keys list's own actions
+		var cmd tea.Cmd
+		m.keys, cmd = m.keys.Act(a)
+		return m, cmd
+	}
+	return m, nil
 }
 
 func (m Model) View() tea.View {
@@ -175,13 +187,13 @@ func (m Model) View() tea.View {
 func (m Model) render() string {
 	hdr := m.headerView()
 	// The two lines after the frame are the bars that barRows counts.
-	parts := []string{m.frame(m.frameHeight(hdr)), " " + m.hintBar(), " " + cmdStyle.Render(m.commandBar())}
+	parts := []string{m.frame(m.layoutUnder(hdr)), " " + m.hintBar(), " " + cmdStyle.Render(m.commandBar())}
 	if hdr != "" {
 		parts = append([]string{hdr}, parts...)
 	}
 	screen := strings.Join(parts, "\n")
 	if m.over != nil {
-		screen = m.over.Render(screen, dim())
+		screen = m.over.box.Render(screen, !m.opts.NoColor)
 	}
 	return screen
 }
@@ -195,7 +207,7 @@ func (m Model) hintBar() string {
 	if m.flt.Active() {
 		return m.flt.View()
 	}
-	return hintStyle.Render(ansi.Truncate(keymap.HintLine(m.nav.top().view, m.keyCtx()), max(0, m.w-1), "…"))
+	return hintStyle.Render(keymap.HintLine(m.nav.top().view, m.keyCtx(), max(1, m.w-1)))
 }
 
 func (m Model) commandBar() string {

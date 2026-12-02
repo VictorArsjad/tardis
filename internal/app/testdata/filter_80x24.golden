@@ -2,10 +2,10 @@
  Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3
 ╭─ KEYS  db0 › user ───────────────────────────────────────────────────────────╮
-│ KEY                                         TYPE             TTL             │
-│ user                                        hash             7200 (2h)       │
-│ user:1                                      hash             -1 (none)       │
-│ user:2                                      string           -1 (none)       │
+│ KEY                                                         TYPE   TTL       │
+│ user                                                        hash   7200 (2h) │
+│ user:1                                                      hash   -1 (none) │
+│ user:2                                                      string -1 (none) │
 │                                                                              │
 │                                                                              │
 │                                                                              │

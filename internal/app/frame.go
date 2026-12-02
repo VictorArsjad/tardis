@@ -10,14 +10,69 @@ import (
 )
 
 const (
-	borderCells = 2  // cells the frame's border takes, across and down
+	borderCells = 2 // cells the frame's border takes, across and down
+	barRows     = 2 // the hint bar and the command bar under the frame
+
 	minKeysPane = 46 // narrowest keys pane in the split view
-	barRows     = 2  // the hint bar and the command bar under the frame
+	// splitWidth is the terminal width from which the keys list and the value
+	// pane sit side by side (AC-19); narrower, one pane shows at a time.
+	splitWidth = 100
+	// flashReserve is how many cells of the right pane's border title the
+	// flash keeps when the value title is long, so the flash never vanishes.
+	flashReserve = 12
 )
 
-var (
-	borderFG = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+var borderFG = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+
+type paneMode int
+
+const (
+	modeSingle paneMode = iota // one pane at a time
+	modeSplit                  // keys list and value pane side by side
 )
+
+type focus int
+
+const (
+	focusKeys focus = iota
+	focusValue
+)
+
+// screenLayout is every layout decision for one render or resize, computed
+// once (newLayout) and passed to whatever draws: no drawing code asks the
+// width or the navigation stack again.
+type screenLayout struct {
+	mode  paneMode
+	focus focus // the pane the keys act on; in single mode, the pane showing
+	// keysW and valueW are the cells inside each pane. In single mode both are
+	// the full width, and only the focused pane draws.
+	keysW, valueW int
+	bodyH         int  // lines inside the frame
+	bordered      bool // the frame has its border; minimal mode (ticket 24) turns it off
+}
+
+// newLayout lays out a w-wide screen whose frame (borders included) is frameH
+// lines high. deep is whether the value pane is open.
+func newLayout(w, frameH int, deep, bordered bool) screenLayout {
+	chrome := 0
+	if bordered {
+		chrome = borderCells
+	}
+	l := screenLayout{bordered: bordered, bodyH: max(1, frameH-chrome)}
+	if deep {
+		l.focus = focusValue
+	}
+	if w < splitWidth {
+		l.keysW = max(1, w-chrome)
+		l.valueW = l.keysW
+		return l
+	}
+	inner := w - chrome - 1 // one cell for the divider
+	l.mode = modeSplit
+	l.keysW = max(minKeysPane, inner*2/5)
+	l.valueW = inner - l.keysW
+	return l
+}
 
 // frameHeight is the frame's height, borders included, on the screen under the
 // header hdr and above the bars. It never drops below one body line.
@@ -25,82 +80,76 @@ func (m Model) frameHeight(hdr string) int {
 	return max(borderCells+1, m.h-lineCount(hdr)-barRows)
 }
 
-// split reports whether the keys list and the value pane show side by side.
-func (m Model) split() bool { return m.w >= splitWidth }
+// layout is the screen layout under the current header.
+func (m Model) layout() screenLayout { return m.layoutUnder(m.headerView()) }
 
-// paneWidths are the room inside the frame for the keys list and, in the split
-// view, the value pane. A divider takes one more cell between them.
-func (m Model) paneWidths() (keysW, valueW int) {
-	if !m.split() {
-		return max(1, m.w-borderCells), 0
-	}
-	inner := m.w - borderCells - 1
-	keysW = max(minKeysPane, inner*2/5)
-	return keysW, inner - keysW
-}
-
-// bodySize is the room inside the frame, what the keys list draws in.
-func (m Model) bodySize() (w, h int) {
-	w, _ = m.paneWidths()
-	return w, m.frameHeight(m.headerView()) - borderCells
+func (m Model) layoutUnder(hdr string) screenLayout {
+	return newLayout(m.w, m.frameHeight(hdr), m.nav.deep(), true)
 }
 
 // topBorder is the frame's top line, the one owner of it. Each pane has its
 // title (HELP-4): the keys pane KEYS and the database, the value pane its key.
 // Narrow, only the pane showing has one. scanning… while a SCAN page is loading
 // (KEYS-12) follows the keys title, and the current flash (HELP-5) comes last,
-// so a title that does not fit loses the flash first.
-func (m Model) topBorder() string {
+// so a title that does not fit loses the flash first. In the split view the
+// flash is in the right pane and keeps flashReserve cells: the value title is
+// cut instead.
+func (m Model) topBorder(lay screenLayout) string {
 	var scanning, flashed []string
+	flashW := 0
+	if f, ok := m.hdr.flash.Front(); ok {
+		look := flashLooks[f.Level]
+		text := look.style.Render(look.icon + " " + f.Text)
+		flashed, flashW = []string{text}, ansi.StringWidth(text)
+	}
 	if m.keys.Scanning() {
 		scanning = []string{"scanning…"}
 	}
-	if f, ok := m.hdr.flash.Front(); ok {
-		look := flashLooks[f.Level]
-		flashed = []string{look.style.Render(look.icon + " " + f.Text)}
-	}
 	keysTitles := append([]string{m.keysTitle()}, scanning...)
-	if m.split() {
-		kw, _ := m.paneWidths()
-		return layout.SplitTopBorder(m.w, kw, borderFG.Render, keysTitles, append([]string{m.valueTitle()}, flashed...))
-	}
-	if m.nav.deep() {
-		return layout.TopBorder(m.w, borderFG.Render, append(append([]string{m.valueTitle()}, scanning...), flashed...)...)
+	switch {
+	case lay.mode == modeSplit:
+		title := m.valueTitle(lay)
+		if flashW > 0 { // room for "─ title ─" and "─ flash ─" is 8 cells of chrome
+			title = ansi.Truncate(title, max(1, lay.valueW-8-min(flashW, flashReserve)), "…")
+		}
+		return layout.SplitTopBorder(m.w, lay.keysW, borderFG.Render, keysTitles, append([]string{title}, flashed...))
+	case lay.focus == focusValue:
+		return layout.TopBorder(m.w, borderFG.Render, append(append([]string{m.valueTitle(lay)}, scanning...), flashed...)...)
 	}
 	return layout.TopBorder(m.w, borderFG.Render, append(keysTitles, flashed...)...)
 }
 
-// fit cuts s to w cells or pads it with spaces.
-func fit(s string, w int) string {
-	s = ansi.Truncate(s, w, "…")
-	return s + strings.Repeat(" ", max(0, w-ansi.StringWidth(s)))
-}
-
-// frame is the bordered body, height screen lines including both borders.
-func (m Model) frame(height int) string {
-	h := height - borderCells
-	side := borderFG.Render("│")
-	kw, vw := m.paneWidths()
-	list := m.keys.Dimmed(m.split() && m.nav.deep()).View()
+// frame is the screen lines of the frame for lay: top border, body, bottom border.
+func (m Model) frame(lay screenLayout) string {
+	side, divider := "", borderFG.Render("│")
+	if lay.bordered {
+		side = divider
+	}
 	var rows []string
+	list := func() []string {
+		return layout.Block(strings.Split(m.keys.View(lay.focus == focusKeys), "\n"), lay.keysW, lay.bodyH)
+	}
 	switch {
-	case m.split():
-		left, right := strings.Split(list, "\n"), m.valueBody(vw, h)
+	case lay.mode == modeSplit:
+		left, right := list(), m.valueBody(lay)
 		for i := range left {
-			rows = append(rows, side+left[i]+side+right[i]+side)
+			rows = append(rows, side+left[i]+divider+right[i]+side)
 		}
-	case m.nav.deep():
-		for _, l := range m.valueBody(kw, h) {
+	case lay.focus == focusValue:
+		for _, l := range m.valueBody(lay) {
 			rows = append(rows, side+l+side)
 		}
 	default:
-		for _, l := range strings.Split(list, "\n") {
+		for _, l := range list() {
 			rows = append(rows, side+l+side)
 		}
 	}
-	bottom := "╰" + strings.Repeat("─", max(0, m.w-borderCells)) + "╯"
-	if m.split() {
-		bottom = "╰" + strings.Repeat("─", kw) + "┴" + strings.Repeat("─", vw) + "╯"
+	if !lay.bordered {
+		return strings.Join(rows, "\n")
 	}
-	return strings.Join(append(append([]string{m.topBorder()}, rows...), borderFG.Render(bottom)), "\n")
+	bottom := "╰" + strings.Repeat("─", max(0, m.w-borderCells)) + "╯"
+	if lay.mode == modeSplit {
+		bottom = "╰" + strings.Repeat("─", lay.keysW) + "┴" + strings.Repeat("─", lay.valueW) + "╯"
+	}
+	return strings.Join(append(append([]string{m.topBorder(lay)}, rows...), borderFG.Render(bottom)), "\n")
 }

@@ -48,8 +48,8 @@ func TestKEYS_TypeAndTTLColumnsFitTheirContentAndKeyGetsTheRest(t *testing.T) {
 			t.Errorf("row %q is %d cells", r, ansi.StringWidth(r))
 		}
 	}
-	// TYPE is 6 wide (string) and TTL 9 (-1 (none)): KEY has 46-6-9-3 = 28.
-	if !strings.HasPrefix(rows[1], " session:1042"+strings.Repeat(" ", 28-12)+" string -1 (none)") {
+	// TYPE is 6 wide (string) and TTL 9 (-1 (none)): KEY has 46-6-9-4 = 27.
+	if !strings.HasPrefix(rows[1], " session:1042"+strings.Repeat(" ", 27-12)+" string -1 (none)") {
 		t.Errorf("the key name must not be cut when the columns fit their content: %q", rows[1])
 	}
 }

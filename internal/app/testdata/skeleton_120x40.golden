@@ -2,7 +2,7 @@
  Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3
 ╭─ KEYS  db0 ──────────────────────────────────┬─ VALUE ───────────────────────────────────────────────────────────────╮
-│ KEY         TYPE             TTL             │ Enter opens the selected key                                          │
+│ KEY                                 TYPE TTL │ Enter opens the selected key                                          │
 │ (no keys)                                    │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │

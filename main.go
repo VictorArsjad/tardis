@@ -51,11 +51,17 @@ func run(args []string, env map[string]string, stdout, stderr io.Writer,
 		return 1
 	}
 	defer ex.Close()
-	if err := startUI(ex, app.Options{Addr: cfg.Addr(), DB: cfg.DB}); err != nil {
+	if err := startUI(ex, uiOptions(cfg.Addr(), cfg.DB, env)); err != nil {
 		fmt.Fprintln(stderr, "tardis:", err)
 		return 1
 	}
 	return 0
+}
+
+// uiOptions are the session facts the UI gets. NO_COLOR is read here, once;
+// an empty value counts as unset (no-color.org).
+func uiOptions(addr string, db int, env map[string]string) app.Options {
+	return app.Options{Addr: addr, DB: db, NoColor: env["NO_COLOR"] != ""}
 }
 
 func startUI(ex executor.Executor, opts app.Options) error {
