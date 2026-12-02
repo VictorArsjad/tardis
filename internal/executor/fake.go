@@ -88,3 +88,8 @@ func (f *Fake) Pipeline(_ context.Context, cmds []Cmd) []Result {
 	}
 	return out
 }
+
+// Select records SELECT n and replays the scripted reply for SELECT.
+func (f *Fake) Select(ctx context.Context, db int) Result {
+	return f.Do(ctx, Cmd{Args: []any{"SELECT", db}})
+}

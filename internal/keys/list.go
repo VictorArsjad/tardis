@@ -130,6 +130,15 @@ func (m Model) Resize(w, h int) Model {
 // Start loads the first page. The page is Auto: the user did not ask for it.
 func (m Model) Start() (Model, tea.Cmd) { return m.load(true) }
 
+// Restart drops the loaded keys and starts a new walk from cursor 0, as a
+// background load: the root model calls it when the database changes, and the
+// command bar keeps showing what the user did (the SELECT).
+func (m Model) Restart() (Model, tea.Cmd) {
+	m.scan = m.scan.restart()
+	m.sel, m.top = 0, 0
+	return m.load(true)
+}
+
 // load starts a page; auto marks it as background, otherwise the user caused it.
 func (m Model) load(auto bool) (Model, tea.Cmd) {
 	var ctx context.Context

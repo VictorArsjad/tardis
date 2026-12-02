@@ -1,6 +1,7 @@
 package header_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/VictorArsjad/tardis/internal/header"
@@ -33,8 +34,28 @@ func TestHEAD1_ParseInfo(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := header.ParseInfo(tc.in); got != tc.want {
+			if got := header.ParseInfo(tc.in); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("ParseInfo = %+v\nwant        %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A9: the databases that hold keys come from the # Keyspace lines of INFO, in
+// ascending order, whatever order Redis printed them.
+func TestA9_ParseInfoDatabases(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in   string
+		want []int
+	}{
+		"two databases":    {"# Keyspace\r\ndb0:keys=3,expires=0,avg_ttl=0\r\ndb5:keys=1,expires=0,avg_ttl=0\r\n", []int{0, 5}},
+		"unordered":        {"# Keyspace\r\ndb10:keys=1\r\ndb2:keys=1\r\n", []int{2, 10}},
+		"empty keyspace":   {"# Keyspace\r\n", nil},
+		"lookalike fields": {"dbsize:3\r\ndbx:keys=1\r\ndb3:keys=1,subexpiry=0\r\n", []int{3}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := header.ParseInfo(tc.in).Databases; !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Databases = %v, want %v", got, tc.want)
 			}
 		})
 	}

@@ -93,7 +93,7 @@ func TestCMD1_PingShownInCommandBar(t *testing.T) {
 	if !strings.HasPrefix(lines[3], "╭") || !strings.HasPrefix(lines[len(lines)-3], "╰") {
 		t.Errorf("body not framed by a border:\n%s", out)
 	}
-	if !strings.Contains(lines[len(lines)-2], "q quit") {
+	if !strings.Contains(lines[len(lines)-2], ":q quit") {
 		t.Errorf("hint bar missing: %q", lines[len(lines)-2])
 	}
 	if got, want := strings.TrimSpace(lines[len(lines)-1]), "PING   ✓ 1 item  1.2ms"; got != want {
@@ -158,7 +158,6 @@ func TestNFR15_UpdateDoesNotCallRedis(t *testing.T) {
 
 func TestQuitKeys(t *testing.T) {
 	for name, key := range map[string]tea.KeyPressMsg{
-		"q":      {Code: 'q', Text: "q"},
 		"ctrl-c": {Code: 'c', Mod: tea.ModCtrl},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -171,6 +170,29 @@ func TestQuitKeys(t *testing.T) {
 				t.Error("expected quit")
 			}
 		})
+	}
+}
+
+// RAW-4: `:q` + Enter quits, as k9s does.
+func TestRAW4_ColonQQuits(t *testing.T) {
+	m, _ := startKeys(t, &db{names: numbered(3)})
+	m = press(t, m, ":", "q")
+	_, quit := run(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if !quit {
+		t.Error(":q + Enter should quit")
+	}
+}
+
+// Bare q no longer quits (the PRD moved it to :q).
+func TestRAW4_BareQDoesNothing(t *testing.T) {
+	m, f := startKeys(t, &db{names: numbered(3)})
+	before := len(f.Records())
+	m2, quit := run(t, m, tea.KeyPressMsg{Code: 'q', Text: "q"})
+	if quit {
+		t.Error("bare q must not quit")
+	}
+	if screen(m2) != screen(m) || len(f.Records()) != before {
+		t.Error("bare q must change nothing")
 	}
 }
 

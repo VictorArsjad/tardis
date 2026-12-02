@@ -23,7 +23,10 @@ const refreshEvery = 5 * time.Second
 type (
 	refreshTickMsg time.Time
 	flashTickMsg   time.Time
-	refreshedMsg   struct{ info, dbsize executor.Result }
+	refreshedMsg   struct {
+		info, dbsize executor.Result
+		db           int // the database selected when the refresh started
+	}
 )
 
 type headerState struct {
@@ -39,14 +42,17 @@ func newHeaderState() headerState { return headerState{} }
 // this comes from and sets hdr.dialog (or replaces this method).
 func (m Model) dialogOpen() bool { return m.hdr.dialog }
 
-// refresh sends INFO and DBSIZE as auto commands in one pipeline.
+// refresh sends INFO and DBSIZE as auto commands in one pipeline. The reply
+// carries the database it was started under: after a `:db` a reply that comes
+// late describes the wrong database and is dropped.
 func (m Model) refresh() tea.Cmd {
+	db := m.db
 	return func() tea.Msg {
 		rs := m.exec.Pipeline(context.Background(), []executor.Cmd{
 			{Args: []any{"INFO"}, Auto: true},
 			{Args: []any{"DBSIZE"}, Auto: true},
 		})
-		return refreshedMsg{rs[0], rs[1]}
+		return refreshedMsg{rs[0], rs[1], db}
 	}
 }
 
@@ -83,11 +89,18 @@ func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
 		if m.dialogOpen() {
 			return m, m.nextRefresh(), true
 		}
-		return m, m.refresh(), true
+		// The next tick is armed here and nowhere else, so the one chain is
+		// never doubled by a refresh started for another reason (`:db`). A
+		// refresh is bounded by the executor timeout, below the period, so
+		// refreshes do not overlap.
+		return m, tea.Batch(m.refresh(), m.nextRefresh()), true
 	case refreshedMsg:
+		if msg.db != m.db {
+			return m, nil, true
+		}
 		var err error
 		m.hdr.state, err = m.hdr.state.Apply(msg.info, msg.dbsize)
-		cmds := []tea.Cmd{m.nextRefresh()}
+		var cmds []tea.Cmd
 		if err != nil {
 			var c tea.Cmd
 			m, c = m.Flash(flash.Warn, err.Error())
@@ -140,14 +153,14 @@ func (m Model) headerView() string {
 		if mark != "" {
 			mark = " " + mark
 		}
-		line := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
+		line := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.db))
 		return ansi.Truncate(line, max(m.w-ansi.StringWidth(mark), 0), "…") + mark
 	}
 	budget := m.w // columns for the left block
 	if mark != "" {
 		budget -= headerGap + ansi.StringWidth(mark)
 	}
-	left := m.hdr.state.Rows(m.opts.Addr, m.opts.DB, budget)
+	left := m.hdr.state.Rows(m.opts.Addr, m.db, budget)
 	for i, row := range left {
 		// Rows cannot cut its second column; this holds on a very narrow screen.
 		left[i] = headerStyle.Render(ansi.Truncate(row, budget, "…"))
