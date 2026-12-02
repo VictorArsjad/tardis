@@ -194,3 +194,10 @@ func TestVIEW10_ModestNestingStillPrettyPrints(t *testing.T) {
 		t.Errorf("empty containers: %q", lines)
 	}
 }
+
+func BenchmarkRenderHexWindow(b *testing.B) {
+	in := bytes.Repeat([]byte("0123456789abcdef"), value.PageSize/16)
+	for b.Loop() {
+		value.Render(in, value.Hex, 0)
+	}
+}

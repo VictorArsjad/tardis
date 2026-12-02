@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -216,30 +215,39 @@ func textLines(b []byte) []string {
 
 const hexRow = 16 // bytes per hex row
 
+const hexDigits = "0123456789abcdef"
+
 // hexLines is the hex dump of b: offset, the bytes in hex, then ASCII with a
-// dot for what does not print. Offsets are 6 digits, 8 past 16 MB.
+// dot for what does not print. Offsets are 6 digits, 8 past 16 MB. A 64 KB
+// window is 4096 rows, so it writes digits straight into one buffer rather
+// than format each byte.
 func hexLines(b []byte, base int64) []string {
 	digits := 6
 	if base+int64(len(b)) > 0xffffff {
 		digits = 8
 	}
-	var lines []string
+	lines := make([]string, 0, (len(b)+hexRow-1)/hexRow)
+	row := make([]byte, digits+2+hexRow*3-1+2+hexRow)
 	for i := 0; i < len(b); i += hexRow {
-		row := b[i:min(i+hexRow, len(b))]
-		var hx, asc strings.Builder
-		for j, c := range row {
-			if j > 0 {
-				hx.WriteByte(' ')
-			}
-			fmt.Fprintf(&hx, "%02x", c)
+		for j := range row {
+			row[j] = ' '
+		}
+		off := base + int64(i)
+		for d := digits - 1; d >= 0; d-- {
+			row[d] = hexDigits[off&0xf]
+			off >>= 4
+		}
+		hx, asc := digits+2, digits+2+hexRow*3-1+2
+		n := min(hexRow, len(b)-i)
+		for j, c := range b[i : i+n] {
+			row[hx+j*3], row[hx+j*3+1] = hexDigits[c>>4], hexDigits[c&0xf]
 			if c >= 0x20 && c < 0x7f {
-				asc.WriteByte(c)
+				row[asc+j] = c
 			} else {
-				asc.WriteByte('.')
+				row[asc+j] = '.'
 			}
 		}
-		pad := strings.Repeat(" ", hexRow*3-1-hx.Len())
-		lines = append(lines, fmt.Sprintf("%0*x  %s%s  %s", digits, base+int64(i), hx.String(), pad, asc.String()))
+		lines = append(lines, string(row[:asc+n])) // the bytes missing from a last row leave blanks before the ASCII
 	}
 	return lines
 }

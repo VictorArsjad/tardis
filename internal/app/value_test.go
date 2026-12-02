@@ -567,3 +567,35 @@ func TestNFR4_MReplacesTheWindowSoTheFirstRowIsTheNewOffset(t *testing.T) {
 		t.Errorf("first row after the second m = %q", rows[0])
 	}
 }
+
+// The wrapped rows are cached per width: a resize wraps again, and the value
+// still scrolls and draws within the new width.
+func TestVIEW10_AResizeWrapsTheValueAgain(t *testing.T) {
+	long := strings.Repeat("abcdefghij", 30) // 300 cells
+	m, _, _ := openAt(t, stringDB(long), 80, 24)
+	wrapped := func(m tea.Model) int {
+		n := 0
+		for _, l := range bodyLines(m) {
+			if strings.HasPrefix(l, "abcdefghij") || strings.Contains(l, "abcdefghij") {
+				n++
+			}
+		}
+		return n
+	}
+	if n := wrapped(m); n != 4 { // 300 cells in 78-cell rows
+		t.Fatalf("80 columns: %d rows hold the text:\n%s", n, screen(m))
+	}
+	m = resizeTo(t, m, 50, 24)
+	if n := wrapped(m); n != 7 { // 300 cells in 48-cell rows
+		t.Errorf("50 columns: %d rows hold the text:\n%s", n, screen(m))
+	}
+	for _, l := range strings.Split(screen(m), "\n") {
+		if visibleWidth(l) > 50 {
+			t.Errorf("line wider than the screen: %q", l)
+		}
+	}
+	m = resizeTo(t, m, 120, 40)
+	if n := wrapped(m); n != 5 { // 300 cells in the 70-cell pane minus margins (68)
+		t.Errorf("120 columns: %d rows hold the text:\n%s", n, screen(m))
+	}
+}
