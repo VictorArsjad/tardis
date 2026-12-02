@@ -59,9 +59,50 @@ var effects = map[keymap.Action]func(t *testing.T, before, after tea.Model, f *e
 		}
 	},
 	keymap.Open: func(t *testing.T, _, after tea.Model, _ *executor.Fake, _ int) {
-		if !strings.Contains(screen(after), "TYPE  string") {
+		if top, _ := borders(after); !strings.HasPrefix(top, "╭─ key:00002  string  STRLEN ") {
 			t.Errorf("the value pane did not open:\n%s", screen(after))
 		}
+	},
+	keymap.ScrollDown: func(t *testing.T, before, after tea.Model, f *executor.Fake, n int) {
+		if !strings.Contains(screen(before), "line 000") || strings.Contains(screen(after), "line 000") || !strings.Contains(screen(after), "line 001") {
+			t.Errorf("j did not scroll the value by one line:\n%s", screen(after))
+		}
+		noCommands(t, f, n)
+	},
+	keymap.ScrollUp: func(t *testing.T, _, after tea.Model, f *executor.Fake, n int) {
+		noCommands(t, f, n) // at the top already: k leaves the value where it is
+		if !strings.Contains(screen(after), "line 000") {
+			t.Errorf("k lost the top of the value:\n%s", screen(after))
+		}
+	},
+	keymap.ScrollTop: func(t *testing.T, _, after tea.Model, f *executor.Fake, n int) {
+		if !strings.Contains(screen(after), "line 000") {
+			t.Errorf("g did not show the top:\n%s", screen(after))
+		}
+		noCommands(t, f, n)
+	},
+	keymap.ScrollBottom: func(t *testing.T, _, after tea.Model, f *executor.Fake, n int) {
+		if !strings.Contains(screen(after), "line 099") {
+			t.Errorf("G did not show the end:\n%s", screen(after))
+		}
+		noCommands(t, f, n)
+	},
+	keymap.CycleFormat: func(t *testing.T, _, after tea.Model, f *executor.Fake, n int) {
+		// text -> json (not valid JSON: still the text) -> hex. An older flash may
+		// be on show, so the format is read off the body rather than the title.
+		if !strings.Contains(screen(after), "line 000") {
+			t.Errorf("f on text valid as no JSON must keep the text:\n%s", screen(after))
+		}
+		if hex := press(t, after, "f"); !strings.Contains(screen(hex), "000000  6c 69 6e 65 20 30 30 30") {
+			t.Errorf("a second f did not reach hex:\n%s", screen(hex))
+		}
+		noCommands(t, f, n)
+	},
+	keymap.ValueMore: func(t *testing.T, _, after tea.Model, f *executor.Fake, n int) {
+		if !strings.Contains(screen(after), "line 000") { // the value is small: nothing more to load
+			t.Errorf("m on a small value changed the screen:\n%s", screen(after))
+		}
+		noCommands(t, f, n)
 	},
 	keymap.Filter: func(t *testing.T, _, after tea.Model, _ *executor.Fake, _ int) {
 		if hint, _ := bars(after); !strings.HasPrefix(hint, " /") || !strings.HasSuffix(hint, "█") {
@@ -103,6 +144,13 @@ var effects = map[keymap.Action]func(t *testing.T, before, after tea.Model, f *e
 			t.Errorf("help did not open:\n%s", screen(after))
 		}
 	},
+}
+
+func noCommands(t *testing.T, f *executor.Fake, n int) {
+	t.Helper()
+	if got := cmdsAfter(f, n); len(got) != 0 {
+		t.Errorf("sent %v", got)
+	}
 }
 
 // scanCount is how many SCANs were sent within the first n records.
@@ -150,7 +198,8 @@ func wantSelected(t *testing.T, m tea.Model, name string) {
 // the selection on the third key (key:00002), so moves can go both ways.
 func routeSetup(t *testing.T, v keymap.View, filtered bool) (tea.Model, *executor.Fake) {
 	t.Helper()
-	m, f := startKeys(t, &db{Names: numbered(1200)})
+	d := &db{Names: numbered(1200), Values: map[string]string{"key:00002": hundredLines}}
+	m, f := startKeys(t, d)
 	selectOK(f)
 	if filtered {
 		m = press(t, m, "/", "0", "0", "enter")
@@ -295,3 +344,13 @@ func TestHELP2_AKeyWithoutARowDoesNothing(t *testing.T) {
 		}
 	}
 }
+
+// hundredLines is the value of key:00002 in the routing tests: long enough to
+// scroll, and plain text.
+var hundredLines = func() string {
+	var b strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&b, "line %03d\n", i)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}()

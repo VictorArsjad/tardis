@@ -14,7 +14,7 @@
 │                         │ KEY      ACTION                REDIS COMMAND                    │                          │
 │                         │ j/k      move selection        none                             │                          │
 │                         │ g/G      jump to top / bottom  none                             │                          │
-│                         │ Enter    open key              none yet                         │                          │
+│                         │ Enter    open key              TYPE, TTL, STRLEN, GET/GETRANGE  │                          │
 │                         │ /        filter keys           SCAN 0 MATCH <pattern> COUNT 200 │                          │
 │                         │ m        load more             SCAN <cursor> …                  │                          │
 │                         │ ctrl-r   refresh               SCAN 0 …                         │                          │

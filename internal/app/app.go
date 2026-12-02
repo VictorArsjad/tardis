@@ -72,6 +72,7 @@ type Model struct {
 	nav       navStack         // the navigation stack: the keys list, then the open key (nav.go)
 	over      *overlayState    // the open overlay (the help modal), nil when none (help.go)
 	lg        logState         // the command log's hide-auto choice and selection (log.go)
+	val       valueState       // what the value pane shows of the open key (value.go)
 }
 
 // New builds the root model around an executor.
@@ -136,6 +137,10 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		return m.Flash(msg.Level, msg.Text)
 	case selectedMsg:
 		return m.selected(msg)
+	case valueOpenedMsg:
+		return m.opened(msg)
+	case valueMoreMsg:
+		return m.moved(msg)
 	case tea.KeyPressMsg:
 		switch {
 		case msg.String() == "ctrl+c": // the one key outside the keymap: it quits in every state
@@ -173,6 +178,9 @@ func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
 		return m.open()
 	case keymap.Back:
 		m.nav = m.nav.pop()
+		m = m.closeValue()
+	case keymap.ScrollDown, keymap.ScrollUp, keymap.ScrollTop, keymap.ScrollBottom, keymap.CycleFormat, keymap.ValueMore:
+		return m.valueAct(a)
 	default: // the keys list's own actions
 		var cmd tea.Cmd
 		m.keys, cmd = m.keys.Act(a)

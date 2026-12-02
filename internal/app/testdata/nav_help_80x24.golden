@@ -2,17 +2,17 @@
  Version: Redis 7.4.1           Memory:  1.00M                                  
  Role:    master                Clients: 3                                      
 ╭─ KEYS  db0 ──────────────────────────────────────────────────────────────────╮
-│ KEY ┌─ Help: keys list ───────────────────────────────────────────────┐      │
-│ alph│ KEY      ACTION                REDIS COMMAND                    │none) │
-│ user│ j/k      move selection        none                             │ (2h) │
-│ user│ g/G      jump to top / bottom  none                             │none) │
-│ zeta│ Enter    open key              none yet                         │none) │
+│ KEY                                                         TYPE   TTL       │
+│ alph┌─ Help: keys list ───────────────────────────────────────────────┐none) │
+│ user│ KEY      ACTION                REDIS COMMAND                    │ (2h) │
+│ user│ j/k      move selection        none                             │none) │
+│ zeta│ g/G      jump to top / bottom  none                             │none) │
+│     │ Enter    open key              TYPE, TTL, STRLEN, GET/GETRANGE  │      │
 │     │ /        filter keys           SCAN 0 MATCH <pattern> COUNT 200 │      │
 │     │ m        load more             SCAN <cursor> …                  │      │
 │     │ ctrl-r   refresh               SCAN 0 …                         │      │
 │     │ :        raw command           the command you type             │      │
 │     │ :db <n>  switch database       SELECT n                         │      │
-│     │ L        command log           none                             │      │
 │     │ ?        help                  none                             │      │
 │     │ :q       quit                  none                             │      │
 │     │ ctrl-c   quit                  none                             │      │

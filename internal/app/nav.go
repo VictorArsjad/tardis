@@ -14,9 +14,9 @@ import (
 // the key it shows.
 type page struct {
 	view keymap.View
-	// entry is a snapshot of the list row at the moment of Enter. The value
-	// readers (ticket 10) must read the key again from Redis, never trust it:
-	// the key may have changed type or expired since the list was loaded.
+	// entry is the list row at the moment of Enter. Opening reads the key again
+	// (TYPE and TTL) and replaces it with what Redis answered, because the key
+	// may have changed type or expired since the list was loaded.
 	entry keys.Entry
 }
 
@@ -43,14 +43,25 @@ func (s navStack) pop() navStack {
 	return s[: len(s)-1 : len(s)-1]
 }
 
+// withEntry returns the stack with its top page's entry replaced; the
+// receiver is not changed.
+func (s navStack) withEntry(e keys.Entry) navStack {
+	out := append(navStack(nil), s...)
+	out[len(out)-1].entry = e
+	return out
+}
+
 // open is Enter: push the value pane for the selected key. keys.Open decides
 // what opens; when nothing does, the command it returns says why.
 func (m Model) open() (Model, tea.Cmd) {
 	e, ok, cmd := m.keys.Open()
-	if ok {
-		m.nav = m.nav.push(page{view: keymap.ValuePane, entry: e})
+	if !ok {
+		return m, cmd
 	}
-	return m, cmd
+	m = m.closeValue() // a new generation: replies for the key shown before are dropped
+	m.val.loading = true
+	m.nav = m.nav.push(page{view: keymap.ValuePane, entry: e})
+	return m, openValue(m.exec, m.val.gen, e.Name)
 }
 
 // keysTitle is the keys pane's breadcrumb: KEYS, the database and the filter.
@@ -62,13 +73,17 @@ func (m Model) keysTitle() string {
 	return title
 }
 
-// valueTitle is the value pane's title: the open key and its type. The size,
-// TTL and format come with the value readers.
+// valueTitle is the value pane's title (VIEW-13): the open key, its type,
+// size, TTL and format once the value is read, and just the key and its type
+// until then (and for the types whose views come later).
 func (m Model) valueTitle(lay screenLayout) string {
 	if lay.focus != focusValue {
 		return "VALUE"
 	}
 	e := m.nav.top().entry
+	if m.val.str != nil {
+		return m.stringTitle(keys.EscapeName(e.Name))
+	}
 	return fmt.Sprintf("%s  (%s)", keys.EscapeName(e.Name), typeLabel(e))
 }
 
@@ -80,13 +95,18 @@ func typeLabel(e keys.Entry) string {
 }
 
 // valueBody is the value pane's content, exactly lay.bodyH lines of
-// lay.valueW cells. It is a placeholder until the value readers land: the
-// key's type and TTL, which the list already knows.
+// lay.valueW cells: the string, or for the types whose views come later a
+// placeholder with the key's type and TTL.
 func (m Model) valueBody(lay screenLayout) []string {
 	var lines []string
-	if lay.focus != focusValue {
+	switch {
+	case lay.focus != focusValue:
 		lines = []string{hintStyle.Render(" Enter opens the selected key")}
-	} else {
+	case m.val.str != nil:
+		return m.stringBody(lay)
+	case m.val.loading:
+		lines = []string{hintStyle.Render(" loading…")}
+	default:
 		e := m.nav.top().entry
 		ttl := "?"
 		if e.TTLKnown {
