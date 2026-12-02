@@ -1,6 +1,10 @@
-// Package keymap is the one table of shortcuts. The hint bar and the help
-// modal are both generated from it (HELP-2), so they cannot disagree. A later
-// ticket adds a shortcut by adding one Binding line to a table here.
+// Package keymap is the one table of shortcuts. It drives three things from
+// the same rows: routing (Match turns a key press into an Action), the hint
+// bar and the help modal (HELP-2). A row cannot exist without working routing,
+// and a key cannot work without a row; the one exception is ctrl-c, which the
+// root model handles before anything else (HardWired) so it always quits.
+// A later ticket adds a shortcut with one Binding line and one case for its
+// Action in the root model.
 package keymap
 
 import "strings"
@@ -20,83 +24,207 @@ func (v View) String() string {
 	return "keys list"
 }
 
-// Ctx is the mode a binding may depend on (HELP-3). Read-only mode joins it
-// with the write tickets.
+// Action is what a key press asks for. The root model switches on it; the
+// views receive actions, never raw key names.
+type Action int
+
+const (
+	None Action = iota
+	MoveDown
+	MoveUp
+	Top
+	Bottom
+	Open
+	Filter
+	ClearFilter
+	LoadMore
+	Refresh
+	Back
+	Command // open the `:` prompt
+	Help
+)
+
+// Ctx is the mode and the session facts a binding may depend on (HELP-3).
 type Ctx struct {
-	Filter bool // a filter is active on the keys list
+	Filter   bool // a filter is active on the keys list
+	ReadOnly bool // read-only mode: write bindings are hidden (READ-1)
+	// Caps maps a capability the server lacks to the reason (CAP-1): bindings
+	// that need it are left off the hint bar and marked unavailable in help (CAP-4).
+	Caps map[string]string
 }
 
 // Binding is one shortcut.
 type Binding struct {
-	Key   string         // as shown: "j/k", "Enter", ":db <n>"
-	Label string         // what it does, in the help modal
-	Redis string         // the Redis command(s) it sends, "none" if it sends nothing
-	Hint  string         // short label for the hint bar; empty: not shown there
-	Write bool           // changes data; hidden in read-only mode (data only for now)
-	Cap   string         // capability the server must have, empty for none (data only for now)
-	When  func(Ctx) bool // nil: always valid in its view
+	Key   string   // as shown: "j/k", "Enter", ":db <n>"
+	Label string   // what it does, in the help modal
+	Redis string   // the Redis command(s) it sends, "none" if it sends nothing
+	Hint  string   // short label for the hint bar; empty: not shown there
+	Keys  []string // key names that trigger Action (tea.KeyPressMsg.String)
+	// Action is what Keys trigger. Command is, for a `:` command, its usage
+	// ("db <n>", "q"): it is routed by the `:` prompt, not by Match.
+	Action  Action
+	Command string
+	// Unlisted rows route keys but are not shown: the second half of a row
+	// such as j/k, which lists once.
+	Unlisted bool
+	// HardWired rows are shown but handled by the root model before routing.
+	HardWired bool
+	Write     bool           // changes data; hidden in read-only mode
+	Cap       string         // capability the server must have, empty for none
+	When      func(Ctx) bool // nil: always valid in its view
 }
 
-func (b Binding) valid(c Ctx) bool { return b.When == nil || b.When(c) }
+// Row is a binding as the help modal and hint bar show it.
+type Row struct {
+	Binding
+	Unavailable string // reason the binding cannot be used here; empty if it can
+}
+
+// RedisText is the help modal's Redis column: the command, or why the
+// binding is unavailable (CAP-4).
+func (r Row) RedisText() string {
+	if r.Unavailable != "" {
+		return "unavailable here: " + r.Unavailable
+	}
+	return r.Redis
+}
 
 func filterActive(c Ctx) bool { return c.Filter }
 
 // keysList is the keys list view's table, in hint-bar order.
 var keysList = []Binding{
-	{Key: "j/k", Label: "move selection", Redis: "none", Hint: "move"},
-	{Key: "g/G", Label: "jump to top / bottom", Redis: "none"},
-	{Key: "Enter", Label: "open key", Redis: "none yet", Hint: "open"},
-	{Key: "/", Label: "filter keys", Redis: "SCAN 0 MATCH <pattern> COUNT 200", Hint: "filter"},
-	{Key: "Esc", Label: "clear the filter", Redis: "SCAN 0 COUNT 200", Hint: "clear filter", When: filterActive},
-	{Key: "m", Label: "load more", Redis: "SCAN <cursor> …"},
-	{Key: "ctrl-r", Label: "refresh", Redis: "SCAN 0 …"},
+	{Key: "j/k", Label: "move selection", Redis: "none", Hint: "move", Keys: []string{"j", "down"}, Action: MoveDown},
+	{Key: "j/k", Label: "move selection", Redis: "none", Keys: []string{"k", "up"}, Action: MoveUp, Unlisted: true},
+	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"g"}, Action: Top},
+	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"G"}, Action: Bottom, Unlisted: true},
+	{Key: "Enter", Label: "open key", Redis: "none yet", Hint: "open", Keys: []string{"enter"}, Action: Open},
+	{Key: "/", Label: "filter keys", Redis: "SCAN 0 MATCH <pattern> COUNT 200", Hint: "filter", Keys: []string{"/"}, Action: Filter},
+	{Key: "Esc", Label: "clear the filter", Redis: "SCAN 0 COUNT 200", Hint: "clear filter", Keys: []string{"esc"}, Action: ClearFilter, When: filterActive},
+	{Key: "m", Label: "load more", Redis: "SCAN <cursor> …", Keys: []string{"m"}, Action: LoadMore},
+	{Key: "ctrl-r", Label: "refresh", Redis: "SCAN 0 …", Keys: []string{"ctrl+r"}, Action: Refresh},
 }
 
 // valuePane is the value view's table.
 var valuePane = []Binding{
-	{Key: "Esc", Label: "back to the keys list", Redis: "none", Hint: "back"},
+	{Key: "Esc", Label: "back to the keys list", Redis: "none", Hint: "back", Keys: []string{"esc"}, Action: Back},
 }
 
 // global entries are valid in every view and come after the view's own.
 var global = []Binding{
-	{Key: ":", Label: "raw command", Redis: "the command you type", Hint: "command"},
-	{Key: ":db <n>", Label: "switch database", Redis: "SELECT n"},
-	{Key: "?", Label: "help", Redis: "none", Hint: "help"},
-	{Key: ":q", Label: "quit", Redis: "none", Hint: "quit"},
-	{Key: "ctrl-c", Label: "quit", Redis: "none"},
+	{Key: ":", Label: "raw command", Redis: "the command you type", Hint: "command", Keys: []string{":"}, Action: Command},
+	{Key: ":db <n>", Label: "switch database", Redis: "SELECT n", Command: "db <n>"},
+	{Key: "?", Label: "help", Redis: "none", Hint: "help", Keys: []string{"?"}, Action: Help},
+	{Key: ":q", Label: "quit", Redis: "none", Hint: "quit", Command: "q"},
+	{Key: "ctrl-c", Label: "quit", Redis: "none", Keys: []string{"ctrl+c"}, HardWired: true},
 }
 
-// For is every binding valid in view v under c: what the help modal lists.
-func For(v View, c Ctx) []Binding {
+func table(v View) []Binding {
 	own := keysList
 	if v == ValuePane {
 		own = valuePane
 	}
-	var out []Binding
-	for _, b := range append(append([]Binding(nil), own...), global...) {
-		if b.valid(c) {
-			out = append(out, b)
+	return append(append([]Binding(nil), own...), global...)
+}
+
+// state reports whether b is usable under c: hidden (write key in read-only
+// mode, or When is false), or unavailable with a reason.
+func (b Binding) state(c Ctx) (shown bool, unavailable string) {
+	if b.When != nil && !b.When(c) {
+		return false, ""
+	}
+	if b.Write && c.ReadOnly {
+		return false, ""
+	}
+	return true, c.Caps[b.Cap]
+}
+
+func rowsOf(tbl []Binding, c Ctx) []Row {
+	var out []Row
+	for _, b := range tbl {
+		if shown, why := b.state(c); shown && !b.Unlisted {
+			out = append(out, Row{b, why})
 		}
 	}
 	return out
 }
 
-// HintBindings is the subset of For that the hint bar shows.
-func HintBindings(v View, c Ctx) []Binding {
-	var out []Binding
-	for _, b := range For(v, c) {
-		if b.Hint != "" {
-			out = append(out, b)
+func matchIn(tbl []Binding, c Ctx, key string) (Action, bool) {
+	for _, b := range tbl {
+		shown, why := b.state(c)
+		if !shown || why != "" || b.HardWired {
+			continue
+		}
+		for _, k := range b.Keys {
+			if k == key {
+				return b.Action, true
+			}
+		}
+	}
+	return None, false
+}
+
+// For is every row the help modal lists for view v under c: hidden bindings
+// are dropped, unavailable ones carry their reason.
+func For(v View, c Ctx) []Row { return rowsOf(table(v), c) }
+
+// Match is the action key triggers in view v under c. It applies validity,
+// Write (READ-1) and Cap (CAP-1): a key that is hidden or unavailable does
+// not match.
+func Match(v View, c Ctx, key string) (Action, bool) { return matchIn(table(v), c, key) }
+
+// Commands are the `:` commands tardis reserves, as the prompt completes them:
+// the name, with a trailing space when it takes an argument.
+func Commands() []string {
+	var out []string
+	for _, b := range global {
+		if b.Command == "" {
+			continue
+		}
+		name, arg, _ := strings.Cut(b.Command, " ")
+		if arg != "" {
+			name += " "
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+// hintRows are the rows the hint bar can show: those with a hint that are
+// not unavailable.
+func hintRows(rs []Row) []Row {
+	var out []Row
+	for _, r := range rs {
+		if r.Hint != "" && r.Unavailable == "" {
+			out = append(out, r)
 		}
 	}
 	return out
 }
 
-// HintLine is the hint bar text: "key label" pairs, two spaces apart.
-func HintLine(v View, c Ctx) string {
-	var parts []string
-	for _, b := range HintBindings(v, c) {
-		parts = append(parts, b.Key+" "+b.Hint)
+// HintLine is the hint bar text: "key label" pairs two spaces apart. When it
+// does not fit width cells, whole entries are dropped from the end, but "?
+// help" always stays. width <= 0 means no limit.
+func HintLine(v View, c Ctx, width int) string {
+	rows := hintRows(For(v, c))
+	join := func(rs []Row) string {
+		var parts []string
+		for _, r := range rs {
+			parts = append(parts, r.Key+" "+r.Hint)
+		}
+		return strings.Join(parts, "  ")
 	}
-	return strings.Join(parts, "  ")
+	for width > 0 && len([]rune(join(rows))) > width { // keys and labels are single-width text
+		drop := -1
+		for i := len(rows) - 1; i >= 0; i-- {
+			if rows[i].Action != Help {
+				drop = i
+				break
+			}
+		}
+		if drop < 0 {
+			return ""
+		}
+		rows = append(rows[:drop:drop], rows[drop+1:]...)
+	}
+	return join(rows)
 }

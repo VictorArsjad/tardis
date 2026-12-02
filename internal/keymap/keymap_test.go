@@ -4,29 +4,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/VictorArsjad/tardis/internal/keymap"
 )
 
-func keysOf(bs []keymap.Binding) []string {
+func keysOf(rs []keymap.Row) []string {
 	var out []string
-	for _, b := range bs {
-		out = append(out, b.Key)
+	for _, r := range rs {
+		out = append(out, r.Key)
 	}
 	return out
-}
-
-func TestHELP2_HintsAreASubsetOfTheHelpRows(t *testing.T) {
-	for _, v := range []keymap.View{keymap.KeysList, keymap.ValuePane} {
-		for _, c := range []keymap.Ctx{{}, {Filter: true}} {
-			all := keymap.For(v, c)
-			help := strings.Join(keysOf(all), "\n")
-			for _, h := range keymap.HintBindings(v, c) {
-				if !strings.Contains(help, h.Key) {
-					t.Errorf("view %v ctx %+v: hint key %q is not in the help rows", v, c, h.Key)
-				}
-			}
-		}
-	}
 }
 
 func TestHELP3_OnlyKeysValidInTheViewAppear(t *testing.T) {
@@ -48,19 +36,85 @@ func TestHELP3_OnlyKeysValidInTheViewAppear(t *testing.T) {
 }
 
 func TestHELP2_HintLineIsGeneratedFromTheTable(t *testing.T) {
-	got := keymap.HintLine(keymap.KeysList, keymap.Ctx{})
+	got := keymap.HintLine(keymap.KeysList, keymap.Ctx{}, 0)
 	want := "j/k move  Enter open  / filter  : command  ? help  :q quit"
 	if got != want {
 		t.Errorf("hint line = %q, want %q", got, want)
 	}
 }
 
-func TestHELP2_EveryBindingHasKeyLabelAndRedis(t *testing.T) {
+// Every listed row names its key, label and Redis command; every row routes.
+func TestHELP2_EveryRowIsCompleteAndRoutable(t *testing.T) {
 	for _, v := range []keymap.View{keymap.KeysList, keymap.ValuePane} {
-		for _, b := range keymap.For(v, keymap.Ctx{Filter: true}) {
-			if b.Key == "" || b.Label == "" || b.Redis == "" {
-				t.Errorf("incomplete binding %+v", b)
+		for _, r := range keymap.For(v, keymap.Ctx{Filter: true}) {
+			if r.Key == "" || r.Label == "" || r.Redis == "" {
+				t.Errorf("incomplete row %+v", r.Binding)
+			}
+			if len(r.Keys) == 0 && r.Command == "" && !r.HardWired {
+				t.Errorf("row %q has no key, no command and is not hard-wired", r.Key)
 			}
 		}
+	}
+}
+
+func TestHELP2_MatchFindsTheActionOfAKeyInItsView(t *testing.T) {
+	for _, tc := range []struct {
+		v    keymap.View
+		c    keymap.Ctx
+		key  string
+		want keymap.Action
+		ok   bool
+	}{
+		{keymap.KeysList, keymap.Ctx{}, "j", keymap.MoveDown, true},
+		{keymap.KeysList, keymap.Ctx{}, "down", keymap.MoveDown, true},
+		{keymap.KeysList, keymap.Ctx{}, "enter", keymap.Open, true},
+		{keymap.KeysList, keymap.Ctx{}, "?", keymap.Help, true},
+		{keymap.KeysList, keymap.Ctx{}, "esc", keymap.None, false},
+		{keymap.KeysList, keymap.Ctx{Filter: true}, "esc", keymap.ClearFilter, true},
+		{keymap.ValuePane, keymap.Ctx{}, "esc", keymap.Back, true},
+		{keymap.ValuePane, keymap.Ctx{}, "/", keymap.None, false},
+		{keymap.ValuePane, keymap.Ctx{}, "j", keymap.None, false},
+		{keymap.KeysList, keymap.Ctx{}, "x", keymap.None, false},
+	} {
+		got, ok := keymap.Match(tc.v, tc.c, tc.key)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("Match(%v, %+v, %q) = %v, %v; want %v, %v", tc.v, tc.c, tc.key, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestHELP2_HintLineDropsWholeEntriesAndKeepsHelp(t *testing.T) {
+	full := keymap.HintLine(keymap.KeysList, keymap.Ctx{}, 0)
+	entries := strings.Split(full, "  ")
+	for w := 1; w <= len(full)+2; w++ {
+		got := keymap.HintLine(keymap.KeysList, keymap.Ctx{}, w)
+		if ansi.StringWidth(got) > w {
+			t.Errorf("width %d: %q is %d cells", w, got, ansi.StringWidth(got))
+		}
+		if got == "" {
+			continue
+		}
+		for _, e := range strings.Split(got, "  ") {
+			found := false
+			for _, f := range entries {
+				found = found || e == f
+			}
+			if !found {
+				t.Errorf("width %d: %q is not a whole entry of %q", w, e, full)
+			}
+		}
+		if w >= len("? help") && !strings.Contains(got, "? help") {
+			t.Errorf("width %d: ? help was dropped: %q", w, got)
+		}
+	}
+	if got := keymap.HintLine(keymap.KeysList, keymap.Ctx{}, 30); got != "j/k move  Enter open  ? help" {
+		t.Errorf("width 30: %q", got)
+	}
+}
+
+func TestHELP2_CommandsAreTheNamesTheColonPromptCompletes(t *testing.T) {
+	got := strings.Join(keymap.Commands(), "|")
+	if got != "db |q" {
+		t.Errorf("Commands() = %q", got)
 	}
 }

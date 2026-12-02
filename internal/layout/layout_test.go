@@ -113,3 +113,36 @@ func TestAC19_SplitTopBorderJoinsTheTwoPanesWithATee(t *testing.T) {
 		t.Errorf("cut border = %q", cut)
 	}
 }
+
+func TestFit_CutsWithAnEllipsisOrPadsToExactlyTheWidth(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		w    int
+		want string
+	}{
+		{"abc", 5, "abc  "},
+		{"abcdef", 4, "abc…"},
+		{"日本語", 5, "日本…"},
+		{"abc", 0, ""},
+		{"abc", -2, ""},
+	} {
+		if got := layout.Fit(tc.in, tc.w); got != tc.want {
+			t.Errorf("Fit(%q, %d) = %q, want %q", tc.in, tc.w, got, tc.want)
+		}
+	}
+}
+
+func TestBlock_IsExactlyHLinesOfWCells(t *testing.T) {
+	got := layout.Block([]string{"ab", "abcdef"}, 4, 4)
+	want := []string{"ab  ", "abc…", "    ", "    "}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("padded = %q", got)
+	}
+	got = layout.Block([]string{"a", "b", "c"}, 2, 2)
+	if len(got) != 2 || got[1] != "b " {
+		t.Errorf("cut = %q", got)
+	}
+	if got := layout.Block(nil, 3, 0); len(got) != 0 {
+		t.Errorf("zero rows = %q", got)
+	}
+}
