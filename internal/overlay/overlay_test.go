@@ -170,3 +170,39 @@ func TestCMD3_RetitleChangesTitleAndFooterNotTheScroll(t *testing.T) {
 		t.Errorf("\n%s", s)
 	}
 }
+
+// Virtual rows: the owner gives a count and a row function, and only the rows
+// on show are ever asked for (the command log has up to 5,000).
+func TestCMD4_VirtualRowsAreBuiltOnlyWhenVisible(t *testing.T) {
+	asked := map[int]bool{}
+	row := func(i int) string { asked[i] = true; return fmt.Sprintf("row %04d", i) }
+	b := overlay.New("Title", "foot", nil).WithHead("HEAD"+strings.Repeat(" ", 20)).WithRows(5000, row).
+		Fit(overlay.Rect{W: 60, H: 14}, overlay.Rect{W: 60, H: 14})
+	out := ansi.Strip(b.Render(bg(60, 14), false))
+	if !strings.Contains(out, "row 0000") || strings.Contains(out, "row 0020") {
+		t.Fatalf("start:\n%s", out)
+	}
+	if len(asked) > 14 {
+		t.Errorf("%d rows built for a 14-line screen", len(asked))
+	}
+	b = b.Reveal(4999)
+	if out := ansi.Strip(b.Render(bg(60, 14), false)); !strings.Contains(out, "row 4999") || strings.Contains(out, "row 0000") {
+		t.Errorf("end:\n%s", out)
+	}
+	if len(asked) > 40 {
+		t.Errorf("%d rows built in all", len(asked))
+	}
+}
+
+// Keep remembers a row that must be in view: it is applied at every Fit, so a
+// rebuilt box (new content, new size) lands on it without a second step.
+func TestCMD2_KeepScrollsToTheRowAtFit(t *testing.T) {
+	b := box(30).Keep(25).Fit(overlay.Rect{W: 60, H: 14}, overlay.Rect{W: 60, H: 14})
+	if out := ansi.Strip(b.Render(bg(60, 14), false)); !strings.Contains(out, "line 25") || strings.Contains(out, "line 00") {
+		t.Errorf("\n%s", out)
+	}
+	next := box(30).Keep(26).ScrollLike(b).Fit(overlay.Rect{W: 60, H: 14}, overlay.Rect{W: 60, H: 14})
+	if out := ansi.Strip(next.Render(bg(60, 14), false)); !strings.Contains(out, "line 26") || !strings.Contains(out, "line 20") {
+		t.Errorf("a kept row already near the view moves it no further than needed:\n%s", out)
+	}
+}
