@@ -504,3 +504,21 @@ func TestVIEW10_JSONViewEscapesRawControlBytes(t *testing.T) {
 }
 
 func topOf(m tea.Model) string { top, _ := borders(m); return top }
+
+func TestVIEW10_TextAndJSONViewsEscapeC1AndBidiRunes(t *testing.T) {
+	for name, raw := range map[string]string{
+		"text": "a\u0085b\u009b[2J \u202etxt\u2028",
+		"json": "[\"a\u0085b\u009b[2J \u202etxt\u2028\"]",
+	} {
+		m, _, _ := openAt(t, stringDB(raw), 80, 24)
+		out := rawScreen(m)
+		for _, c := range []string{"\u0085", "\u009b", "\u202e", "\u2028"} {
+			if strings.Contains(out, c) {
+				t.Errorf("%s: %U reached the screen", name, []rune(c)[0])
+			}
+		}
+		if !strings.Contains(screen(m), `\u009b`) {
+			t.Errorf("%s: the escape is not shown:\n%s", name, screen(m))
+		}
+	}
+}
