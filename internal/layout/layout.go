@@ -66,3 +66,15 @@ func TopBorder(width int, paint func(...string) string, titles ...string) string
 	b.WriteString(paint(edge + strings.Repeat("─", width-1-used) + "╮"))
 	return b.String()
 }
+
+// SplitTopBorder is TopBorder for a frame of two panes: the left pane's inner
+// width is leftW cells, a ┬ sits over the divider, and each pane has its own
+// titles. Titles that do not fit are cut inside their own pane.
+func SplitTopBorder(width, leftW int, paint func(...string) string, left, right []string) string {
+	if width < leftW+3 || leftW < 1 {
+		return TopBorder(width, paint, append(append([]string(nil), left...), right...)...)
+	}
+	l := ansi.Cut(TopBorder(leftW+2, paint, left...), 0, leftW+1) // without its closing corner
+	r := ansi.Cut(TopBorder(width-leftW-1, paint, right...), 1, width-leftW-1)
+	return l + paint("┬") + r
+}

@@ -10,6 +10,7 @@ import (
 var (
 	headStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("241"))
 	selStyle  = lipgloss.NewStyle().Reverse(true)
+	dimSel    = lipgloss.NewStyle().Reverse(true).Faint(true)
 )
 
 // View draws exactly h lines of w cells.
@@ -33,7 +34,11 @@ func (m Model) View() string {
 		}
 		row := pad(line(EscapeName(it.name), typ, ttl), m.w)
 		if i == m.sel {
-			row = selStyle.Render(row)
+			if m.dim {
+				row = dimSel.Render(row)
+			} else {
+				row = selStyle.Render(row)
+			}
 		}
 		lines = append(lines, row)
 	}

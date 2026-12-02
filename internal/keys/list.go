@@ -80,6 +80,7 @@ func (s scan) restart() scan {
 type viewport struct {
 	sel, top int
 	w, h     int
+	dim      bool // another pane has the focus
 }
 
 func (v viewport) rows() int { return max(1, v.h-1) }
@@ -219,6 +220,28 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 		flashes = append(flashes, notify(flash.Warn, CappedText))
 	}
 	return m, tea.Batch(flashes...)
+}
+
+// Entry is what the list knows about one key, for a view that opens it.
+type Entry struct {
+	Name        string // raw bytes, what Redis is sent
+	Type        string // data type, "" while unknown
+	TTL         int64
+	TTLKnown    bool
+	Unsupported bool // a type tardis lists but cannot open
+}
+
+// Selected is the key under the selection, if the list has one.
+func (m Model) Selected() (Entry, bool) {
+	it, ok := m.current()
+	return Entry{it.name, it.typ, it.ttl, it.ttlKnown, it.unsupported}, ok
+}
+
+// Dimmed returns the list with its selection drawn dim (another pane has the
+// focus) or bright.
+func (m Model) Dimmed(dim bool) Model {
+	m.dim = dim
+	return m
 }
 
 // current is the selected item, if the list has one.

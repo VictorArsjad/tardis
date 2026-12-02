@@ -97,3 +97,19 @@ func TestHELP5_TopBorder(t *testing.T) {
 		})
 	}
 }
+
+func TestAC19_SplitTopBorderJoinsTheTwoPanesWithATee(t *testing.T) {
+	plain := func(s ...string) string { return strings.Join(s, " ") }
+	got := layout.SplitTopBorder(30, 10, plain, []string{"KEYS"}, []string{"user:1", "hi"})
+	want := "╭─ KEYS ───┬─ user:1 ── hi ──╮"
+	if got != want {
+		t.Errorf("SplitTopBorder = %q, want %q", got, want)
+	}
+	if w := ansi.StringWidth(got); w != 30 {
+		t.Errorf("width = %d", w)
+	}
+	cut := layout.SplitTopBorder(20, 10, plain, []string{"KEYS-LONG-TITLE"}, []string{"abcdefghijkl"})
+	if ansi.StringWidth(cut) != 20 || !strings.Contains(cut, "┬") || !strings.HasSuffix(cut, "╮") {
+		t.Errorf("cut border = %q", cut)
+	}
+}
