@@ -35,7 +35,9 @@ services:
       - "no"
       - "--save"
       - ""
-    volumes: ["./certs:/certs:ro"]
+    # TARDIS_TEST_CERTS is set by the Makefile (a per-user cache shared by all
+    # checkouts); a direct `docker compose` run falls back to test/certs.
+    volumes: ["${TARDIS_TEST_CERTS:-./certs}:/certs:ro"]
     ports: ["127.0.0.1:16380:6380"]
     healthcheck:
       <<: *health
