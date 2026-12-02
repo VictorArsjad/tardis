@@ -165,3 +165,39 @@ func TestVIEW3_AFailedReadIsAnError(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+// STRLEN said small, then the string grew before GET: the reply may be far
+// over PageSize. Only the first PageSize bytes are kept, shown as a window of
+// the real length, and m continues with GETRANGE.
+func TestVIEW2_AStringThatGrewAfterSTRLENIsCutToOneWindow(t *testing.T) {
+	grown := strings.Repeat("x", value.PageSize+4000)
+	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": "tiny"}}
+	f, ctx := setup(t, ks)
+	f.ScriptFunc("GET", func([]any) executor.Reply { return executor.Reply{Value: grown} })
+	f.ScriptFunc("GETRANGE", func(args []any) executor.Reply {
+		return executor.Reply{Value: grown[value.PageSize:]}
+	})
+	s := *value.Open(ctx, f, "k").Str
+	if len(s.Data) != value.PageSize || s.Size != int64(len(grown)) || !s.Paged() || !s.More() {
+		t.Fatalf("window: len %d size %d paged %v more %v", len(s.Data), s.Size, s.Paged(), s.More())
+	}
+	if s.RangeText() != "0-65535" {
+		t.Errorf("range = %s", s.RangeText())
+	}
+	n := len(f.Records())
+	next, err := s.Next(ctx, f, "k")
+	if err != nil || strings.Join(sent(f)[n:], "") != "GETRANGE k 65536 131071" || len(next.Data) != 4000 {
+		t.Errorf("next: %v %v len %d", err, sent(f)[n:], len(next.Data))
+	}
+}
+
+// An empty first window of a string STRLEN called large means the key
+// vanished or shrank between the two: it is gone, not a 0--1 window.
+func TestVIEW12_AnEmptyWindowOfANonEmptyStringMeansTheKeyIsGone(t *testing.T) {
+	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": strings.Repeat("x", value.PageSize+1)}}
+	f, ctx := setup(t, ks)
+	f.ScriptFunc("GETRANGE", func([]any) executor.Reply { return executor.Reply{Value: ""} })
+	if o := value.Open(ctx, f, "k"); !o.Gone || o.Str != nil {
+		t.Errorf("opened = %+v", o)
+	}
+}

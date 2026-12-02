@@ -5,6 +5,7 @@
 package value
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -82,9 +83,29 @@ func Open(ctx context.Context, exec executor.Executor, key string) Opened {
 	case r.Value == nil:
 		o.Gone = true // it expired or was deleted after TYPE
 	default:
-		o.Str = &String{Size: size, Data: bytesOf(r.Value)}
+		o.Str = windowOf(size, bytesOf(r.Value))
+		if o.Str == nil {
+			o.Gone = true // STRLEN counted bytes and the read found none: it vanished or shrank
+		}
 	}
 	return o
+}
+
+// windowOf is the first window of a string STRLEN counted size bytes of, from
+// a reply of data. A GET reply is the whole string as it is now, which may be
+// longer than STRLEN said (the string grew in between): it is cut to PageSize
+// and its real length is the size, so the rest pages in with m. An empty reply
+// for a string STRLEN called non-empty is nil.
+func windowOf(size int64, data []byte) *String {
+	switch {
+	case len(data) == 0 && size > 0:
+		return nil
+	case len(data) > PageSize: // only a GET can be this long
+		return &String{Size: int64(len(data)), Data: bytes.Clone(data[:PageSize])} // a copy, so the rest of the reply can be freed
+	case size <= PageSize: // a whole GET: its length is the truth
+		return &String{Size: int64(len(data)), Data: data}
+	}
+	return &String{Size: size, Data: data}
 }
 
 // ErrEnd is what Next returns when no bytes follow.

@@ -522,3 +522,20 @@ func TestVIEW10_TextAndJSONViewsEscapeC1AndBidiRunes(t *testing.T) {
 		}
 	}
 }
+
+func TestVIEW12_AWindowThatComesBackEmptyFlashesGoneAndGoesBack(t *testing.T) {
+	m, f := startKeys(t, stringDB(strings.Repeat("x", value.PageSize+1)))
+	f.ScriptFunc("GETRANGE", func(args []any) executor.Reply {
+		if fmt.Sprint(args[1]) == "k" {
+			return executor.Reply{Value: ""} // the key vanished after STRLEN
+		}
+		return executor.Reply{Value: "abc"}
+	})
+	m = press(t, m, "enter")
+	if top, _ := borders(m); !strings.Contains(top, "key k no longer exists") || strings.Contains(top, "--1") {
+		t.Errorf("border = %q", top)
+	}
+	if !strings.Contains(screen(m), "KEY ") {
+		t.Errorf("not back on the list:\n%s", screen(m))
+	}
+}
