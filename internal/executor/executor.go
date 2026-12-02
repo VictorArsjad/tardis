@@ -341,8 +341,8 @@ func redact(args []any, secret string) []string {
 	switch strings.ToUpper(parts[0]) {
 	case "AUTH":
 		hide(1, len(parts))
-	case "HELLO": // HELLO [protover [AUTH user pass] [SETNAME name]]: walk the options, so a SETNAME value that reads AUTH is a value
-		for i := 2; i < len(parts); {
+	case "HELLO": // HELLO [protover [AUTH user pass] [SETNAME name]]: walk the options from the first argument (a protover is skipped as any other word), so a SETNAME value that reads AUTH is a value
+		for i := 1; i < len(parts); {
 			switch strings.ToUpper(parts[i]) {
 			case "AUTH":
 				hide(i+1, 2)

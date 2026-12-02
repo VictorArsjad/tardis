@@ -250,6 +250,9 @@ func TestCMD6_RedactsEverySecretBearingCommand(t *testing.T) {
 		{[]any{"HELLO", 3, "SETNAME", "AUTH", "AUTH", "bob", "hunter2"}, "HELLO 3 SETNAME AUTH AUTH *** ***"},
 		{[]any{"HELLO", 3, "AUTH", "bob", "hunter2", "SETNAME", "x"}, "HELLO 3 AUTH *** *** SETNAME x"},
 		{[]any{"HELLO", 3, "AUTH", "bob"}, "HELLO 3 AUTH ***"},
+		// No protover: the options start at the first argument.
+		{[]any{"HELLO", "AUTH", "u", "hunter2"}, "HELLO AUTH *** ***"},
+		{[]any{"hello", "auth", "u", "hunter2", "SETNAME", "x"}, "hello auth *** *** SETNAME x"},
 		// ACL SETUSER: password and hash rules (>pw <pw #hash !hash); the rest stays.
 		{[]any{"ACL", "SETUSER", "bob", "on", ">hunter2", "<old", "#abc123", "!def456", "~key:*", "+@read"}, "ACL SETUSER bob on *** *** *** *** ~key:* +@read"},
 		{[]any{"acl", "setuser", "bob", "resetpass", ">hunter2"}, "acl setuser bob resetpass ***"},
