@@ -23,7 +23,10 @@ const refreshEvery = 5 * time.Second
 type (
 	refreshTickMsg time.Time
 	flashTickMsg   time.Time
-	refreshedMsg   struct{ info, dbsize executor.Result }
+	refreshedMsg   struct {
+		info, dbsize executor.Result
+		once         bool // do not re-arm the refresh tick: it was not started by one
+	}
 )
 
 type headerState struct {
@@ -40,13 +43,19 @@ func newHeaderState() headerState { return headerState{} }
 func (m Model) dialogOpen() bool { return m.hdr.dialog }
 
 // refresh sends INFO and DBSIZE as auto commands in one pipeline.
-func (m Model) refresh() tea.Cmd {
+func (m Model) refresh() tea.Cmd { return m.refreshCmd(false) }
+
+// refreshOnce is refresh outside the tick chain (after `:db`), so the chain is
+// not doubled.
+func (m Model) refreshOnce() tea.Cmd { return m.refreshCmd(true) }
+
+func (m Model) refreshCmd(once bool) tea.Cmd {
 	return func() tea.Msg {
 		rs := m.exec.Pipeline(context.Background(), []executor.Cmd{
 			{Args: []any{"INFO"}, Auto: true},
 			{Args: []any{"DBSIZE"}, Auto: true},
 		})
-		return refreshedMsg{rs[0], rs[1]}
+		return refreshedMsg{rs[0], rs[1], once}
 	}
 }
 
@@ -87,7 +96,10 @@ func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
 	case refreshedMsg:
 		var err error
 		m.hdr.state, err = m.hdr.state.Apply(msg.info, msg.dbsize)
-		cmds := []tea.Cmd{m.nextRefresh()}
+		var cmds []tea.Cmd
+		if !msg.once {
+			cmds = append(cmds, m.nextRefresh())
+		}
 		if err != nil {
 			var c tea.Cmd
 			m, c = m.Flash(flash.Warn, err.Error())
@@ -140,14 +152,14 @@ func (m Model) headerView() string {
 		if mark != "" {
 			mark = " " + mark
 		}
-		line := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.opts.DB))
+		line := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.db))
 		return ansi.Truncate(line, max(m.w-ansi.StringWidth(mark), 0), "…") + mark
 	}
 	budget := m.w // columns for the left block
 	if mark != "" {
 		budget -= headerGap + ansi.StringWidth(mark)
 	}
-	left := m.hdr.state.Rows(m.opts.Addr, m.opts.DB, budget)
+	left := m.hdr.state.Rows(m.opts.Addr, m.db, budget)
 	for i, row := range left {
 		// Rows cannot cut its second column; this holds on a very narrow screen.
 		left[i] = headerStyle.Render(ansi.Truncate(row, budget, "…"))

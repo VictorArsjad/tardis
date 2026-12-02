@@ -71,3 +71,12 @@ func TestGolden_KeysList(t *testing.T) {
 		})
 	}
 }
+
+// Golden 80x24 screen with the `:` prompt open on the hint bar's line, the
+// command bar still under it (RAW-1).
+func TestGolden_CommandPrompt80x24(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	m, _ := startKeys(t, &db{names: []string{"session:1042", "user:1042"}})
+	m = press(t, m, ":", "d", "b", " ", "2")
+	testkit.Golden(t, "testdata/prompt_80x24.golden", screen(m)+"\n")
+}

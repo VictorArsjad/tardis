@@ -118,6 +118,12 @@ func press(t *testing.T, m tea.Model, keys ...string) tea.Model {
 			msg = tea.KeyPressMsg{Code: tea.KeyDown}
 		case "enter":
 			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+		case "esc":
+			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
+		case "tab":
+			msg = tea.KeyPressMsg{Code: tea.KeyTab}
+		case "backspace":
+			msg = tea.KeyPressMsg{Code: tea.KeyBackspace}
 		default:
 			r := []rune(k)[0]
 			msg = tea.KeyPressMsg{Code: r, Text: k}
@@ -309,7 +315,7 @@ func TestKEYS7_UnsupportedTypesLabelledAndFlashOnEnter(t *testing.T) {
 	if b := topBorder(m); !strings.Contains(b, "ℹ mod has an unsupported type") {
 		t.Errorf("Enter on a module key should flash in the top border: %q", b)
 	}
-	if hint := lastLines(screen(m), 2); !strings.Contains(hint, "q quit") {
+	if hint := lastLines(screen(m), 2); !strings.Contains(hint, ":q quit") {
 		t.Errorf("the flash must not replace the hint bar: %q", hint)
 	}
 }

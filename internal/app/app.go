@@ -45,7 +45,7 @@ func (realClock) Tick(d time.Duration, fn func(time.Time) tea.Msg) tea.Cmd {
 // Options are the session facts the root model displays.
 type Options struct {
 	Addr string
-	DB   int // selected database, shown in the header (AC-1)
+	DB   int // database selected at start; the model tracks later `:db` switches
 
 	// Clock is the source of time and ticks. Nil uses the real one; tests pass
 	// their own so no test waits on real time.
@@ -60,6 +60,8 @@ type Model struct {
 	last *executor.Record // last recorded command, nil before the first reply
 	hdr  headerState      // header values, refresh pause and flash queue (header.go)
 	keys keys.Model       // the keys list, drawn as the frame's body
+	db   int              // selected database, shown in the header and the top border
+	cmd  Prompt           // the `:` prompt (command.go); while open it takes the hint bar's line
 }
 
 // New builds the root model around an executor.
@@ -67,7 +69,7 @@ func New(exec executor.Executor, opts Options) Model {
 	if opts.Clock == nil {
 		opts.Clock = realClock{}
 	}
-	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec)}
+	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec), db: opts.DB, cmd: NewPrompt(":", completeCommand)}
 	return m.resize(defaultWidth, defaultHeight)
 }
 
@@ -121,11 +123,18 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, cmd
 	case flash.Message:
 		return m.Flash(msg.Level, msg.Text)
+	case selectedMsg:
+		return m.selected(msg)
 	case tea.KeyPressMsg:
-		switch msg.String() {
-		case "q", "ctrl+c":
+		switch {
+		case msg.String() == "ctrl+c":
 			m.keys.Stop()
 			return m, tea.Quit
+		case m.cmd.Active(): // the prompt owns every other key while it is open
+			return m.promptKey(msg)
+		case msg.String() == ":":
+			m.cmd = m.cmd.Open()
+			return m, nil
 		}
 	}
 	m.keys, cmd = m.keys.Update(msg) // everything else is the keys list's
@@ -141,11 +150,20 @@ func (m Model) View() tea.View {
 func (m Model) render() string {
 	hdr := m.headerView()
 	// The two lines after the frame are the bars that barRows counts.
-	parts := []string{m.frame(m.frameHeight(hdr)), " " + hintStyle.Render("q quit"), " " + cmdStyle.Render(m.commandBar())}
+	parts := []string{m.frame(m.frameHeight(hdr)), " " + m.hintBar(), " " + cmdStyle.Render(m.commandBar())}
 	if hdr != "" {
 		parts = append([]string{hdr}, parts...)
 	}
 	return strings.Join(parts, "\n")
+}
+
+// hintBar is the line above the command bar: the open prompt, or the hints.
+// The full keymap-driven hint bar comes with ticket 08.
+func (m Model) hintBar() string {
+	if m.cmd.Active() {
+		return m.cmd.View()
+	}
+	return hintStyle.Render(": command  :q quit")
 }
 
 func (m Model) commandBar() string {
