@@ -56,11 +56,12 @@ func Forbidden(line string) bool {
 	return ForbiddenArgs(args)
 }
 
-// ForbiddenIn returns the command line of every record NFR-10 forbids.
+// ForbiddenIn returns the command line of every record NFR-10 forbids. A
+// refused record was never sent, so it is not a violation.
 func ForbiddenIn(recs []Record) []string {
 	var out []string
 	for _, r := range recs {
-		if Forbidden(r.Full()) {
+		if !r.Refused && Forbidden(r.Full()) {
 			out = append(out, r.Display())
 		}
 	}

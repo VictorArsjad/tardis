@@ -4,6 +4,7 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -46,6 +47,9 @@ type Record struct {
 	// pipeline's total latency (one round trip), so a log must not sum them.
 	Latency time.Duration
 	Auto    bool
+	// Refused marks a command tardis did not send (Refuse): OK is false, Err is
+	// the reason, and Items and Latency are zero.
+	Refused bool
 	// Pipeline is shared by the records of one pipeline (one round trip);
 	// 0 means the command was sent alone.
 	Pipeline int
@@ -87,6 +91,13 @@ type Executor interface {
 	// refuses, the database stays as it was and the Result carries the error.
 	Select(ctx context.Context, db int) Result
 	Records() []Record
+	// Refuse records c as a command tardis refused to send (RAW-5, ticket 19):
+	// nothing reaches Redis. The record is a failed one marked Refused, with
+	// reason as its Err. It counts as the user's last command, so the command
+	// bar shows it (CMD-1), and it stays in the log (CMD-2). Its arguments are
+	// redacted like any other (CMD-6): a refused CONFIG SET requirepass must
+	// not leak the password.
+	Refuse(c Cmd, reason string) Record
 	// LastUser is the newest record that is not Auto: the command bar shows it.
 	LastUser() (Record, bool)
 }
@@ -100,6 +111,7 @@ type recorder struct {
 	pipes  int
 	user   Record // newest non-Auto record
 	hasUsr bool
+	now    func() time.Time // nil: time.Now; tests stamp records with their own
 }
 
 // LastUser returns the newest record whose command the user caused.
@@ -135,7 +147,7 @@ func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) R
 	secret := r.secret
 	r.mu.Unlock()
 	rec := Record{
-		Time:     time.Now(),
+		Time:     r.stamp(),
 		args:     redact(c.Args, secret),
 		Pipeline: pipe,
 		OK:       rep.Err == nil,
@@ -146,6 +158,35 @@ func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) R
 	if rep.Err != nil {
 		rec.Err = mask(rep.Err.Error(), secret)
 	}
+	return r.store(rec, rep)
+}
+
+// Refuse records c as not sent (see Executor.Refuse).
+func (r *recorder) Refuse(c Cmd, reason string) Record {
+	r.mu.Lock()
+	secret := r.secret
+	r.mu.Unlock()
+	rec := Record{
+		Time:    r.stamp(),
+		args:    redact(c.Args, secret),
+		Err:     mask(reason, secret),
+		Auto:    c.Auto,
+		Refused: true,
+	}
+	return r.store(rec, Reply{Err: errors.New(rec.Err)}).Record
+}
+
+func (r *recorder) stamp() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
+}
+
+// store puts rec in the ring and, when the user caused it, in the command bar's slot.
+func (r *recorder) store(rec Record, rep Reply) Result {
 	r.mu.Lock()
 	if !rec.Auto {
 		r.user, r.hasUsr = rec, true
@@ -190,16 +231,49 @@ func countItems(v any) int {
 	}
 }
 
-// redact renders args as strings with the session secret masked and AUTH
-// arguments hidden.
+// redact renders args as strings with the session secret masked and every
+// credential argument hidden: AUTH's, HELLO ... AUTH user pass, MIGRATE ...
+// AUTH pass / AUTH2 user pass, and the value of CONFIG SET requirepass or
+// masterauth (a refused CONFIG SET is still logged).
 func redact(args []any, secret string) []string {
 	parts := make([]string, len(args))
 	for i, a := range args {
 		parts[i] = mask(fmt.Sprint(a), secret)
 	}
-	if len(parts) > 0 && strings.EqualFold(parts[0], "AUTH") {
-		for i := 1; i < len(parts); i++ {
+	hide := func(from, n int) {
+		for i := from; i < from+n && i < len(parts); i++ {
 			parts[i] = "***"
+		}
+	}
+	if len(parts) == 0 {
+		return parts
+	}
+	switch strings.ToUpper(parts[0]) {
+	case "AUTH":
+		hide(1, len(parts))
+	case "HELLO":
+		for i := 1; i < len(parts); i++ {
+			if strings.EqualFold(parts[i], "AUTH") {
+				hide(i+1, 2)
+				break
+			}
+		}
+	case "MIGRATE": // the key names after KEYS are data, not options
+		for i := 1; i < len(parts) && !strings.EqualFold(parts[i], "KEYS"); i++ {
+			switch strings.ToUpper(parts[i]) {
+			case "AUTH":
+				hide(i+1, 1)
+			case "AUTH2":
+				hide(i+1, 2)
+			}
+		}
+	case "CONFIG":
+		if len(parts) > 2 && strings.EqualFold(parts[1], "SET") {
+			for i := 2; i+1 < len(parts); i += 2 {
+				if n := strings.ToLower(parts[i]); n == "requirepass" || n == "masterauth" {
+					hide(i+1, 1)
+				}
+			}
 		}
 	}
 	return parts

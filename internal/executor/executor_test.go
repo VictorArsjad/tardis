@@ -209,3 +209,53 @@ func TestNFR10_ForbiddenArgs(t *testing.T) {
 		t.Error("Forbidden(string) must agree with ForbiddenArgs")
 	}
 }
+
+// Refuse records a command that was not sent (ticket 19 calls it): it is a
+// user-caused record, failed, marked Refused, with the reason as its error.
+func TestCMD2_RefuseRecordsACommandThatWasNotSent(t *testing.T) {
+	f := executor.NewFake(t)
+	rec := f.Refuse(executor.Cmd{Args: []any{"KEYS", "user:*"}}, "use SCAN 0 MATCH user:*")
+	if rec.OK || !rec.Refused || rec.Err != "use SCAN 0 MATCH user:*" || rec.Full() != "KEYS user:*" || rec.Auto {
+		t.Errorf("record = %+v", rec)
+	}
+	if got := f.Records(); len(got) != 1 || !got[0].Refused {
+		t.Errorf("Records() = %+v", got)
+	}
+	if last, ok := f.LastUser(); !ok || !last.Refused {
+		t.Errorf("a refused command is the user's last command: %+v %v", last, ok)
+	}
+	// NewFake's cleanup would fail the test if KEYS counted as sent (NFR-10).
+}
+
+func TestCMD6_RedactsEverySecretBearingCommand(t *testing.T) {
+	f := executor.NewFake(t)
+	for _, tc := range []struct {
+		args []any
+		want string
+	}{
+		{[]any{"AUTH", "hunter2"}, "AUTH ***"},
+		{[]any{"auth", "bob", "hunter2"}, "auth *** ***"},
+		{[]any{"HELLO", 3, "AUTH", "bob", "hunter2", "SETNAME", "x"}, "HELLO 3 AUTH *** *** SETNAME x"},
+		{[]any{"HELLO", 3}, "HELLO 3"},
+		{[]any{"MIGRATE", "h", 6379, "k", 0, 1000, "AUTH", "hunter2"}, "MIGRATE h 6379 k 0 1000 AUTH ***"},
+		{[]any{"MIGRATE", "h", 6379, "", 0, 1000, "AUTH2", "bob", "hunter2", "KEYS", "AUTH", "b"}, "MIGRATE h 6379  0 1000 AUTH2 *** *** KEYS AUTH b"},
+		{[]any{"CONFIG", "SET", "masterauth", "hunter2"}, "CONFIG SET masterauth ***"},
+		{[]any{"config", "set", "maxmemory", "1", "RequirePass", "hunter2"}, "config set maxmemory 1 RequirePass ***"},
+		{[]any{"CONFIG", "GET", "masterauth"}, "CONFIG GET masterauth"},
+	} {
+		rec := f.Refuse(executor.Cmd{Args: tc.args}, "refused")
+		if rec.Full() != tc.want || rec.Display() != tc.want || strings.Contains(rec.Full(), "hunter2") {
+			t.Errorf("%v: Full %q Display %q, want %q", tc.args, rec.Full(), rec.Display(), tc.want)
+		}
+	}
+}
+
+func TestCMD2_FakeStampsRecordsFromItsClock(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
+	at := time.Date(2026, 5, 1, 10, 41, 2, 0, time.Local)
+	f.SetNow(func() time.Time { return at })
+	if got := f.Do(context.Background(), executor.Cmd{Args: []any{"PING"}}).Record.Time; !got.Equal(at) {
+		t.Errorf("time = %v", got)
+	}
+}

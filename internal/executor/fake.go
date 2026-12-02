@@ -93,3 +93,11 @@ func (f *Fake) Pipeline(_ context.Context, cmds []Cmd) []Result {
 func (f *Fake) Select(ctx context.Context, db int) Result {
 	return f.Do(ctx, Cmd{Args: []any{"SELECT", db}})
 }
+
+// SetNow makes the Fake stamp its records with fn instead of the wall clock,
+// so a screen showing the time (the command log) can be a golden.
+func (f *Fake) SetNow(fn func() time.Time) {
+	f.recorder.mu.Lock()
+	f.recorder.now = fn
+	f.recorder.mu.Unlock()
+}
