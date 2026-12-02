@@ -113,3 +113,24 @@ func TestRAW2_ClosedPromptIgnoresKeys(t *testing.T) {
 		t.Errorf("text %q, result %+v", p.Text(), res)
 	}
 }
+
+func TestKEYS4_OpenWithPrefillsTheTextAndKeepsTheHistory(t *testing.T) {
+	p := app.NewPrompt("/").Open()
+	p, _ = keys(p, "a", "b", "enter")
+	p = p.OpenWith("user:*")
+	if !p.Active() || p.Text() != "user:*" || p.View() != "/user:*█" {
+		t.Fatalf("active=%v text=%q view=%q", p.Active(), p.Text(), p.View())
+	}
+	p, _ = keys(p, "backspace", "x")
+	if p.Text() != "user:x" {
+		t.Errorf("text = %q, want the prefill to be editable", p.Text())
+	}
+	p, _ = keys(p, "ctrl+u", "up")
+	if p.Text() != "ab" {
+		t.Errorf("up = %q, want the history to survive OpenWith", p.Text())
+	}
+	p, _ = keys(p, "down")
+	if p.Text() != "" { // the draft was the empty line after ctrl-u
+		t.Errorf("down = %q", p.Text())
+	}
+}

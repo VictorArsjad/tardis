@@ -66,6 +66,14 @@ func (p Prompt) Open() Prompt {
 	return p
 }
 
+// OpenWith shows the prompt with text already in it, to edit (the filter
+// prompt starts from the current filter). Otherwise it is Open.
+func (p Prompt) OpenWith(text string) Prompt {
+	p = p.Open()
+	p.text = text
+	return p
+}
+
 // Active reports whether the prompt is open and so owns the key presses.
 func (p Prompt) Active() bool { return p.open }
 
