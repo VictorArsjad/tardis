@@ -3,6 +3,7 @@ package app_test
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,17 +38,53 @@ func numbered(n int) []string {
 	return out
 }
 
+func (d *db) typeOf(n string) string {
+	if t, ok := d.types[n]; ok {
+		return t
+	}
+	return "string"
+}
+
+// globMatch understands the patterns the tests send: "", "*x*", "x*" and a
+// plain name.
+func globMatch(pat, name string) bool {
+	switch {
+	case pat == "":
+		return true
+	case strings.HasPrefix(pat, "*") && strings.HasSuffix(pat, "*") && len(pat) > 1:
+		return strings.Contains(name, pat[1:len(pat)-1])
+	case strings.HasSuffix(pat, "*"):
+		return strings.HasPrefix(name, pat[:len(pat)-1])
+	}
+	return name == pat
+}
+
 func (d *db) install(f *executor.Fake) {
 	scriptServer(f)
 	f.ScriptFunc("SCAN", func(args []any) executor.Reply {
 		cur, _ := strconv.Atoi(fmt.Sprint(args[1]))
-		count, _ := strconv.Atoi(fmt.Sprint(args[3]))
+		count, match, typ := 0, "", ""
+		for i := 2; i+1 < len(args); i += 2 {
+			switch fmt.Sprint(args[i]) {
+			case "COUNT":
+				count, _ = strconv.Atoi(fmt.Sprint(args[i+1]))
+			case "MATCH":
+				match = fmt.Sprint(args[i+1])
+			case "TYPE":
+				typ = fmt.Sprint(args[i+1])
+			}
+		}
+		// The scripted keyspace pages over d.names; MATCH and TYPE then drop
+		// keys from a page, as Redis does (only *x*, x* and exact patterns).
 		end := min(cur+count, len(d.names))
 		page := []any{}
 		if d.dups && cur > 0 {
 			page = append(page, d.names[cur-1])
 		}
 		for _, n := range d.names[cur:end] {
+			if typ != "" && d.typeOf(n) != typ || !globMatch(match, n) {
+				continue
+			}
 			page = append(page, n)
 		}
 		next := "0"
@@ -55,6 +92,12 @@ func (d *db) install(f *executor.Fake) {
 			next = strconv.Itoa(end)
 		}
 		return executor.Reply{Value: []any{next, page}}
+	})
+	f.ScriptFunc("EXISTS", func(args []any) executor.Reply {
+		if slices.Contains(d.names, fmt.Sprint(args[1])) {
+			return executor.Reply{Value: int64(1)}
+		}
+		return executor.Reply{Value: int64(0)}
 	})
 	f.ScriptFunc("TYPE", func(args []any) executor.Reply {
 		if t, ok := d.types[fmt.Sprint(args[1])]; ok {
