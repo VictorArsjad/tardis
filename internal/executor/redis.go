@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -12,9 +13,16 @@ import (
 // Redis is the real executor, backed by go-redis v9.
 type Redis struct {
 	recorder
-	clientMu sync.Mutex // guards client, which Select replaces
+	selectMu sync.Mutex // held for a whole Select
+	clientMu sync.Mutex // guards client and retired, which Select replaces
 	client   *redis.Client
 	timeout  time.Duration
+	retired  []*retiredClient
+}
+
+type retiredClient struct {
+	c *redis.Client
+	t *time.Timer
 }
 
 // NewRedis wraps a go-redis client. Redis owns it; call Close when done.
@@ -22,7 +30,17 @@ func NewRedis(client *redis.Client) *Redis {
 	return &Redis{client: client, timeout: DefaultTimeout}
 }
 
-func (r *Redis) Close() error { return r.current().Close() }
+// Close closes the client in use and every retired one, and stops their timers.
+func (r *Redis) Close() error {
+	r.clientMu.Lock()
+	defer r.clientMu.Unlock()
+	for _, rc := range r.retired {
+		rc.t.Stop()
+		rc.c.Close()
+	}
+	r.retired = nil
+	return r.client.Close()
+}
 
 func (r *Redis) Do(ctx context.Context, c Cmd) Result {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
@@ -66,9 +84,17 @@ func normalise(v any, err error) Reply {
 // client's options (every pooled connection selects it when it is dialled). If
 // Redis refuses (index out of range), the old client stays.
 //
-// The old client is closed once calls that started before the swap must have
-// ended (the executor's timeout), so none of them fails mid-flight.
+// Selects run one at a time (selectMu is held for the whole call), so the
+// client in use after concurrent Selects is the one of the last SELECT
+// recorded.
+//
+// The replaced client is retired, not closed: calls that started before the
+// swap may still be using it. Every call is bounded by r.timeout, so a retired
+// client is idle after one timeout; a timer closes it then. Close stops the
+// timers and closes whatever is left.
 func (r *Redis) Select(ctx context.Context, db int) Result {
+	r.selectMu.Lock()
+	defer r.selectMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	opts := *r.current().Options()
@@ -83,10 +109,18 @@ func (r *Redis) Select(ctx context.Context, db int) Result {
 		return res
 	}
 	r.clientMu.Lock()
-	old := r.client
+	defer r.clientMu.Unlock()
+	rc := &retiredClient{c: r.client}
+	rc.t = time.AfterFunc(r.timeout, func() {
+		r.clientMu.Lock()
+		defer r.clientMu.Unlock()
+		if i := slices.Index(r.retired, rc); i >= 0 { // Close may have taken it
+			r.retired = slices.Delete(r.retired, i, i+1)
+			rc.c.Close()
+		}
+	})
+	r.retired = append(r.retired, rc)
 	r.client = next
-	r.clientMu.Unlock()
-	time.AfterFunc(r.timeout, func() { old.Close() })
 	return res
 }
 
