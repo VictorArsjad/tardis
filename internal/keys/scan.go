@@ -15,18 +15,43 @@ import (
 func loadPage(ctx context.Context, ex executor.Executor, req scanReq) tea.Cmd {
 	gen, cursor, room, auto, seen := req.gen, req.cursor, req.room, req.auto, req.seen
 	return func() tea.Msg {
+		var pinned *item
+		var missing string
+		// The first page of a filter that is one plain key name asks EXISTS
+		// first (KEYS-11): the answer comes before the SCAN, which may take
+		// many pages to reach the key.
+		if name := req.filter.exact(); name != "" && cursor == "0" {
+			res := ex.Do(ctx, executor.Cmd{Args: []any{"EXISTS", name}, Auto: auto})
+			if res.Err != nil {
+				if ctx.Err() != nil {
+					return PageMsg{gen: gen, canceled: true}
+				}
+				return PageMsg{gen: gen, err: fmt.Errorf("EXISTS failed: %w", res.Err)}
+			}
+			if n, _ := res.Value.(int64); n > 0 {
+				if it := describe(ctx, ex, []string{name}); len(it) == 1 {
+					pinned = &it[0]
+					seen = map[string]struct{}{name: {}} // SCAN will return it too
+					for k := range req.seen {
+						seen[k] = struct{}{}
+					}
+				}
+			} else {
+				missing = name
+			}
+		}
 		var names []string
 		for range maxEmptyPages {
 			if ctx.Err() != nil {
 				return PageMsg{gen: gen, canceled: true}
 			}
-			res := ex.Do(ctx, executor.Cmd{Args: []any{"SCAN", cursor, "COUNT", scanCount}, Auto: auto})
+			res := ex.Do(ctx, executor.Cmd{Args: req.filter.scanArgs(cursor), Auto: auto})
 			if res.Err != nil {
-				return PageMsg{gen: gen, err: res.Err}
+				return PageMsg{gen: gen, err: fmt.Errorf("SCAN failed: %w", res.Err)}
 			}
 			next, got, err := parseScan(res.Value)
 			if err != nil {
-				return PageMsg{gen: gen, err: err}
+				return PageMsg{gen: gen, err: fmt.Errorf("SCAN failed: %w", err)}
 			}
 			cursor, names = next, got
 			if len(names) > 0 || cursor == "0" {
@@ -38,10 +63,13 @@ func loadPage(ctx context.Context, ex executor.Executor, req scanReq) tea.Cmd {
 		}
 		sparse := len(names) == 0 && cursor != "0" // maxEmptyPages empty pages in a row
 		names = unseen(names, seen)
+		if pinned != nil {
+			room-- // the pinned key takes one place
+		}
 		if len(names) > room {
 			names = names[:max(0, room)]
 		}
-		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, names), sparse: sparse}
+		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, names), sparse: sparse, pinned: pinned, missing: missing}
 	}
 }
 
