@@ -32,11 +32,9 @@ var supported = map[string]bool{"string": true, "hash": true, "list": true, "set
 type PageMsg struct {
 	gen    int
 	items  []item
-	pinned *item // the exact key EXISTS found (KEYS-11), first page only
-	// missing is the name EXISTS said is not there.
-	missing string
-	cursor  string
-	err     error
+	exact  exactResult // the first page's answer about an exact name (KEYS-11)
+	cursor string
+	err    error
 	// canceled: the walk was stopped (ctrl-r, quit); sparse: it gave up after
 	// maxEmptyPages empty pages and the user should press m.
 	canceled, sparse bool
@@ -138,10 +136,14 @@ func (m Model) Start() (Model, tea.Cmd) { return m.load(true) }
 // Restart drops the loaded keys and starts a new walk from cursor 0, as a
 // background load: the root model calls it when the database changes, and the
 // command bar keeps showing what the user did (the SELECT).
-func (m Model) Restart() (Model, tea.Cmd) {
+func (m Model) Restart() (Model, tea.Cmd) { return m.rescan(true) }
+
+// rescan starts a new walk from cursor 0 with the same filter and the
+// selection at the top; auto marks the load as background.
+func (m Model) rescan(auto bool) (Model, tea.Cmd) {
 	m.scan = m.scan.restart()
 	m.sel, m.top = 0, 0
-	return m.load(true)
+	return m.load(auto)
 }
 
 // load starts a page; auto marks it as background, otherwise the user caused it.
@@ -188,12 +190,14 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 		return m, notify(flash.Error, p.err.Error())
 	}
 	var flashes []tea.Cmd
-	if p.pinned != nil && len(m.items) == 0 {
-		m.seen[p.pinned.name] = struct{}{}
-		m.items = append(m.items, *p.pinned)
-	}
-	if p.missing != "" {
-		flashes = append(flashes, notify(flash.Info, fmt.Sprintf("key %s does not exist (EXISTS → 0)", EscapeName(p.missing))))
+	switch p.exact.kind {
+	case exactPinned: // only a first page has one, so the list is empty
+		m.seen[p.exact.it.name] = struct{}{}
+		m.items = append(m.items, p.exact.it)
+	case exactMissing:
+		flashes = append(flashes, notify(flash.Info, fmt.Sprintf("key %s does not exist (EXISTS → 0)", EscapeName(p.exact.it.name))))
+	case exactWrongType:
+		flashes = append(flashes, notify(flash.Info, fmt.Sprintf("key %s exists but is a %s", EscapeName(p.exact.it.name), p.exact.it.typ)))
 	}
 	for _, it := range p.items {
 		if _, dup := m.seen[it.name]; dup {
@@ -249,9 +253,7 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 		}
 		return m.ClearFilter()
 	case "ctrl+r":
-		m.scan = m.scan.restart()
-		m.sel, m.top = 0, 0
-		return m.load(false)
+		return m.rescan(false)
 	case "enter":
 		if it, ok := m.current(); ok && it.unsupported {
 			return m, notify(flash.Info, fmt.Sprintf("%s has an unsupported type; tardis cannot open it", EscapeName(it.name)))

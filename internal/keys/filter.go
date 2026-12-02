@@ -77,10 +77,8 @@ func (m Model) Filter() string { return m.filter.raw }
 // SetFilter applies text as the filter and restarts the list from cursor 0
 // (an empty text clears it). The returned command loads the first page.
 func (m Model) SetFilter(text string) (Model, tea.Cmd) {
-	m.scan = m.scan.restart()
 	m.filter = parseFilter(strings.TrimSpace(text))
-	m.sel, m.top = 0, 0
-	return m.load(false)
+	return m.rescan(false)
 }
 
 // ClearFilter drops the filter and restarts the unfiltered scan.

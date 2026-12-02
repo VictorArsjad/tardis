@@ -256,24 +256,114 @@ func TestKEYS4_ClearingTheFilterRestartsUnfiltered(t *testing.T) {
 	}
 }
 
-func TestKEYS10_FilterWorksWithNonUTF8Names(t *testing.T) {
-	m, f := started(t, world{names: []string{"bin\xff1", "plain"}, exist: map[string]bool{"bin\xff1": true}})
-	m, got, _ := setFilter(m, f, "bin\xff")
-	if !eq(got, "EXISTS bin\xff", "SCAN 0 MATCH *bin\xff* COUNT 200") {
+func TestKEYS11_PinRespectsTheTypeTerm(t *testing.T) {
+	w := world{
+		names: []string{"user", "user:1"},
+		types: map[string]string{"user": "hash", "user:1": "hash"},
+		exist: map[string]bool{"user": true},
+	}
+	t.Run("other type: no pin, a flash says what it is", func(t *testing.T) {
+		m, f := started(t, w)
+		m, got, fl := setFilter(m, f, "type:string user")
+		if !eq(got, "EXISTS user", "SCAN 0 MATCH *user* COUNT 200 TYPE string") {
+			t.Fatalf("sent %v", got)
+		}
+		if out := text(m); strings.Contains(out, "user ") {
+			t.Errorf("a hash must not be pinned under type:string:\n%s", out)
+		}
+		want := flash.Message{Level: flash.Info, Text: "key user exists but is a hash"}
+		if len(fl) != 1 || fl[0] != want {
+			t.Errorf("flashes = %v, want [%v]", fl, want)
+		}
+	})
+	t.Run("same type: pinned", func(t *testing.T) {
+		m, f := started(t, w)
+		m, _, fl := setFilter(m, f, "type:hash user")
+		if rows := strings.Split(text(m), "\n"); !strings.Contains(rows[1], "user ") || len(fl) != 0 {
+			t.Errorf("row 1 = %q, flashes %v", rows[1], fl)
+		}
+	})
+}
+
+func TestKEYS11_KeyGoneBeforeTypeIsTreatedAsMissing(t *testing.T) {
+	for name, typ := range map[string]string{"TYPE none": "none", "empty TYPE": ""} {
+		t.Run(name, func(t *testing.T) {
+			m, f := started(t, world{exist: map[string]bool{"user": true}, types: map[string]string{"user": typ}})
+			f.ScriptFunc("TYPE", func([]any) executor.Reply {
+				if typ == "" {
+					return executor.Reply{Err: fmt.Errorf("gone")}
+				}
+				return executor.Reply{Value: typ}
+			})
+			m, _, fl := setFilter(m, f, "user")
+			want := flash.Message{Level: flash.Info, Text: "key user does not exist (EXISTS → 0)"}
+			if len(fl) != 1 || fl[0] != want {
+				t.Errorf("flashes = %v, want [%v]", fl, want)
+			}
+			if out := text(m); strings.Contains(out, "user") {
+				t.Errorf("a vanished key must not be pinned:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestKEYS10_FilterPinsANonUTF8NameOnce(t *testing.T) {
+	const name = "bin\xff1"
+	m, f := started(t, world{names: []string{"bin\xff1", "plain"}, exist: map[string]bool{name: true}})
+	m, got, _ := setFilter(m, f, name)
+	if !eq(got, "EXISTS "+name, "SCAN 0 MATCH *"+name+"* COUNT 200") {
 		t.Fatalf("raw bytes must be sent: %q", got)
 	}
-	if out := text(m); !strings.Contains(out, `bin\xff1`) {
-		t.Errorf("name should be escaped on screen:\n%s", out)
+	out := text(m)
+	if rows := strings.Split(out, "\n"); !strings.Contains(rows[1], `bin\xff1`) {
+		t.Errorf("the name should be pinned, escaped, on row 1:\n%s", out)
+	}
+	if n := strings.Count(out, `bin\xff1`); n != 1 {
+		t.Errorf("name listed %d times, want once (SCAN returns it too):\n%s", n, out)
+	}
+}
+
+// A page that is late is dropped whole: its pin and its flash never show.
+func TestKEYS11_LatePageOfAnOlderFilterShowsNeitherPinNorFlash(t *testing.T) {
+	for name, older := range map[string]string{"pin": "aa", "flash": "ghost"} {
+		t.Run(name, func(t *testing.T) {
+			m, f := started(t, world{names: []string{"aa", "zz"}, exist: map[string]bool{"aa": true}})
+			m, cmdA := m.SetFilter(older)
+			late := cmdA() // A's reply is in flight...
+			m, cmdB := m.SetFilter("zz")
+			m, _ = settle(m, cmdB) // ...B settles first...
+			m, c := m.Update(late) // ...then A arrives.
+			if c != nil {
+				if _, ok := c().(flash.Message); ok {
+					t.Error("the late page flashed")
+				}
+			}
+			if out := text(m); strings.Contains(out, "aa") || !strings.Contains(out, "zz") {
+				t.Errorf("late pin shows:\n%s", out)
+			}
+			_ = f
+		})
 	}
 }
 
 func TestKEYS9_CapStillAppliesWithAFilter(t *testing.T) {
+	m, fl := cappedWith(t, "k*", "")
+	_ = m
+	if len(fl) != 1 || fl[0].Level != flash.Warn || fl[0].Text != keys.CappedText {
+		t.Errorf("flashes = %v", fl)
+	}
+}
+
+// cappedWith lists filter over one SCAN reply of MaxKeys+50 names; exact, when
+// not empty, is a name that exists.
+func cappedWith(t *testing.T, filter, exact string) (keys.Model, []flash.Message) {
+	t.Helper()
 	names := make([]string, keys.MaxKeys+50)
 	for i := range names {
 		names[i] = "k" + strconv.Itoa(i)
 	}
 	f := executor.NewFake(t)
-	world{}.install(f)
+	world{exist: map[string]bool{exact: exact != ""}}.install(f)
 	f.ScriptFunc("SCAN", func([]any) executor.Reply {
 		page := make([]any, len(names))
 		for i, n := range names {
@@ -281,9 +371,22 @@ func TestKEYS9_CapStillAppliesWithAFilter(t *testing.T) {
 		}
 		return executor.Reply{Value: []any{"9", page}}
 	})
-	m, c := keys.New(f).Resize(80, 12).SetFilter("k*")
-	_, fl := settle(m, c)
-	if len(fl) != 1 || fl[0].Level != flash.Warn || fl[0].Text != keys.CappedText {
+	m, c := keys.New(f).Resize(80, 12).SetFilter(filter)
+	return settle(m, c)
+}
+
+func TestKEYS9_PinCountsTowardTheCapAndIsListedOnce(t *testing.T) {
+	m, fl := cappedWith(t, "k5", "k5")
+	if len(fl) != 1 || fl[0].Text != keys.CappedText {
 		t.Errorf("flashes = %v", fl)
+	}
+	rows := strings.Split(text(m), "\n")
+	if !strings.Contains(rows[1], "k5 ") || !strings.Contains(rows[2], "k0 ") || !strings.Contains(rows[6], "k4 ") || !strings.Contains(rows[7], "k6 ") {
+		t.Errorf("k5 should be pinned once, SCAN order after it:\n%s", strings.Join(rows, "\n"))
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
+	last := strings.Join(strings.Split(text(m), "\n"), "\n")
+	if !strings.Contains(last, "k9999 ") || strings.Contains(last, "k10000 ") {
+		t.Errorf("the list must hold exactly MaxKeys (last key k9999: the pin plus 9999 SCAN names):\n%s", last)
 	}
 }
