@@ -539,3 +539,31 @@ func TestVIEW12_AWindowThatComesBackEmptyFlashesGoneAndGoesBack(t *testing.T) {
 		t.Errorf("not back on the list:\n%s", screen(m))
 	}
 }
+
+// NFR-4: memory stays flat because m replaces the window. The first row on
+// screen after each m is at the new window's offset, and nothing of the old
+// window is left (an m that appended would still start at 000000).
+func TestNFR4_MReplacesTheWindowSoTheFirstRowIsTheNewOffset(t *testing.T) {
+	big := strings.Repeat("a", value.PageSize) + strings.Repeat("b", value.PageSize) + "ccc"
+	m, _, _ := openAt(t, stringDB(big), 80, 24)
+	m = press(t, m, "f", "f") // text -> json (not JSON) -> hex
+	if !strings.Contains(screen(m), "000000  61 61 61") {
+		t.Fatalf("first window in hex:\n%s", screen(m))
+	}
+	m = press(t, m, "m")
+	rows := bodyLines(m)
+	if !strings.HasPrefix(rows[0], "010000  62 62 62") {
+		t.Errorf("first row after one m = %q", rows[0])
+	}
+	if out := screen(m); strings.Contains(out, "000000  61") || strings.Contains(out, " 61 61 61") {
+		t.Errorf("the first window is still there:\n%s", out)
+	}
+	m = press(t, m, "G") // the last row of the window: still the second window's
+	if rows := bodyLines(m); !strings.HasPrefix(rows[len(rows)-1], "01fff0  62") {
+		t.Errorf("last row of the second window = %q", rows[len(rows)-1])
+	}
+	m = press(t, m, "m")
+	if rows := bodyLines(m); !strings.HasPrefix(rows[0], "020000  63 63 63") || rows[1] != "" {
+		t.Errorf("first row after the second m = %q", rows[0])
+	}
+}

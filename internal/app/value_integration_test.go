@@ -40,14 +40,14 @@ func filterTo(t *testing.T, m tea.Model, name string) tea.Model {
 
 // AC-10, string part (VIEW-2, NFR-4): a 100 MB string opens with one bounded
 // GETRANGE and pages with m, and the process's memory stays flat. What is
-// measured: the live Go heap (HeapAlloc after a GC) and the heap the runtime
-// holds from the OS (HeapSys), as growth since before the key was opened. A
-// 100 MB value read whole would grow both by 100 MB or more; paging grows them
-// by about a window (64 KB), plus the decoded lines. The limit is half of
-// NFR-3's 30 MB. The process RSS is logged too, but not asserted: under -race
-// the detector's shadow memory dominates it.
+// measured: the growth of HeapInuse (after a GC) since before the key was
+// opened, over the open and 20 m presses. A 100 MB value read whole, or pages
+// that add up, would grow it by 100 MB or more. HeapSys is not asserted: the
+// runtime keeps and returns spans on its own schedule, so it is noise. The
+// process RSS and live heap are logged only: under -race the detector's shadow
+// memory dominates the RSS.
 func TestAC10_HundredMegabyteStringOpensAndPagesWithFlatMemory(t *testing.T) {
-	const size = 100 << 20
+	const size, pages = 100 << 20, 20
 	ctx := context.Background()
 	key := valueKey(t, "AC10", "big")
 	c := rawClient(t, 0)
@@ -75,7 +75,7 @@ func TestAC10_HundredMegabyteStringOpensAndPagesWithFlatMemory(t *testing.T) {
 	if !strings.Contains(top, fmt.Sprintf("GETRANGE 0-65535 of %d", size)) {
 		t.Fatalf("title = %q\n%s", top, screen(m))
 	}
-	for i := 1; i <= 5; i++ {
+	for i := 1; i <= pages; i++ {
 		m = press(t, m, "m")
 		want := fmt.Sprintf("GETRANGE %d-%d of %d", i*value.PageSize, (i+1)*value.PageSize-1, size)
 		if top, _ := borders(m); !strings.Contains(top, want) {
@@ -86,16 +86,22 @@ func TestAC10_HundredMegabyteStringOpensAndPagesWithFlatMemory(t *testing.T) {
 	runtime.GC()
 	var after runtime.MemStats
 	runtime.ReadMemStats(&after)
-	const limit = 15 << 20
+	// Growth of the in-use heap (spans holding objects, after a GC): the
+	// first window and the pages after it, 20 m presses in all. The value is
+	// 100 MB; one window is 64 KB and its lines a few times that.
+	const limit = 4 << 20
+	inuse := int64(after.HeapInuse) - int64(before.HeapInuse)
 	live := int64(after.HeapAlloc) - int64(before.HeapAlloc)
-	sys := int64(after.HeapSys) - int64(before.HeapSys)
-	t.Logf("opened and paged a %d MB string: live heap %+d KB, heap from the OS %+d KB, RSS %d -> %d KB", size>>20, live>>10, sys>>10, rssBefore, rssKB())
-	if live > limit || sys > limit {
-		t.Errorf("memory grew with the value: live heap %+d KB, heap from the OS %+d KB (limit %d KB)", live>>10, sys>>10, limit>>10)
+	t.Logf("opened a %d MB string and pressed m %d times: HeapInuse %+d KB, live heap %+d KB, RSS %d -> %d KB", size>>20, pages, inuse>>10, live>>10, rssBefore, rssKB())
+	if inuse > limit {
+		t.Errorf("memory grew with the value: HeapInuse %+d KB over %d pages (limit %d KB)", inuse>>10, pages, limit>>10)
 	}
 
 	for _, r := range ex.Records() {
 		fields := strings.Fields(r.Display())
+		if len(fields) == 0 {
+			continue
+		}
 		switch fields[0] {
 		case "GET":
 			if strings.Contains(r.Display(), key) {
