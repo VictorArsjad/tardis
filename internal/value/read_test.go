@@ -2,6 +2,7 @@ package value_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -25,25 +26,57 @@ func sent(f *executor.Fake) []string {
 	return out
 }
 
+func open(t *testing.T, ctx context.Context, f *executor.Fake, key string) value.Opened {
+	t.Helper()
+	o, err := value.Open(ctx, f, key)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	return o
+}
+
+// bytesOf is the window's text-format lines joined: the string's bytes for
+// the ASCII values these tests use.
+func bytesOf(w value.Window) string {
+	lines, _ := w.Lines(value.Text)
+	return strings.Join(lines, "\n")
+}
+
 func TestVIEW1_OpenAsksTypeTTLAndSizeBeforeReadingAnything(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": "hello"}, TTLs: map[string]int64{"k": 60}}
 	f, ctx := setup(t, ks)
-	o := value.Open(ctx, f, "k")
+	o := open(t, ctx, f, "k")
 	if got := strings.Join(sent(f), " | "); got != "TYPE k | TTL k | STRLEN k | GET k" {
 		t.Errorf("sent %s", got)
 	}
-	if o.Err != nil || o.Gone || o.Type != "string" || o.TTL != 60 {
-		t.Fatalf("opened = %+v", o)
+	if o.Info != (value.Info{Type: "string", TTL: 60}) || o.Info.Gone() {
+		t.Fatalf("info = %+v", o.Info)
 	}
-	if o.Str.Size != 5 || string(o.Str.Data) != "hello" || o.Str.Paged() || o.Str.More() {
-		t.Errorf("string = %+v", o.Str)
+	if o.Window.Title() != "STRLEN 5" || bytesOf(o.Window) != "hello" || o.Window.More() || o.Window.Empty() {
+		t.Errorf("window = %q %q", o.Window.Title(), bytesOf(o.Window))
+	}
+}
+
+func TestVIEW1_ProbeIsTheTypeAndTTLPipelineAlone(t *testing.T) {
+	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": "v"}, TTLs: map[string]int64{"k": 9}}
+	f, ctx := setup(t, ks)
+	info, err := value.Probe(ctx, f, "k")
+	if err != nil || info != (value.Info{Type: "string", TTL: 9}) {
+		t.Errorf("Probe = %+v, %v", info, err)
+	}
+	if got := strings.Join(sent(f), " | "); got != "TYPE k | TTL k" {
+		t.Errorf("sent %s", got)
+	}
+	f.Script("TTL", executor.Reply{Err: errString("LOADING")}, 0)
+	if _, err := value.Probe(ctx, f, "k"); err == nil {
+		t.Error("a failed TTL must be an error")
 	}
 }
 
 func TestVIEW2_TypeAndTTLShareOnePipeline(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": "v"}}
 	f, ctx := setup(t, ks)
-	value.Open(ctx, f, "k")
+	open(t, ctx, f, "k")
 	recs := f.Records()
 	if recs[0].Pipeline == 0 || recs[0].Pipeline != recs[1].Pipeline {
 		t.Errorf("TYPE and TTL pipelines: %d, %d", recs[0].Pipeline, recs[1].Pipeline)
@@ -59,25 +92,24 @@ func TestVIEW3_AStringOverTheThresholdIsPreviewedWithGETRANGENeverGET(t *testing
 	big := strings.Repeat("x", value.PageSize+1)
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": big}}
 	f, ctx := setup(t, ks)
-	o := value.Open(ctx, f, "k")
+	w := open(t, ctx, f, "k").Window
 	if got := strings.Join(sent(f), " | "); got != "TYPE k | TTL k | STRLEN k | GETRANGE k 0 65535" {
 		t.Errorf("sent %s", got)
 	}
-	s := o.Str
-	if len(s.Data) != value.PageSize || s.Size != int64(value.PageSize+1) || !s.Paged() || !s.More() || s.Start != 0 {
-		t.Errorf("window: start %d len %d size %d", s.Start, len(s.Data), s.Size)
+	if w.Title() != "GETRANGE 0-65535 of 65537" || !w.More() || len(bytesOf(w)) != value.PageSize {
+		t.Errorf("window: %s, %d bytes", w.Title(), len(bytesOf(w)))
 	}
 }
 
 func TestVIEW3_AStringOfExactlyTheThresholdIsReadWholeWithGET(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": strings.Repeat("x", value.PageSize)}}
 	f, ctx := setup(t, ks)
-	o := value.Open(ctx, f, "k")
+	w := open(t, ctx, f, "k").Window
 	if got := sent(f); got[len(got)-1] != "GET k" {
 		t.Errorf("sent %v", got)
 	}
-	if o.Str.Paged() || o.Str.More() {
-		t.Errorf("string = %+v", o.Str)
+	if w.More() || !strings.HasPrefix(w.Title(), "STRLEN ") {
+		t.Errorf("window = %s more %v", w.Title(), w.More())
 	}
 }
 
@@ -89,25 +121,36 @@ func TestVIEW3_NextReplacesTheWindowWithTheFollowingRangeAndStopsAtTheEnd(t *tes
 	}
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": b.String()}}
 	f, ctx := setup(t, ks)
-	s := *value.Open(ctx, f, "k").Str
+	w := open(t, ctx, f, "k").Window
 	n := len(f.Records())
 
-	s, err := s.Next(ctx, f, "k")
+	w, err := w.Next(ctx, f, "k")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(sent(f)[n:], " | "); got != "GETRANGE k 65536 131071" {
 		t.Errorf("sent %s", got)
 	}
-	if s.Start != 65536 || len(s.Data) != 65536 || !s.More() || string(s.Data[:3]) != b.String()[65536:65539] {
-		t.Errorf("second window: start %d len %d", s.Start, len(s.Data))
+	if w.Title() != "GETRANGE 65536-131071 of 131082" || !w.More() || bytesOf(w) != b.String()[65536:131072] {
+		t.Errorf("second window: %s", w.Title())
 	}
-	s, _ = s.Next(ctx, f, "k")
-	if s.Start != 131072 || len(s.Data) != 10 || s.More() {
-		t.Errorf("last window: start %d len %d more %v", s.Start, len(s.Data), s.More())
+	w, _ = w.Next(ctx, f, "k")
+	if w.Title() != "GETRANGE 131072-131081 of 131082" || w.More() || bytesOf(w) != b.String()[131072:] {
+		t.Errorf("last window: %s more %v", w.Title(), w.More())
 	}
-	if string(s.Data) != b.String()[131072:] {
-		t.Error("last window has the wrong bytes")
+	if _, err := w.Next(ctx, f, "k"); !errors.Is(err, value.ErrEnd) {
+		t.Errorf("Next at the end = %v, want ErrEnd", err)
+	}
+}
+
+func TestVIEW3_NextAfterTheStringShrankIsTheEnd(t *testing.T) {
+	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": strings.Repeat("x", value.PageSize+10)}}
+	f, ctx := setup(t, ks)
+	w := open(t, ctx, f, "k").Window
+	ks.Values["k"] = "short" // nothing is left at offset 65536
+	w, err := w.Next(ctx, f, "k")
+	if !errors.Is(err, value.ErrEnd) || w.More() || w.Title() != "STRLEN 65536" {
+		t.Errorf("window %s more %v err %v", w.Title(), w.More(), err)
 	}
 }
 
@@ -115,16 +158,29 @@ func TestVIEW3_BinaryBytesSurviveTheRead(t *testing.T) {
 	raw := "\x00\xff\xfe\x80abc"
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": raw}}
 	f, ctx := setup(t, ks)
-	if got := string(value.Open(ctx, f, "k").Str.Data); got != raw {
-		t.Errorf("data = %q", got)
+	w := open(t, ctx, f, "k").Window
+	if w.Detect() != value.Hex {
+		t.Errorf("Detect = %v", w.Detect())
+	}
+	lines, _ := w.Lines(value.Hex)
+	if !strings.Contains(lines[0], "00 ff fe 80 61 62 63") {
+		t.Errorf("hex = %q", lines[0])
+	}
+}
+
+func TestVIEW1_AnEmptyStringIsAnEmptyWindow(t *testing.T) {
+	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": ""}}
+	f, ctx := setup(t, ks)
+	if w := open(t, ctx, f, "k").Window; !w.Empty() || w.Title() != "STRLEN 0" {
+		t.Errorf("window = %v %s", w.Empty(), w.Title())
 	}
 }
 
 func TestVIEW12_AKeyThatIsGoneIsReportedNotRead(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"k"}, Types: map[string]string{"k": "none"}}
 	f, ctx := setup(t, ks)
-	o := value.Open(ctx, f, "k")
-	if !o.Gone || o.Err != nil {
+	o := open(t, ctx, f, "k")
+	if !o.Info.Gone() || o.Window != nil {
 		t.Errorf("opened = %+v", o)
 	}
 	if got := strings.Join(sent(f), " | "); got != "TYPE k | TTL k" {
@@ -136,7 +192,7 @@ func TestVIEW12_AKeyThatExpiresBetweenSizeAndReadIsGone(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": "v"}}
 	f, ctx := setup(t, ks)
 	f.ScriptFunc("GET", func([]any) executor.Reply { return executor.Reply{} }) // nil bulk reply
-	if o := value.Open(ctx, f, "k"); !o.Gone {
+	if o := open(t, ctx, f, "k"); !o.Info.Gone() || o.Window != nil {
 		t.Errorf("opened = %+v", o)
 	}
 }
@@ -144,8 +200,8 @@ func TestVIEW12_AKeyThatExpiresBetweenSizeAndReadIsGone(t *testing.T) {
 func TestVIEW9_OtherTypesAreReportedWithoutReadingTheValue(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"h"}, Types: map[string]string{"h": "hash"}, TTLs: map[string]int64{"h": 30}}
 	f, ctx := setup(t, ks)
-	o := value.Open(ctx, f, "h")
-	if o.Type != "hash" || o.TTL != 30 || o.Str != nil {
+	o := open(t, ctx, f, "h")
+	if o.Info != (value.Info{Type: "hash", TTL: 30}) || o.Window != nil {
 		t.Errorf("opened = %+v", o)
 	}
 	if got := strings.Join(sent(f), " | "); got != "TYPE h | TTL h" {
@@ -157,14 +213,10 @@ func TestVIEW3_AFailedReadIsAnError(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": "v"}}
 	f, ctx := setup(t, ks)
 	f.Script("STRLEN", executor.Reply{Err: errString("LOADING")}, 0)
-	if o := value.Open(ctx, f, "k"); o.Err == nil || !strings.Contains(o.Err.Error(), "LOADING") {
-		t.Errorf("opened = %+v", o)
+	if _, err := value.Open(ctx, f, "k"); err == nil || !strings.Contains(err.Error(), "LOADING") {
+		t.Errorf("err = %v", err)
 	}
 }
-
-type errString string
-
-func (e errString) Error() string { return string(e) }
 
 // STRLEN said small, then the string grew before GET: the reply may be far
 // over PageSize. Only the first PageSize bytes are kept, shown as a window of
@@ -177,17 +229,14 @@ func TestVIEW2_AStringThatGrewAfterSTRLENIsCutToOneWindow(t *testing.T) {
 	f.ScriptFunc("GETRANGE", func(args []any) executor.Reply {
 		return executor.Reply{Value: grown[value.PageSize:]}
 	})
-	s := *value.Open(ctx, f, "k").Str
-	if len(s.Data) != value.PageSize || s.Size != int64(len(grown)) || !s.Paged() || !s.More() {
-		t.Fatalf("window: len %d size %d paged %v more %v", len(s.Data), s.Size, s.Paged(), s.More())
-	}
-	if s.RangeText() != "0-65535" {
-		t.Errorf("range = %s", s.RangeText())
+	w := open(t, ctx, f, "k").Window
+	if len(bytesOf(w)) != value.PageSize || w.Title() != "GETRANGE 0-65535 of 69536" || !w.More() {
+		t.Fatalf("window: %s, %d bytes, more %v", w.Title(), len(bytesOf(w)), w.More())
 	}
 	n := len(f.Records())
-	next, err := s.Next(ctx, f, "k")
-	if err != nil || strings.Join(sent(f)[n:], "") != "GETRANGE k 65536 131071" || len(next.Data) != 4000 {
-		t.Errorf("next: %v %v len %d", err, sent(f)[n:], len(next.Data))
+	next, err := w.Next(ctx, f, "k")
+	if err != nil || strings.Join(sent(f)[n:], "") != "GETRANGE k 65536 131071" || next.Title() != "GETRANGE 65536-69535 of 69536" {
+		t.Errorf("next: %v %v", err, sent(f)[n:])
 	}
 }
 
@@ -197,7 +246,11 @@ func TestVIEW12_AnEmptyWindowOfANonEmptyStringMeansTheKeyIsGone(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": strings.Repeat("x", value.PageSize+1)}}
 	f, ctx := setup(t, ks)
 	f.ScriptFunc("GETRANGE", func([]any) executor.Reply { return executor.Reply{Value: ""} })
-	if o := value.Open(ctx, f, "k"); !o.Gone || o.Str != nil {
+	if o := open(t, ctx, f, "k"); !o.Info.Gone() || o.Window != nil {
 		t.Errorf("opened = %+v", o)
 	}
 }
+
+type errString string
+
+func (e errString) Error() string { return string(e) }

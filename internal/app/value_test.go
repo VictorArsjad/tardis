@@ -409,7 +409,7 @@ func TestVIEW1_TheValueIsEscapedBeforeItIsDrawn(t *testing.T) {
 
 func TestVIEW1_AnEmptyStringSaysSo(t *testing.T) {
 	m, _, _ := openAt(t, stringDB(""), 80, 24)
-	if !strings.Contains(screen(m), "(empty string)") {
+	if !strings.Contains(screen(m), "(empty)") {
 		t.Errorf("screen:\n%s", screen(m))
 	}
 }

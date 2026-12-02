@@ -29,7 +29,7 @@ func TestVIEW10_DetectPicksTheFormatTheValueOpensIn(t *testing.T) {
 		{"tabs and newlines are text", "a\tb\r\nc", value.Text},
 		{"json with a non-utf-8 string is hex", "{\"a\":\"\xff\"}", value.Hex},
 	} {
-		if got := value.Detect([]byte(tc.in), false); got != tc.want {
+		if got := value.Detect([]byte(tc.in)); got != tc.want {
 			t.Errorf("%s: Detect(%q) = %v, want %v", tc.name, tc.in, got, tc.want)
 		}
 	}
@@ -40,19 +40,19 @@ func TestVIEW10_DetectPicksTheFormatTheValueOpensIn(t *testing.T) {
 func TestVIEW10_ACuttedRuneAtAWindowEdgeDoesNotFlipToHex(t *testing.T) {
 	whole := []byte("aé→✓b") // é is 2 bytes, → and ✓ are 3
 	for cut := 1; cut < len(whole); cut++ {
-		if got := value.Detect(whole[:cut], true); got != value.Text {
+		if got := value.DetectWindow(whole[:cut]); got != value.Text {
 			t.Errorf("window ending at byte %d: %v, want text", cut, got)
 		}
-		if got := value.Detect(whole[cut:], true); got != value.Text {
+		if got := value.DetectWindow(whole[cut:]); got != value.Text {
 			t.Errorf("window starting at byte %d: %v, want text", cut, got)
 		}
 	}
 	// A whole value is not forgiven: the same bytes are invalid on their own.
-	if got := value.Detect(whole[:2], false); got != value.Hex {
+	if got := value.Detect(whole[:2]); got != value.Hex {
 		t.Errorf("whole value ending mid-rune = %v, want hex", got)
 	}
 	// Binary stays binary in the middle of a window.
-	if got := value.Detect([]byte("ab\xffcd"), true); got != value.Hex {
+	if got := value.DetectWindow([]byte("ab\xffcd")); got != value.Hex {
 		t.Errorf("window with a bad byte inside = %v, want hex", got)
 	}
 }
@@ -150,7 +150,7 @@ func TestVIEW11_RenderNeverChangesTheBytes(t *testing.T) {
 	keep := bytes.Clone(in)
 	for _, f := range []value.Format{value.Text, value.JSON, value.Hex} {
 		value.Render(in, f, 0)
-		value.Detect(in, true)
+		value.DetectWindow(in)
 	}
 	if !bytes.Equal(in, keep) {
 		t.Errorf("input changed: %q", in)
@@ -165,7 +165,7 @@ func TestVIEW10_ADeeplyNestedBombIsNotPrettyPrinted(t *testing.T) {
 		"wide and deep": "[" + strings.Repeat(strings.Repeat("[", 60)+strings.Repeat("]", 60)+",", 99) + strings.Repeat("[", 60) + strings.Repeat("]", 60) + "]", // 61 deep, 100 times
 	}
 	for name, bomb := range bombs {
-		if got := value.Detect([]byte(bomb), false); got == value.JSON {
+		if got := value.Detect([]byte(bomb)); got == value.JSON {
 			t.Errorf("%s: Detect picked JSON for a value that cannot be pretty-printed", name)
 		}
 		lines, note := value.Render([]byte(bomb), value.JSON, 0)
@@ -184,7 +184,7 @@ func TestVIEW10_ADeeplyNestedBombIsNotPrettyPrinted(t *testing.T) {
 
 func TestVIEW10_ModestNestingStillPrettyPrints(t *testing.T) {
 	in := strings.Repeat("[", 40) + "1" + strings.Repeat("]", 40)
-	if value.Detect([]byte(in), false) != value.JSON {
+	if value.Detect([]byte(in)) != value.JSON {
 		t.Error("40 levels is ordinary JSON")
 	}
 	if _, note := value.Render([]byte(in), value.JSON, 0); note != "" {

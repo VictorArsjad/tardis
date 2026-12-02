@@ -1,15 +1,16 @@
-// Package value reads a key's value for the value pane and turns its bytes
-// into screen lines. The reader checks size first and never asks for more
-// than PageSize bytes of a large value (VIEW-1, VIEW-2, ADR-0003); the formats
-// are view-only (VIEW-11). It knows nothing of Bubble Tea.
+// Package value reads a key's value for the value pane and turns it into
+// screen lines. The readers check size first and never ask for more than one
+// page of a large value (VIEW-1, VIEW-2, ADR-0003); the formats are view-only
+// (VIEW-11). It knows nothing of Bubble Tea.
+//
+// The pane talks to a Window, whatever the key's type: a string's window is a
+// range of bytes, a hash's will be a SCAN cursor and its fields. A new type
+// adds one reader to Open's switch and one Window implementation.
 package value
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
-	"strconv"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
@@ -18,140 +19,80 @@ import (
 // of a larger one (VIEW-2, VIEW-3).
 const PageSize = 64 << 10
 
-// Opened is what opening a key found out.
-type Opened struct {
-	Type string
-	TTL  int64
-	// Gone: the key does not exist (any more): TYPE said none, or it expired
-	// before the read.
-	Gone bool
-	// Str is the value when the key is a string; other types are read by the
-	// tickets that add them.
-	Str *String
-	Err error
+// Info is what TYPE and TTL say of a key, as of the moment they were sent.
+type Info struct {
+	Type string // "none" when the key does not exist
+	TTL  int64  // seconds; -1 for none
 }
 
-// String is a string value as read: all of it, or one window of it.
-type String struct {
-	Size  int64 // STRLEN when the key was opened
-	Start int64 // offset of Data in the value
-	Data  []byte
-}
+// Gone reports that the key does not exist (any more).
+func (i Info) Gone() bool { return i.Type == "none" }
 
-// End is the offset just after Data.
-func (s String) End() int64 { return s.Start + int64(len(s.Data)) }
-
-// Paged reports whether Data is a window of a larger value rather than all of it.
-func (s String) Paged() bool { return s.Start > 0 || s.End() < s.Size }
-
-// More reports whether bytes follow Data.
-func (s String) More() bool { return s.End() < s.Size }
-
-// Open reads what the value pane shows: TYPE and TTL in one pipeline, then for
-// a string STRLEN, then GET when it is small or the first GETRANGE window
-// when it is not. The list row may be stale, so nothing is taken from it.
-func Open(ctx context.Context, exec executor.Executor, key string) Opened {
+// Probe sends TYPE and TTL in one pipeline. The list row may be stale, so the
+// value pane asks again before it reads anything.
+func Probe(ctx context.Context, exec executor.Executor, key string) (Info, error) {
 	res := exec.Pipeline(ctx, []executor.Cmd{{Args: []any{"TYPE", key}}, {Args: []any{"TTL", key}}})
-	if err := firstErr(res); err != nil {
-		return Opened{Err: err}
+	for _, r := range res {
+		if r.Err != nil {
+			return Info{}, r.Err
+		}
 	}
 	typ, _ := res[0].Value.(string)
 	ttl, _ := res[1].Value.(int64)
-	o := Opened{Type: typ, TTL: ttl}
-	switch typ {
-	case "none":
-		o.Gone = true
-		return o
-	case "string":
-	default:
-		return o
-	}
-	n := exec.Do(ctx, executor.Cmd{Args: []any{"STRLEN", key}})
-	if n.Err != nil {
-		o.Err = n.Err
-		return o
-	}
-	size, _ := n.Value.(int64)
-	args := []any{"GET", key}
-	if size > PageSize {
-		args = []any{"GETRANGE", key, 0, PageSize - 1}
-	}
-	r := exec.Do(ctx, executor.Cmd{Args: args})
-	switch {
-	case r.Err != nil:
-		o.Err = r.Err
-	case r.Value == nil:
-		o.Gone = true // it expired or was deleted after TYPE
-	default:
-		o.Str = windowOf(size, bytesOf(r.Value))
-		if o.Str == nil {
-			o.Gone = true // STRLEN counted bytes and the read found none: it vanished or shrank
-		}
-	}
-	return o
+	return Info{Type: typ, TTL: ttl}, nil
 }
 
-// windowOf is the first window of a string STRLEN counted size bytes of, from
-// a reply of data. A GET reply is the whole string as it is now, which may be
-// longer than STRLEN said (the string grew in between): it is cut to PageSize
-// and its real length is the size, so the rest pages in with m. An empty reply
-// for a string STRLEN called non-empty is nil.
-func windowOf(size int64, data []byte) *String {
-	switch {
-	case len(data) == 0 && size > 0:
-		return nil
-	case len(data) > PageSize: // only a GET can be this long
-		return &String{Size: int64(len(data)), Data: bytes.Clone(data[:PageSize])} // a copy, so the rest of the reply can be freed
-	case size <= PageSize: // a whole GET: its length is the truth
-		return &String{Size: int64(len(data)), Data: data}
-	}
-	return &String{Size: size, Data: data}
+// Window is what the value pane shows of a key: all of its value, or one page.
+// A Window is immutable; Next returns the following one.
+type Window interface {
+	// Title is the size part of the pane title: "STRLEN 42", or for a page
+	// "GETRANGE 0-65535 of 104857600".
+	Title() string
+	// Empty reports that there is nothing to show.
+	Empty() bool
+	// Detect is the format the window opens in (VIEW-10).
+	Detect() Format
+	// Lines is the window in format f, not yet wrapped; note is set when f
+	// could not be honoured (see Render).
+	Lines(f Format) (lines []string, note string)
+	// More reports whether a page follows.
+	More() bool
+	// Next reads the following page, which replaces this one: memory stays
+	// flat however long the value is. At the end it returns ErrEnd (with the
+	// window as it now knows it).
+	Next(ctx context.Context, exec executor.Executor, key string) (Window, error)
 }
+
+// Opened is a key as the value pane opens it.
+type Opened struct {
+	Info Info
+	// Window is nil when the key is gone, and for a type whose reader is not
+	// written yet (the pane shows a placeholder).
+	Window Window
+}
+
+// Open probes the key and reads its first window. A key that does not exist,
+// or vanishes between the probe and the read, comes back with Info.Gone().
+func Open(ctx context.Context, exec executor.Executor, key string) (Opened, error) {
+	info, err := Probe(ctx, exec, key)
+	if err != nil || info.Gone() {
+		return Opened{Info: info}, err
+	}
+	var w Window
+	switch info.Type {
+	case "string":
+		w, err = openString(ctx, exec, key)
+	default:
+		return Opened{Info: info}, nil
+	}
+	if errors.Is(err, errVanished) {
+		return Opened{Info: Info{Type: "none"}}, nil
+	}
+	return Opened{Info: info, Window: w}, err
+}
+
+// errVanished is what a reader returns when the key is gone after the probe.
+var errVanished = errors.New("key vanished")
 
 // ErrEnd is what Next returns when no bytes follow.
 var ErrEnd = errors.New("end of value")
-
-// Next is the window after s: GETRANGE for the next PageSize bytes. It
-// replaces the window rather than adding to it, so memory stays flat.
-func (s String) Next(ctx context.Context, exec executor.Executor, key string) (String, error) {
-	if !s.More() {
-		return s, ErrEnd
-	}
-	start := s.End()
-	r := exec.Do(ctx, executor.Cmd{Args: []any{"GETRANGE", key, start, start + PageSize - 1}})
-	if r.Err != nil {
-		return s, r.Err
-	}
-	data := bytesOf(r.Value)
-	if len(data) == 0 { // the value shrank since STRLEN
-		s.Size = start
-		return s, ErrEnd
-	}
-	return String{Size: s.Size, Start: start, Data: data}, nil
-}
-
-func bytesOf(v any) []byte {
-	switch x := v.(type) {
-	case string:
-		return []byte(x)
-	case []byte:
-		return x
-	case nil:
-		return nil
-	}
-	return []byte(fmt.Sprint(v))
-}
-
-func firstErr(res []executor.Result) error {
-	for _, r := range res {
-		if r.Err != nil {
-			return r.Err
-		}
-	}
-	return nil
-}
-
-// RangeText is the window's byte range as the title shows it: "0-65535".
-func (s String) RangeText() string {
-	return strconv.FormatInt(s.Start, 10) + "-" + strconv.FormatInt(s.End()-1, 10)
-}

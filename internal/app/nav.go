@@ -81,8 +81,8 @@ func (m Model) valueTitle(lay screenLayout) string {
 		return "VALUE"
 	}
 	e := m.nav.top().entry
-	if m.val.str != nil {
-		return m.stringTitle(keys.EscapeName(e.Name))
+	if m.val.win != nil {
+		return m.windowTitle(keys.EscapeName(e.Name))
 	}
 	return fmt.Sprintf("%s  (%s)", keys.EscapeName(e.Name), typeLabel(e))
 }
@@ -102,8 +102,8 @@ func (m Model) valueBody(lay screenLayout) []string {
 	switch {
 	case lay.focus != focusValue:
 		lines = []string{hintStyle.Render(" Enter opens the selected key")}
-	case m.val.str != nil:
-		return m.stringBody(lay)
+	case m.val.win != nil:
+		return m.windowBody(lay)
 	case m.val.loading:
 		lines = []string{hintStyle.Render(" loading…")}
 	default:

@@ -89,6 +89,9 @@ func (m Model) resize(w, h int) Model {
 	m.w, m.h = w, h
 	lay := m.layout()
 	m.keys = m.keys.Resize(lay.keysW, lay.bodyH)
+	if m.val.win != nil && m.val.rowsW != lay.valueW {
+		m.val = m.val.rewrap(lay.valueW) // the width changed: wrap again, once
+	}
 	return m.fitOverlay()
 }
 

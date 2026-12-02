@@ -37,11 +37,19 @@ func (f Format) Next() Format { return (f + 1) % 3 }
 // tabWidth is how many spaces a tab is drawn as.
 const tabWidth = 4
 
-// Detect is the format b opens in (VIEW-10): JSON when it is a valid JSON
-// object or array, hex when it is binary, else text. A lone number or word
-// that happens to be valid JSON stays text. partial says b is a window cut out
-// of a larger value: a rune cut at either edge is then not binary.
-func Detect(b []byte, partial bool) Format {
+// Detect is the format a whole value opens in (VIEW-10): JSON when it is a
+// valid JSON object or array that can be pretty-printed, hex when it is binary
+// or not UTF-8, else text. A lone number or word that happens to be valid JSON
+// stays text. Elements (a hash value, a set member) are whole values: use
+// Detect for them, DetectWindow only for a range of bytes.
+func Detect(b []byte) Format { return detect(b, false) }
+
+// DetectWindow is Detect for b that is a range cut out of a larger string: a
+// rune cut at either edge is not binary, and a half of a JSON document is
+// text.
+func DetectWindow(b []byte) Format { return detect(b, true) }
+
+func detect(b []byte, partial bool) Format {
 	check := b
 	if partial {
 		check = trimPartialRunes(b)
