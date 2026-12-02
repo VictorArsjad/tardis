@@ -10,6 +10,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
 // Rect is a block of screen cells.
@@ -31,6 +33,7 @@ type Box struct {
 	closeKeys     []string
 	scroll        int
 	screen        Rect // the screen the box was fitted to
+	fitted        bool
 	pos           Rect
 	full          bool
 }
@@ -40,6 +43,13 @@ type Box struct {
 // tea.KeyPressMsg.String reports them) that close it.
 func New(title, footer string, lines []string, closeKeys ...string) Box {
 	return Box{title: title, footer: footer, lines: lines, closeKeys: closeKeys}
+}
+
+// WithLines replaces the content and keeps the scroll, clamped to the new
+// length. Call Fit again afterwards, as the size may have changed.
+func (b Box) WithLines(lines []string) Box {
+	b.lines = lines
+	return b.Scroll(0)
 }
 
 // Closes reports whether key closes the box.
@@ -52,7 +62,7 @@ func (b Box) Full() bool { return b.full }
 // not fit there with a margin (or would show only a few rows), it fills the
 // whole screen instead. A box taller than the room shrinks and scrolls.
 func (b Box) Fit(screen, area Rect) Box {
-	b.screen = screen
+	b.screen, b.fitted = screen, true
 	wantW := chrome + max(lineWidth(b.lines), ansi.StringWidth(b.footer), ansi.StringWidth(b.title)+2)
 	wantH := len(b.lines) + 3 // top border, footer, bottom border
 	h := min(wantH, area.H-2*margin)
@@ -88,10 +98,7 @@ func (b Box) box() []string {
 	inner := max(0, w-chrome)
 	top := "┌─ " + ansi.Truncate(b.title, max(0, w-6), "…") + " "
 	top += strings.Repeat("─", max(0, w-1-ansi.StringWidth(top))) + "┐"
-	row := func(s string) string {
-		s = ansi.Truncate(s, inner, "…")
-		return "│ " + s + strings.Repeat(" ", inner-ansi.StringWidth(s)) + " │"
-	}
+	row := func(s string) string { return "│ " + layout.Fit(s, inner) + " │" }
 	out := []string{ansi.Truncate(top, w, "")}
 	for i := 0; i < b.visible(); i++ {
 		s := ""
@@ -109,6 +116,10 @@ func (b Box) box() []string {
 // it is (NO_COLOR).
 func (b Box) Render(bg string, dim bool) string {
 	lines := strings.Split(bg, "\n")
+	if !b.fitted { // not placed by the owner: centre on the screen bg is
+		whole := Rect{W: lineWidth(lines), H: len(lines)}
+		b = b.Fit(whole, whole)
+	}
 	for len(lines) < b.screen.H {
 		lines = append(lines, "")
 	}

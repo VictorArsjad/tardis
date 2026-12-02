@@ -109,3 +109,34 @@ func TestHELP1_CloseKeys(t *testing.T) {
 		t.Error("x closes")
 	}
 }
+
+func TestHELP1_WithLinesKeepsTheScroll(t *testing.T) {
+	area := overlay.Rect{W: 60, H: 14}
+	b := box(30).Fit(area, area).Scroll(5)
+	var lines []string
+	for i := 0; i < 30; i++ {
+		lines = append(lines, fmt.Sprintf("new %02d", i))
+	}
+	b = b.WithLines(lines).Fit(area, area)
+	out := ansi.Strip(b.Render(bg(60, 14), false))
+	if !strings.Contains(out, "new 05") || strings.Contains(out, "new 04") || strings.Contains(out, "line ") {
+		t.Errorf("scroll lost or old lines kept:\n%s", out)
+	}
+	short := b.WithLines(lines[:3]).Fit(area, area)
+	if out := ansi.Strip(short.Render(bg(60, 14), false)); !strings.Contains(out, "new 00") {
+		t.Errorf("scroll must be clamped to the new content:\n%s", out)
+	}
+}
+
+func TestHELP1_RenderBeforeFitIsSafeAndCentersOnTheScreen(t *testing.T) {
+	out := box(3).Render(bg(40, 12), false)
+	lines := strings.Split(out, "\n")
+	if len(lines) != 12 || !strings.Contains(out, "line 02") || !strings.Contains(out, "Title") {
+		t.Errorf("unfitted render:\n%s", out)
+	}
+	for i, l := range lines {
+		if ansi.StringWidth(l) != 40 {
+			t.Errorf("line %d is %d cells", i, ansi.StringWidth(l))
+		}
+	}
+}
