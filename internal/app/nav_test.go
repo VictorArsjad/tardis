@@ -277,6 +277,17 @@ func TestAC19_EscPriority(t *testing.T) {
 
 // ---- HELP-1..3, AC-18 -------------------------------------------------------------
 
+// hasLinePrefix reports whether a line of out starts with prefix: the list's
+// column header at the frame's left edge, which is not the help box's own.
+func hasLinePrefix(out, prefix string) bool {
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestHELP1_QuestionMarkOpensAModalOverTheDimmedViewAndEscClosesIt(t *testing.T) {
 	m, f := startKeys(t, navDB())
 	m = press(t, m, "j")
@@ -288,7 +299,7 @@ func TestHELP1_QuestionMarkOpensAModalOverTheDimmedViewAndEscClosesIt(t *testing
 			t.Errorf("help lacks %q:\n%s", want, out)
 		}
 	}
-	if rowWith(out, "│ alph") == "" || rowWith(out, "│ zeta") == "" || !strings.Contains(out, "╭─ KEYS  db0") {
+	if rowWith(out, "│ alph") == "" || rowWith(out, "│ zeta") == "" || !hasLinePrefix(out, "│ KEY ") || !strings.Contains(out, "╭─ KEYS  db0") {
 		t.Errorf("the view must stay visible around the box:\n%s", out)
 	}
 	m = press(t, m, "esc")

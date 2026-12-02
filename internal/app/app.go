@@ -107,7 +107,7 @@ func (m Model) Init() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m2, cmd := m.update(msg)
-	return m2.syncBar().refreshOverlay(), cmd
+	return m2.syncBar().fitOverlay(), cmd
 }
 
 // syncBar points the command bar at the executor's last user-caused command,
@@ -142,7 +142,7 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 			m.keys.Stop()
 			return m, tea.Quit
 		case m.over != nil: // an overlay's handler owns every other key
-			return m.over.key(m, msg)
+			return m.over.content.Key(m, msg)
 		case m.cmd.Active(): // the prompt owns every other key while it is open
 			return m.promptKey(msg)
 		case m.flt.Active():
@@ -164,7 +164,7 @@ func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
 	case keymap.Command:
 		m.cmd = m.cmd.Open()
 	case keymap.Help:
-		return m.showOverlay(m.helpBox(), helpKey), nil
+		return m.showOverlay(helpContent{}), nil
 	case keymap.ShowLog:
 		return m.showLog(), nil
 	case keymap.Filter:
@@ -218,17 +218,17 @@ func (m Model) commandBar() string {
 		return ""
 	}
 	r := m.last
-	if r.Refused {
-		return refusedText(r)
+	if r.Refused() {
+		return fmt.Sprintf("%s   ✗ refused: %s", keys.EscapeName(r.Display()), keys.EscapeName(r.Err()))
 	}
-	if !r.OK {
-		return fmt.Sprintf("%s   ✗ %s  %s", r.Display(), r.Err, latency(r.Latency))
+	if !r.OK() {
+		return fmt.Sprintf("%s   ✗ %s  %s", keys.EscapeName(r.Display()), keys.EscapeName(r.Err()), latency(r.Latency))
 	}
 	noun := "items"
 	if r.Items == 1 {
 		noun = "item"
 	}
-	return fmt.Sprintf("%s   ✓ %d %s  %s", r.Display(), r.Items, noun, latency(r.Latency))
+	return fmt.Sprintf("%s   ✓ %d %s  %s", keys.EscapeName(r.Display()), r.Items, noun, latency(r.Latency))
 }
 
 func latency(d time.Duration) string {

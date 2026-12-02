@@ -14,19 +14,8 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
-	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/testkit"
 )
-
-// The log's route (L opens it) is proved by the routing test in route_test.go
-// through this effect, so the row cannot exist without a working route.
-func init() {
-	effects[keymap.ShowLog] = func(t *testing.T, _, after tea.Model, _ *executor.Fake, _ int) {
-		if !strings.Contains(screen(after), "Command log (session)") {
-			t.Errorf("L did not open the log:\n%s", screen(after))
-		}
-	}
-}
 
 // startLog is a model over a fake whose records are stamped one second apart
 // from 10:41:01, so screens with times are stable.
@@ -128,6 +117,7 @@ func pressCmd(m tea.Model, key string) (tea.Model, tea.Cmd) {
 }
 
 // clipboardOf is what a command copies: the one setClipboardMsg it produces.
+// Bubble Tea keeps that message type private, so it is told by its type name.
 func clipboardOf(t *testing.T, cmd tea.Cmd) (string, bool) {
 	t.Helper()
 	for _, msg := range msgsOf(cmd) {
@@ -516,5 +506,74 @@ func TestGolden_CommandLog(t *testing.T) {
 			m = press(t, m, "L")
 			testkit.Golden(t, fmt.Sprintf("testdata/log_%dx%d.golden", size[0], size[1]), screen(m)+"\n")
 		})
+	}
+}
+
+// The selection follows its record, not its place: with the ring full, new
+// records push the oldest out and the row selected stays the same command.
+func TestCMD4_TheSelectionStaysOnItsRecordWhenAFullRingDropsOlderOnes(t *testing.T) {
+	m, f := startLog(t, 120, 40)
+	f.Script("GET", executor.Reply{Value: "v"}, 0)
+	get := func(i int) { f.Do(context.Background(), executor.Cmd{Args: []any{"GET", fmt.Sprintf("k%d", i)}}) }
+	for i := 0; len(f.Records()) < executor.HistoryCap; i++ {
+		get(i)
+	}
+	m = press(t, m, "L", "k", "k", "k")
+	want := selectedRow(t, m)
+	for i := 0; i < 7; i++ {
+		get(100000 + i) // seven oldest records fall off the ring
+	}
+	m = press(t, m, "x")
+	if got := selectedRow(t, m); got != want {
+		t.Errorf("selected %q, was %q: the selection drifted", got, want)
+	}
+	// Once the selected record itself falls off, the oldest row is selected.
+	for i := 0; i < executor.HistoryCap; i++ {
+		get(200000 + i)
+	}
+	m = press(t, m, "x")
+	if got, want := selectedRow(t, m), "GET k200000"; !strings.Contains(got, want) {
+		t.Errorf("selected %q, want the oldest left, %q", got, want)
+	}
+}
+
+func TestCMD5_YCopiesWhatRedisCliCanTakeBack(t *testing.T) {
+	m, f := startLog(t, 120, 40)
+	userDo(f, executor.Reply{Value: "OK"}, 0, "SET", "k", "a b\n\"c\"")
+	m = press(t, m, "L")
+	_, cmd := pressCmd(m, "y")
+	if got, ok := clipboardOf(t, cmd); !ok || got != `SET k "a b\n\"c\""` {
+		t.Errorf("copied %q (%v)", got, ok)
+	}
+}
+
+func TestCMD5_YRefusesToCopyWhatOSC52CannotCarry(t *testing.T) {
+	m, f := startLog(t, 200, 24)
+	const prefix = "SET k "
+	userDo(f, executor.Reply{Value: "OK"}, 0, "SET", "k", strings.Repeat("z", 74_000-len(prefix)))
+	m = press(t, m, "L")
+	if _, cmd := pressCmd(m, "y"); cmd == nil {
+		t.Error("a command of exactly 74,000 bytes still copies")
+	} else if _, ok := clipboardOf(t, cmd); !ok {
+		t.Error("a command of exactly 74,000 bytes still copies")
+	}
+	userDo(f, executor.Reply{Value: "OK"}, 0, "SET", "k", strings.Repeat("z", 74_001-len(prefix)))
+	m = press(t, m, "x") // the log reads the new record; the newest is selected only on open
+	m = press(t, m, "G")
+	m, cmd := pressCmd(m, "y")
+	if got, ok := clipboardOf(t, cmd); ok {
+		t.Errorf("copied %d bytes, want a warning", len(got))
+	}
+	if !strings.Contains(screen(m), "command too long to copy (74001 bytes)") {
+		t.Errorf("no warning:\n%s", screen(m))
+	}
+}
+
+func TestCMD1_TheCommandBarEscapesARefusedCommandAndItsReason(t *testing.T) {
+	m, f := startLog(t, 120, 40)
+	f.Refuse(executor.Cmd{Args: []any{"GET", "a\nb"}}, "bad\x1b[31m\nthing")
+	m = press(t, m, "j")
+	if _, bar := bars(m); strings.TrimSpace(bar) != `GET a\x0ab   ✗ refused: bad\x1b[31m\x0athing` {
+		t.Errorf("command bar = %q", bar)
 	}
 }

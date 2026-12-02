@@ -20,7 +20,7 @@ func TestRecordShape_FakeAndRecorderAgree(t *testing.T) {
 		t.Fatal(res.Err)
 	}
 	r := res.Record
-	if r.Display() != "mget a b c" || !r.OK || r.Items != 3 || !r.Auto || r.Latency != 2*time.Millisecond || r.Time.IsZero() {
+	if r.Display() != "mget a b c" || !r.OK() || r.Items != 3 || !r.Auto || r.Latency != 2*time.Millisecond || r.Time.IsZero() {
 		t.Errorf("record = %+v", r)
 	}
 	if got := f.Records(); len(got) != 1 || !reflect.DeepEqual(got[0], r) {
@@ -47,7 +47,7 @@ func TestPipelineRecordsEachCommand(t *testing.T) {
 func TestUnscriptedCommandFails(t *testing.T) {
 	f := executor.NewFake(t)
 	res := f.Do(context.Background(), executor.Cmd{Args: []any{"GET", "k"}})
-	if res.Err == nil || res.Record.OK {
+	if res.Err == nil || res.Record.OK() {
 		t.Errorf("unscripted command must fail: %+v", res)
 	}
 }
@@ -70,7 +70,7 @@ func TestErrorRecord(t *testing.T) {
 	f := executor.NewFake(t)
 	f.Script("PING", executor.Reply{Err: errors.New("boom")}, time.Millisecond)
 	res := f.Do(context.Background(), executor.Cmd{Args: []any{"PING"}})
-	if res.Record.OK || res.Record.Err != "boom" {
+	if res.Record.OK() || res.Record.Err() != "boom" {
 		t.Errorf("record = %+v", res.Record)
 	}
 }
@@ -80,13 +80,13 @@ func TestNFR12_RecordsNeverHoldTheSessionSecret(t *testing.T) {
 	f.SetSecret("s3cret")
 	f.Script("HELLO", executor.Reply{Err: errors.New("WRONGPASS bad s3cret for user")}, 0)
 	res := f.Do(context.Background(), executor.Cmd{Args: []any{"HELLO", "3", "AUTH", "u", "s3cret"}})
-	for _, s := range []string{res.Record.Display(), res.Record.Err, f.Records()[0].Display(), f.Records()[0].Err} {
+	for _, s := range []string{res.Record.Display(), res.Record.Err(), f.Records()[0].Display(), f.Records()[0].Err()} {
 		if strings.Contains(s, "s3cret") {
 			t.Errorf("record leaks the secret: %q", s)
 		}
 	}
-	if res.Record.Err == "" || !strings.Contains(res.Record.Err, "WRONGPASS") {
-		t.Errorf("error text should survive redaction: %q", res.Record.Err)
+	if res.Record.Err() == "" || !strings.Contains(res.Record.Err(), "WRONGPASS") {
+		t.Errorf("error text should survive redaction: %q", res.Record.Err())
 	}
 	// The caller still sees the real reply error; only records are redacted.
 	if res.Err == nil {
@@ -215,13 +215,13 @@ func TestNFR10_ForbiddenArgs(t *testing.T) {
 func TestCMD2_RefuseRecordsACommandThatWasNotSent(t *testing.T) {
 	f := executor.NewFake(t)
 	rec := f.Refuse(executor.Cmd{Args: []any{"KEYS", "user:*"}}, "use SCAN 0 MATCH user:*")
-	if rec.OK || !rec.Refused || rec.Err != "use SCAN 0 MATCH user:*" || rec.Full() != "KEYS user:*" || rec.Auto {
+	if rec.OK() || !rec.Refused() || rec.Sent() || rec.Err() != "use SCAN 0 MATCH user:*" || rec.Full() != "KEYS user:*" || rec.Auto {
 		t.Errorf("record = %+v", rec)
 	}
-	if got := f.Records(); len(got) != 1 || !got[0].Refused {
+	if got := f.Records(); len(got) != 1 || !got[0].Refused() {
 		t.Errorf("Records() = %+v", got)
 	}
-	if last, ok := f.LastUser(); !ok || !last.Refused {
+	if last, ok := f.LastUser(); !ok || !last.Refused() {
 		t.Errorf("a refused command is the user's last command: %+v %v", last, ok)
 	}
 	// NewFake's cleanup would fail the test if KEYS counted as sent (NFR-10).
@@ -273,5 +273,107 @@ func TestCMD2_FakeStampsRecordsFromItsClock(t *testing.T) {
 	f.SetNow(func() time.Time { return at })
 	if got := f.Do(context.Background(), executor.Cmd{Args: []any{"PING"}}).Record.Time; !got.Equal(at) {
 		t.Errorf("time = %v", got)
+	}
+}
+
+// Records carry a sequence number that only grows, also once the ring wraps:
+// a screen can keep its selection on a record whatever else falls off.
+func TestCMD4_RecordsHaveAMonotonicSeqThatSurvivesTheRing(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("GET", executor.Reply{Value: "v"}, 0)
+	var last uint64
+	for i := 0; i < executor.HistoryCap+3; i++ {
+		seq := f.Do(context.Background(), executor.Cmd{Args: []any{"GET", i}}).Record.Seq
+		if seq <= last {
+			t.Fatalf("seq %d after %d", seq, last)
+		}
+		last = seq
+	}
+	recs := f.Records()
+	if recs[len(recs)-1].Seq != last || recs[0].Seq != last-executor.HistoryCap+1 {
+		t.Errorf("ring holds seq %d..%d, newest sent was %d", recs[0].Seq, recs[len(recs)-1].Seq, last)
+	}
+	if ref := f.Refuse(executor.Cmd{Args: []any{"KEYS", "*"}}, "no"); ref.Seq != last+1 {
+		t.Errorf("a refused record takes the next seq, got %d", ref.Seq)
+	}
+}
+
+// A record is sent, failed or refused; only the recorder can make a refused one.
+func TestCMD2_RecordStatusSentFailedRefused(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("GET", executor.Reply{Value: "v"}, 0)
+	ok := f.Do(context.Background(), executor.Cmd{Args: []any{"GET", "k"}}).Record
+	bad := f.Do(context.Background(), executor.Cmd{Args: []any{"NOPE"}}).Record
+	ref := f.Refuse(executor.Cmd{Args: []any{"KEYS", "*"}}, "no")
+	for _, tc := range []struct {
+		r                  executor.Record
+		st                 executor.Status
+		okay, sent, refuse bool
+		err                string
+	}{
+		{ok, executor.StatusOK, true, true, false, ""},
+		{bad, executor.StatusError, false, true, false, bad.Err()},
+		{ref, executor.StatusRefused, false, false, true, "no"},
+	} {
+		if tc.r.Status() != tc.st || tc.r.OK() != tc.okay || tc.r.Sent() != tc.sent || tc.r.Refused() != tc.refuse || tc.r.Err() != tc.err {
+			t.Errorf("%s: status %v ok %v sent %v refused %v err %q", tc.r.Full(), tc.r.Status(), tc.r.OK(), tc.r.Sent(), tc.r.Refused(), tc.r.Err())
+		}
+	}
+	if bad.Err() == "" {
+		t.Error("a failed record keeps its error")
+	}
+}
+
+// The guard looks at what was sent: a refused KEYS is not a violation, a sent one is.
+func TestNFR10_ForbiddenInReadsOnlySentRecords(t *testing.T) {
+	f := executor.NewFake(&quietTB{})
+	f.Refuse(executor.Cmd{Args: []any{"KEYS", "a"}}, "no")
+	if got := executor.ForbiddenIn(f.Records()); len(got) != 0 {
+		t.Errorf("refused records flagged: %v", got)
+	}
+	f.Do(context.Background(), executor.Cmd{Args: []any{"KEYS", "b"}})
+	if got := executor.ForbiddenIn(f.Records()); len(got) != 1 || got[0] != "KEYS b" {
+		t.Errorf("sent KEYS not flagged: %v", got)
+	}
+}
+
+// quietTB lets a test send a forbidden command to a Fake without failing itself.
+type quietTB struct{}
+
+func (*quietTB) Helper()               {}
+func (*quietTB) Cleanup(func())        {}
+func (*quietTB) Errorf(string, ...any) {}
+
+// Quoted is the command as redis-cli takes it back: arguments with spaces,
+// quotes, backslashes, control or non-UTF-8 bytes, and empty ones, are put in
+// double quotes with redis-cli's escapes. Full stays the plain join.
+func TestCMD5_QuotedIsPasteableIntoRedisCli(t *testing.T) {
+	f := executor.NewFake(t)
+	for _, tc := range []struct {
+		args []any
+		want string
+	}{
+		{[]any{"GET", "user:1042"}, "GET user:1042"},
+		{[]any{"SET", "k", "a b"}, `SET k "a b"`},
+		{[]any{"SET", "k", ""}, `SET k ""`},
+		{[]any{"SET", "k", `say "hi"`}, `SET k "say \"hi\""`},
+		{[]any{"SET", "k", `back\slash`}, `SET k "back\\slash"`},
+		{[]any{"SET", "k", "it's"}, `SET k "it's"`},
+		{[]any{"SET", "k", "line\nbreak\ttab\r"}, `SET k "line\nbreak\ttab\r"`},
+		{[]any{"SET", "k", "bell\a\bx"}, `SET k "bell\a\bx"`},
+		{[]any{"SET", "k", "nul\x00esc\x1b"}, `SET k "nul\x00esc\x1b"`},
+		{[]any{"SET", "k", "bin\xff\xfe"}, `SET k "bin\xff\xfe"`},
+		{[]any{"SET", "k", "héllo wörld ✓"}, `SET k "héllo wörld ✓"`},
+		{[]any{"SET", "k", "héllo"}, "SET k héllo"},
+		{[]any{"AUTH", "hunter2"}, "AUTH ***"},
+	} {
+		rec := f.Refuse(executor.Cmd{Args: tc.args}, "x")
+		if got := rec.Quoted(); got != tc.want {
+			t.Errorf("%q: Quoted %q, want %q", tc.args, got, tc.want)
+		}
+	}
+	rec := f.Refuse(executor.Cmd{Args: []any{"SET", "k", "a b"}}, "x")
+	if rec.Full() != "SET k a b" {
+		t.Errorf("Full must stay the plain join (Forbidden re-parses it): %q", rec.Full())
 	}
 }

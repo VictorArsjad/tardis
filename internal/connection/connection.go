@@ -86,7 +86,7 @@ func Dial(ctx context.Context, cfg config.Config) (*executor.Redis, error) {
 // classifies on the reply error but quotes the record's text, which the
 // executor has already redacted, so the password cannot appear.
 func describe(res executor.Result, tlsOn bool) string {
-	err, s := res.Err, res.Record.Err
+	err, s := res.Err, res.Record.Err()
 	var netErr net.Error
 	switch {
 	case strings.Contains(s, "tls:"), strings.Contains(s, "x509:"):

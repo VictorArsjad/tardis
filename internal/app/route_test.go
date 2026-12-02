@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -92,6 +93,11 @@ var effects = map[keymap.Action]func(t *testing.T, before, after tea.Model, f *e
 			t.Errorf("the command prompt did not open: %q", hint)
 		}
 	},
+	keymap.ShowLog: func(t *testing.T, _, after tea.Model, _ *executor.Fake, _ int) {
+		if !strings.Contains(screen(after), "Command log (session)") {
+			t.Errorf("L did not open the log:\n%s", screen(after))
+		}
+	},
 	keymap.Help: func(t *testing.T, _, after tea.Model, _ *executor.Fake, _ int) {
 		if !strings.Contains(screen(after), "Help: ") {
 			t.Errorf("help did not open:\n%s", screen(after))
@@ -156,42 +162,119 @@ func routeSetup(t *testing.T, v keymap.View, filtered bool) (tea.Model, *executo
 	return m, f
 }
 
+// logEffects are the log view's effects, by action: the same keys mean other
+// things there than in the keys list (j/k, g/G), so they have their own table.
+var logEffects = map[keymap.Action]func(t *testing.T, before, after tea.Model){
+	keymap.MoveDown: func(t *testing.T, before, after tea.Model) { wantLogRow(t, after, logRowIndex(t, before)+1) },
+	keymap.MoveUp:   func(t *testing.T, before, after tea.Model) { wantLogRow(t, after, logRowIndex(t, before)-1) },
+	keymap.Top:      func(t *testing.T, _, after tea.Model) { wantLogRow(t, after, 0) },
+	keymap.Bottom:   func(t *testing.T, _, after tea.Model) { wantLogRow(t, after, len(dataRows(t, after))-1) },
+	keymap.ToggleAuto: func(t *testing.T, before, after tea.Model) {
+		if strings.Contains(screen(before), "auto hidden") == strings.Contains(screen(after), "auto hidden") {
+			t.Errorf("a did not toggle hiding auto commands:\n%s", screen(after))
+		}
+	},
+	keymap.Copy: func(t *testing.T, _, after tea.Model) {
+		if !strings.Contains(screen(after), "copied") {
+			t.Errorf("y did not copy:\n%s", screen(after))
+		}
+	},
+	keymap.CloseLog: func(t *testing.T, _, after tea.Model) {
+		if strings.Contains(screen(after), "Command log") {
+			t.Errorf("the log is still open:\n%s", screen(after))
+		}
+	},
+}
+
+// logRowIndex is the position of the selected row among the rows shown.
+func logRowIndex(t *testing.T, m tea.Model) int {
+	t.Helper()
+	sel := selectedRow(t, m)
+	for i, r := range dataRows(t, m) {
+		if strings.Join(strings.Fields(r), " ") == sel {
+			return i
+		}
+	}
+	t.Fatalf("selected row %q is not among the rows:\n%s", sel, screen(m))
+	return -1
+}
+
+func wantLogRow(t *testing.T, m tea.Model, want int) {
+	t.Helper()
+	if got := logRowIndex(t, m); got != want {
+		t.Errorf("selected row %d, want %d:\n%s", got, want, screen(m))
+	}
+}
+
+// logRouteSetup opens the log (auto commands hidden when hide) with the
+// selection on the third newest of several user commands, so the keys can move
+// it both ways.
+func logRouteSetup(t *testing.T, hide bool) tea.Model {
+	t.Helper()
+	m, f := startLog(t, 120, 40)
+	for i := 0; i < 5; i++ {
+		userDo(f, executor.Reply{Value: "v"}, 0, "GET", fmt.Sprintf("k%d", i))
+	}
+	m = press(t, m, "L", "k", "k")
+	if hide {
+		m = press(t, m, "a")
+	}
+	return m
+}
+
 func TestHELP2_EveryRowRoutesAndEveryRoutedKeyHasARow(t *testing.T) {
-	for _, v := range []keymap.View{keymap.KeysList, keymap.ValuePane} {
-		for _, filtered := range []bool{false, true} {
-			ctx := keymap.Ctx{Filter: filtered}
-			for _, b := range keymap.Routes(v, ctx) {
-				if b.HardWired {
-					continue // ctrl-c: TestHELP2_CtrlCIsHardWiredAndQuitsEverywhere
-				}
-				if b.Command != "" {
-					ex, ok := commandExamples[b.Command]
-					if !ok {
-						t.Errorf("command %q has no example in commandExamples", b.Command)
-						continue
-					}
-					m, f := routeSetup(t, v, filtered)
-					m, quit := run(t, m, tea.KeyPressMsg{Code: ':', Text: ":"})
-					for _, k := range ex.typed {
-						m, _ = run(t, m, tea.KeyPressMsg{Code: k, Text: string(k)})
-					}
-					m, q2 := run(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-					ex.check(t, m, f, quit || q2)
-					continue
-				}
-				effect, ok := effects[b.Action]
+	type routeCase struct {
+		v      keymap.View
+		filter bool // the keys list has a filter
+		hide   bool // the log hides auto commands
+	}
+	cases := []routeCase{{keymap.KeysList, false, false}, {keymap.KeysList, true, false}, {keymap.ValuePane, false, false}, {keymap.ValuePane, true, false}, {keymap.Log, false, false}, {keymap.Log, false, true}}
+	for _, c := range cases {
+		v, filtered := c.v, c.filter
+		for _, b := range keymap.Routes(v, keymap.Ctx{Filter: c.filter, HideAuto: c.hide}) {
+			if b.HardWired {
+				continue // ctrl-c: TestHELP2_CtrlCIsHardWiredAndQuitsEverywhere
+			}
+			if v == keymap.Log {
+				effect, ok := logEffects[b.Action]
 				if !ok {
-					t.Errorf("action %v (key %q) has no effect test", b.Action, b.Key)
+					t.Errorf("log action %v (key %q) has no effect test", b.Action, b.Key)
 					continue
 				}
 				for _, k := range b.Keys {
-					m, f := routeSetup(t, v, filtered)
-					n := len(f.Records())
+					m := logRouteSetup(t, c.hide)
 					after := press(t, m, k)
-					t.Run(v.String()+"/"+k, func(t *testing.T) {
-						effect(t, m, after, f, n)
-					})
+					t.Run(fmt.Sprintf("log/hide=%v/%s", c.hide, k), func(t *testing.T) { effect(t, m, after) })
 				}
+				continue
+			}
+			if b.Command != "" {
+				ex, ok := commandExamples[b.Command]
+				if !ok {
+					t.Errorf("command %q has no example in commandExamples", b.Command)
+					continue
+				}
+				m, f := routeSetup(t, v, filtered)
+				m, quit := run(t, m, tea.KeyPressMsg{Code: ':', Text: ":"})
+				for _, k := range ex.typed {
+					m, _ = run(t, m, tea.KeyPressMsg{Code: k, Text: string(k)})
+				}
+				m, q2 := run(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+				ex.check(t, m, f, quit || q2)
+				continue
+			}
+			effect, ok := effects[b.Action]
+			if !ok {
+				t.Errorf("action %v (key %q) has no effect test", b.Action, b.Key)
+				continue
+			}
+			for _, k := range b.Keys {
+				m, f := routeSetup(t, v, filtered)
+				n := len(f.Records())
+				after := press(t, m, k)
+				t.Run(v.String()+"/"+k, func(t *testing.T) {
+					effect(t, m, after, f, n)
+				})
 			}
 		}
 	}

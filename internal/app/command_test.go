@@ -20,11 +20,13 @@ func bars(m tea.Model) (hint, cmd string) {
 }
 
 // cmdsAfter are the displays of every command sent after the first n records,
-// the user's and tardis's own.
+// the user's and tardis's own. A refused command was not sent, so it is not here.
 func cmdsAfter(f *executor.Fake, n int) []string {
 	var out []string
 	for _, r := range f.Records()[n:] {
-		out = append(out, r.Display())
+		if r.Sent() {
+			out = append(out, r.Display())
+		}
 	}
 	return out
 }

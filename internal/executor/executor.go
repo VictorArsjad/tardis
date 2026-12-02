@@ -4,11 +4,11 @@ package executor
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -35,28 +35,111 @@ type Reply struct {
 	Err   error
 }
 
-// Record is one line of the command history.
+// Status is what became of a command: it was sent and Redis accepted it, it
+// was sent and failed, or tardis refused to send it (Refuse).
+type Status int
+
+const (
+	StatusOK Status = iota
+	StatusError
+	StatusRefused
+)
+
+// Record is one line of the command history. Its state is unexported: only the
+// recorder can make one, so a refused record cannot be forged by hand.
 type Record struct {
-	Time time.Time
-	args []string // password redacted, arguments whole: Full and Display derive from it
-	OK   bool
-	Err  string
+	Time   time.Time
+	args   []string // password redacted, arguments whole: Full and Display derive from it
+	status Status
+	err    string
+	// Seq numbers the records of one executor 1, 2, 3, ...: it only grows and
+	// stays with the record when the ring drops the older ones, so a screen can
+	// find its selected record again.
+	Seq uint64
 	// Items is the reply's item count.
 	Items int
 	// Latency is the call's latency. Every record of a pipeline carries the
 	// pipeline's total latency (one round trip), so a log must not sum them.
 	Latency time.Duration
 	Auto    bool
-	// Refused marks a command tardis did not send (Refuse): OK is false, Err is
-	// the reason, and Items and Latency are zero.
-	Refused bool
 	// Pipeline is shared by the records of one pipeline (one round trip);
 	// 0 means the command was sent alone.
 	Pipeline int
 }
 
+// Status is the outcome: OK, error or refused.
+func (r Record) Status() Status { return r.status }
+
+// OK reports that the command was sent and Redis accepted it.
+func (r Record) OK() bool { return r.status == StatusOK }
+
+// Sent reports that the command reached Redis. A refused command did not.
+func (r Record) Sent() bool { return r.status != StatusRefused }
+
+// Refused reports that tardis refused to send the command (Refuse).
+func (r Record) Refused() bool { return r.status == StatusRefused }
+
+// Err is Redis's error text, or for a refused command the reason; empty when OK.
+func (r Record) Err() string { return r.err }
+
 // Full is the whole command, password redacted, for copying (CMD-5).
 func (r Record) Full() string { return strings.Join(r.args, " ") }
+
+// Quoted is the command in the form redis-cli reads back, for copying: an
+// argument that is empty, or has a space, quote, backslash, control character
+// or byte that is not valid UTF-8 is put in double quotes with redis-cli's
+// escapes (\" \\ \n \r \t \a \b, and \xNN for the other bytes). Full is the
+// plain join, which Forbidden parses again; Quoted is for people.
+func (r Record) Quoted() string {
+	parts := make([]string, len(r.args))
+	for i, a := range r.args {
+		parts[i] = quoteArg(a)
+	}
+	return strings.Join(parts, " ")
+}
+
+func quoteArg(a string) string {
+	plain := a != ""
+	for _, c := range a {
+		if c == ' ' || c == '"' || c == '\'' || c == '\\' || !unicode.IsPrint(c) || c == utf8.RuneError {
+			plain = false
+		}
+	}
+	if plain {
+		return a
+	}
+	var b strings.Builder
+	b.WriteByte('"')
+	for i := 0; i < len(a); {
+		c, size := utf8.DecodeRuneInString(a[i:])
+		switch {
+		case c == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, `\x%02x`, a[i])
+		case c == '"' || c == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(c)
+		case c == '\n':
+			b.WriteString(`\n`)
+		case c == '\r':
+			b.WriteString(`\r`)
+		case c == '\t':
+			b.WriteString(`\t`)
+		case c == '\a':
+			b.WriteString(`\a`)
+		case c == '\b':
+			b.WriteString(`\b`)
+		case !unicode.IsPrint(c):
+			for j := 0; j < size; j++ {
+				fmt.Fprintf(&b, `\x%02x`, a[i+j])
+			}
+		default:
+			b.WriteString(a[i : i+size])
+		}
+		i += size
+	}
+	b.WriteByte('"')
+	return b.String()
+}
 
 // Display is the command shortened for screens: every argument longer than
 // 128 bytes is cut (on a rune boundary) and ends in an ellipsis (CMD-4).
@@ -111,6 +194,7 @@ type recorder struct {
 	pipes  int
 	user   Record // newest non-Auto record
 	hasUsr bool
+	seq    uint64
 	now    func() time.Time // nil: time.Now; tests stamp records with their own
 }
 
@@ -142,52 +226,52 @@ func (r *recorder) record(c Cmd, rep Reply, latency time.Duration) Result {
 	return r.recordIn(0, c, rep, latency)
 }
 
-func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) Result {
+// session reads the secret and the clock together, so a record is stamped and
+// redacted from one consistent state.
+func (r *recorder) session() (secret string, now time.Time) {
 	r.mu.Lock()
-	secret := r.secret
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	if r.now != nil {
+		return r.secret, r.now()
+	}
+	return r.secret, time.Now()
+}
+
+func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) Result {
+	secret, now := r.session()
 	rec := Record{
-		Time:     r.stamp(),
+		Time:     now,
 		args:     redact(c.Args, secret),
 		Pipeline: pipe,
-		OK:       rep.Err == nil,
 		Items:    countItems(rep.Value),
 		Latency:  latency,
 		Auto:     c.Auto,
 	}
 	if rep.Err != nil {
-		rec.Err = mask(rep.Err.Error(), secret)
+		rec.status, rec.err = StatusError, mask(rep.Err.Error(), secret)
 	}
-	return r.store(rec, rep)
+	return Result{Reply: rep, Record: r.store(rec)}
 }
 
 // Refuse records c as not sent (see Executor.Refuse).
 func (r *recorder) Refuse(c Cmd, reason string) Record {
-	r.mu.Lock()
-	secret := r.secret
-	r.mu.Unlock()
-	rec := Record{
-		Time:    r.stamp(),
-		args:    redact(c.Args, secret),
-		Err:     mask(reason, secret),
-		Auto:    c.Auto,
-		Refused: true,
-	}
-	return r.store(rec, Reply{Err: errors.New(rec.Err)}).Record
+	secret, now := r.session()
+	return r.store(Record{
+		Time:   now,
+		args:   redact(c.Args, secret),
+		status: StatusRefused,
+		err:    mask(reason, secret),
+		Auto:   c.Auto,
+	})
 }
 
-func (r *recorder) stamp() time.Time {
+// store numbers rec, puts it in the ring and, when the user caused it, in the
+// command bar's slot. It returns the record as stored.
+func (r *recorder) store(rec Record) Record {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.now != nil {
-		return r.now()
-	}
-	return time.Now()
-}
-
-// store puts rec in the ring and, when the user caused it, in the command bar's slot.
-func (r *recorder) store(rec Record, rep Reply) Result {
-	r.mu.Lock()
+	r.seq++
+	rec.Seq = r.seq
 	if !rec.Auto {
 		r.user, r.hasUsr = rec, true
 	}
@@ -197,8 +281,7 @@ func (r *recorder) store(rec Record, rep Reply) Result {
 		r.recs[r.next] = rec
 		r.next = (r.next + 1) % HistoryCap
 	}
-	r.mu.Unlock()
-	return Result{Reply: rep, Record: rec}
+	return rec
 }
 
 // mask replaces the session secret in s by ***.

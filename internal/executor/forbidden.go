@@ -61,7 +61,7 @@ func Forbidden(line string) bool {
 func ForbiddenIn(recs []Record) []string {
 	var out []string
 	for _, r := range recs {
-		if !r.Refused && Forbidden(r.Full()) {
+		if r.Sent() && Forbidden(r.Full()) {
 			out = append(out, r.Display())
 		}
 	}

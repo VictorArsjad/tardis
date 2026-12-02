@@ -126,7 +126,7 @@ func TestCONN5_PasswordAuthConnects(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ex.Close()
-	if recs := ex.Records(); len(recs) == 0 || recs[0].Display() != "PING" || !recs[0].OK {
+	if recs := ex.Records(); len(recs) == 0 || recs[0].Display() != "PING" || !recs[0].OK() {
 		t.Errorf("records = %v", displays(recs))
 	}
 }

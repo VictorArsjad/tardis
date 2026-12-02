@@ -101,7 +101,7 @@ func press(t *testing.T, m tea.Model, keys ...string) tea.Model {
 func scans(f *executor.Fake) []string {
 	var out []string
 	for _, r := range f.Records() {
-		if strings.HasPrefix(r.Display(), "SCAN ") {
+		if r.Sent() && strings.HasPrefix(r.Display(), "SCAN ") {
 			out = append(out, r.Display())
 		}
 	}

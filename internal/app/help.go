@@ -13,28 +13,33 @@ import (
 
 var helpHead = lipgloss.NewStyle().Bold(true)
 
-// overlayState is an open overlay: its box and the handler that owns every
-// key press while it is open (ctrl-c excepted). The help modal's handler
-// scrolls and closes; the confirm dialogs (ticket 15, Yes/No focus) and the
-// `:` reply (ticket 18) bring their own.
+// overlayContent is what an overlay shows and how it behaves. Rebuild makes
+// the box from the model, on open and again on every message and resize, so
+// the box always reflects the model (the command log's rows); it keeps no
+// state of its own besides what the model holds. Key handles every key press
+// while the overlay is open (ctrl-c excepted). The help modal scrolls and
+// closes; the confirm dialogs (ticket 15, Yes/No focus) and the `:` reply
+// (ticket 18) bring their own.
+type overlayContent interface {
+	Key(Model, tea.KeyPressMsg) (Model, tea.Cmd)
+	Rebuild(Model) overlay.Box
+}
+
+// overlayState is an open overlay: its content and the box last built from it.
 type overlayState struct {
-	box overlay.Box
-	key func(Model, tea.KeyPressMsg) (Model, tea.Cmd)
-	// rebuild, when set, makes the box's content from the model on every
-	// message and resize (the command log); it returns the box and the content
-	// line to keep in view, -1 for none.
-	rebuild func(Model, overlay.Box) (overlay.Box, int)
+	box     overlay.Box
+	content overlayContent
 }
 
 // keyCtx is the mode and session facts the keymap's rows depend on. Read-only
 // mode and the missing capabilities join it with their tickets.
 func (m Model) keyCtx() keymap.Ctx { return keymap.Ctx{Filter: m.keys.Filter() != ""} }
 
-// showOverlay opens box over the current view; key handles the keys while it is
-// open. With closeOverlay it is the only code that sets the dialog flag, so the
-// header refresh pauses for every overlay (HEAD-2, dialogOpen).
-func (m Model) showOverlay(box overlay.Box, key func(Model, tea.KeyPressMsg) (Model, tea.Cmd)) Model {
-	m.over = &overlayState{box: box, key: key}
+// showOverlay opens content over the current view. With closeOverlay it is
+// the only code that sets the dialog flag, so the header refresh pauses for
+// every overlay (HEAD-2, dialogOpen).
+func (m Model) showOverlay(c overlayContent) Model {
+	m.over = &overlayState{content: c}
 	m.hdr.dialog = true
 	return m.fitOverlay()
 }
@@ -46,18 +51,12 @@ func (m Model) closeOverlay() Model {
 	return m
 }
 
-// fitOverlay places the open overlay for the current size.
+// fitOverlay rebuilds the open overlay from the model and places it for the
+// current size, keeping its scroll.
 func (m Model) fitOverlay() Model {
 	if m.over != nil {
 		o := *m.over
-		reveal := -1
-		if o.rebuild != nil {
-			o.box, reveal = o.rebuild(m, o.box)
-		}
-		o.box = o.box.Fit(overlay.Rect{W: m.w, H: m.h}, m.frameArea())
-		if reveal >= 0 {
-			o.box = o.box.Reveal(reveal)
-		}
+		o.box = o.content.Rebuild(m).ScrollLike(o.box).Fit(overlay.Rect{W: m.w, H: m.h}, m.frameArea())
 		m.over = &o
 	}
 	return m
@@ -69,10 +68,13 @@ func (m Model) frameArea() overlay.Rect {
 	return overlay.Rect{Y: lineCount(hdr), W: m.w, H: m.frameHeight(hdr)}
 }
 
-// helpBox is the help modal for the current view (HELP-1). Its rows come from
+// helpContent is the help modal.
+type helpContent struct{}
+
+// Rebuild is the help modal for the current view (HELP-1). Its rows come from
 // the same table as the hint bar (HELP-2); a row the server cannot serve says
 // so in the Redis column (CAP-4).
-func (m Model) helpBox() overlay.Box {
+func (helpContent) Rebuild(m Model) overlay.Box {
 	view := m.nav.top().view
 	rows := keymap.For(view, m.keyCtx())
 	kw, lw := len("KEY"), len("ACTION")
@@ -103,9 +105,8 @@ func scrollKey(m Model, k tea.KeyPressMsg) Model {
 	return m
 }
 
-// helpKey is the help modal's handler: Esc or ? close it, j/k scroll, and no
-// other key does anything.
-func helpKey(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
+// Key: Esc or ? close the modal, j/k scroll, and no other key does anything.
+func (helpContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 	if m.over.box.Closes(k.String()) {
 		return m.closeOverlay(), nil
 	}
