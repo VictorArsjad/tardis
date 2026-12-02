@@ -201,3 +201,16 @@ func BenchmarkRenderHexWindow(b *testing.B) {
 		value.Render(in, value.Hex, 0)
 	}
 }
+
+// Go's json.Valid rejects a UTF-8 BOM, so JSON that starts with one is text,
+// and the BOM is shown escaped, not hidden. Pinned so a change of parser shows.
+func TestVIEW10_JSONWithAUTF8BOMOpensAsText(t *testing.T) {
+	in := []byte("\xef\xbb\xbf{\"a\":1}")
+	if got := value.Detect(in); got != value.Text {
+		t.Errorf("Detect = %v, want text", got)
+	}
+	lines, note := value.Render(in, value.JSON, 0)
+	if note != value.NoteNotJSON || lines[0] != `\ufeff{"a":1}` {
+		t.Errorf("JSON view: %q, note %q", lines, note)
+	}
+}
