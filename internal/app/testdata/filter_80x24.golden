@@ -1,7 +1,7 @@
  Server:  127.0.0.1:6379 db0    Keys:    1204
  Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3
-╭─ db0 › user ─────────────────────────────────────────────────────────────────╮
+╭─ KEYS  db0 › user ───────────────────────────────────────────────────────────╮
 │ KEY                                         TYPE             TTL             │
 │ user                                        hash             7200 (2h)       │
 │ user:1                                      hash             -1 (none)       │
@@ -20,5 +20,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- / filter  : command  :q quit
+ j/k move  Enter open  / filter  Esc clear filter  : command  ? help  :q quit
  SCAN 0 MATCH *user* COUNT 200   ✓ 2 items  0.0ms

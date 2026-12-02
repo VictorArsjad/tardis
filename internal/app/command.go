@@ -107,6 +107,7 @@ func (m Model) selected(msg selectedMsg) (Model, tea.Cmd) {
 		return m.Flash(flash.Error, "SELECT failed: "+msg.err.Error())
 	}
 	m.db = msg.db
+	m.nav = newNav() // the open key belongs to the old database
 	var load tea.Cmd
 	m.keys, load = m.keys.Restart()
 	return m, tea.Batch(load, m.refresh())
