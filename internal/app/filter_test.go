@@ -1,24 +1,24 @@
 package app_test
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
 func filterDB() *db {
 	return &db{
-		names: []string{"order:1", "user", "user:1", "user:2", "zzz"},
-		types: map[string]string{"user": "hash", "user:1": "hash"},
-		ttls:  map[string]int64{"user": 7200},
+		Names: []string{"order:1", "user", "user:1", "user:2", "zzz"},
+		Types: map[string]string{"user": "hash", "user:1": "hash"},
+		TTLs:  map[string]int64{"user": 7200},
 	}
 }
 
-// typeAndEnter presses each rune of s as its own key.
-func typeText(t *testing.T, m tea.Model, s string) []string {
-	t.Helper()
+// typeKeys is s as one key name per rune, for press.
+func typeKeys(s string) []string {
 	var ks []string
 	for _, r := range s {
 		ks = append(ks, string(r))
@@ -96,9 +96,7 @@ func TestKEYS4_ActiveFilterShowsInTheTopBorder(t *testing.T) {
 func TestKEYS4_NarrowBorderCutsTheFilterTitle(t *testing.T) {
 	m, _ := startKeys(t, filterDB())
 	m = press(t, m, "/")
-	for _, k := range typeText(t, m, "a-very-long-filter-text-that-cannot-fit-in-a-narrow-border*") {
-		m = press(t, m, k)
-	}
+	m = press(t, m, typeKeys("a-very-long-filter-text-that-cannot-fit-in-a-narrow-border*")...)
 	m = press(t, m, "enter")
 	m = resizeTo(t, m, 30, 12)
 	b := topBorder(m)
@@ -236,7 +234,7 @@ func TestCONN6_DbSwitchKeepsTheFilterAndRescansInTheNewDatabase(t *testing.T) {
 	m, f := startKeys(t, d)
 	selectOK(f)
 	m = press(t, m, "/", "o", "r", "d", "enter")
-	d.names = []string{"order:9", "zzz"}
+	d.Names = []string{"order:9", "zzz"}
 	n := len(f.Records())
 	m = press(t, m, ":", "d", "b", " ", "2", "enter")
 	var scanned string
