@@ -11,6 +11,7 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/keys"
 	"github.com/VictorArsjad/tardis/internal/testkit"
 )
@@ -69,7 +70,7 @@ func setFilter(m keys.Model, f *executor.Fake, text string) (keys.Model, []strin
 	return m, sent(f)[before:], fl
 }
 
-func text(m keys.Model) string { return ansi.Strip(m.View()) }
+func text(m keys.Model) string { return ansi.Strip(m.View(true)) }
 
 func eq(a []string, b ...string) bool { return strings.Join(a, "|") == strings.Join(b, "|") }
 
@@ -176,7 +177,7 @@ func TestKEYS8_CtrlRKeepsTheFilterAndLooksTheKeyUpAgain(t *testing.T) {
 	m, f := started(t, testkit.Keyspace{Names: []string{"user", "user:1"}})
 	m, _, _ = setFilter(m, f, "user")
 	before := len(sent(f))
-	m, c := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	m, c := m.Act(keymap.Refresh)
 	settle(m, c)
 	if got := sent(f)[before:]; !eq(got, "EXISTS user", "SCAN 0 MATCH *user* COUNT 200") {
 		t.Errorf("after ctrl-r sent %v", got)
@@ -326,7 +327,7 @@ func TestKEYS9_PinCountsTowardTheCapAndIsListedOnce(t *testing.T) {
 	if !strings.Contains(rows[1], "k5 ") || !strings.Contains(rows[2], "k0 ") || !strings.Contains(rows[6], "k4 ") || !strings.Contains(rows[7], "k6 ") {
 		t.Errorf("k5 should be pinned once, SCAN order after it:\n%s", strings.Join(rows, "\n"))
 	}
-	m, _ = m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
+	m, _ = m.Act(keymap.Bottom)
 	last := strings.Join(strings.Split(text(m), "\n"), "\n")
 	if !strings.Contains(last, "k9999 ") || strings.Contains(last, "k10000 ") {
 		t.Errorf("the list must hold exactly MaxKeys (last key k9999: the pin plus 9999 SCAN names):\n%s", last)

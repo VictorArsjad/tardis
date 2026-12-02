@@ -8,6 +8,7 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/keymap"
 )
 
 const (
@@ -19,7 +20,6 @@ const (
 	maxEmptyPages = 100
 
 	unsupportedLabel = "unsupported type"
-	typeW, ttlW      = 16, 16
 )
 
 // CappedText is the flash shown when the list reaches MaxKeys.
@@ -57,12 +57,16 @@ type scan struct {
 	cursor  string
 	done    bool // SCAN returned cursor 0
 	capped  bool
+	typeW   int // widest TYPE text loaded, at least the header's
+	ttlW    int // widest TTL text loaded, at least the header's
 	loading bool
 	gen     int                // bumped by restart so a stale page is dropped
 	cancel  context.CancelFunc // stops the page in flight (restart, quit)
 }
 
-func newScan() scan { return scan{seen: map[string]struct{}{}, cursor: "0"} }
+func newScan() scan {
+	return scan{seen: map[string]struct{}{}, cursor: "0", typeW: len("TYPE"), ttlW: len("TTL")}
+}
 
 // restart begins a new walk from cursor 0 in a new generation.
 func (s scan) restart() scan {
@@ -72,15 +76,22 @@ func (s scan) restart() scan {
 	s.items, s.seen = nil, map[string]struct{}{}
 	s.cursor = "0"
 	s.done, s.capped, s.loading = false, false, false
+	s.typeW, s.ttlW = len("TYPE"), len("TTL")
 	s.gen++
 	return s
+}
+
+// add appends it to the list and widens the TYPE and TTL columns to fit it.
+func (s *scan) add(it item) {
+	s.items = append(s.items, it)
+	s.typeW = max(s.typeW, len([]rune(it.typeText())))
+	s.ttlW = max(s.ttlW, len([]rune(it.ttlText())))
 }
 
 // viewport is the selection and the window onto the items.
 type viewport struct {
 	sel, top int
 	w, h     int
-	dim      bool // another pane has the focus
 }
 
 func (v viewport) rows() int { return max(1, v.h-1) }
@@ -172,8 +183,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case PageMsg:
 		return m.page(msg)
-	case tea.KeyPressMsg:
-		return m.key(msg)
 	}
 	return m, nil
 }
@@ -194,7 +203,7 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 	switch p.exact.kind {
 	case exactPinned: // only a first page has one, so the list is empty
 		m.seen[p.exact.it.name] = struct{}{}
-		m.items = append(m.items, p.exact.it)
+		m.scan.add(p.exact.it)
 	case exactMissing:
 		flashes = append(flashes, notify(flash.Info, fmt.Sprintf("key %s does not exist (EXISTS → 0)", EscapeName(p.exact.it.name))))
 	case exactWrongType:
@@ -208,7 +217,7 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 			break
 		}
 		m.seen[it.name] = struct{}{}
-		m.items = append(m.items, it)
+		m.scan.add(it)
 	}
 	m.cursor = p.cursor
 	m.done = p.cursor == "0"
@@ -224,24 +233,25 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 
 // Entry is what the list knows about one key, for a view that opens it.
 type Entry struct {
-	Name        string // raw bytes, what Redis is sent
-	Type        string // data type, "" while unknown
-	TTL         int64
-	TTLKnown    bool
-	Unsupported bool // a type tardis lists but cannot open
+	Name     string // raw bytes, what Redis is sent
+	Type     string // data type, "" while unknown
+	TTL      int64
+	TTLKnown bool
 }
 
-// Selected is the key under the selection, if the list has one.
-func (m Model) Selected() (Entry, bool) {
-	it, ok := m.current()
-	return Entry{it.name, it.typ, it.ttl, it.ttlKnown, it.unsupported}, ok
-}
-
-// Dimmed returns the list with its selection drawn dim (another pane has the
-// focus) or bright.
-func (m Model) Dimmed(dim bool) Model {
-	m.dim = dim
-	return m
+// Open is the Enter key: the selected key as an Entry the value view can
+// open. It is the one place that decides what opens: a key of an unsupported
+// type does not (ok is false) and the command flashes why; an empty list opens
+// nothing and says nothing.
+func (m Model) Open() (e Entry, ok bool, cmd tea.Cmd) {
+	it, has := m.current()
+	switch {
+	case !has:
+		return Entry{}, false, nil
+	case it.unsupported:
+		return Entry{}, false, notify(flash.Info, fmt.Sprintf("%s has an unsupported type; tardis cannot open it", EscapeName(it.name)))
+	}
+	return Entry{it.name, it.typ, it.ttl, it.ttlKnown}, true, nil
 }
 
 // current is the selected item, if the list has one.
@@ -252,17 +262,19 @@ func (m Model) current() (item, bool) {
 	return m.items[m.sel], true
 }
 
-func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
-	switch k.String() {
-	case "j", "down":
+// Act applies an action of the keys list view. The root model routes keys to
+// actions through the keymap; Open and the prompt actions are the root's.
+func (m Model) Act(a keymap.Action) (Model, tea.Cmd) {
+	switch a {
+	case keymap.MoveDown:
 		m.sel++
-	case "k", "up":
+	case keymap.MoveUp:
 		m.sel--
-	case "g":
+	case keymap.Top:
 		m.sel = 0
-	case "G":
+	case keymap.Bottom:
 		m.sel = len(m.items) - 1
-	case "m":
+	case keymap.LoadMore:
 		switch {
 		case m.capped:
 			return m, notify(flash.Warn, CappedText)
@@ -270,18 +282,13 @@ func (m Model) key(k tea.KeyPressMsg) (Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.load(false)
-	case "esc":
+	case keymap.ClearFilter:
 		if m.filter.raw == "" {
 			return m, nil
 		}
 		return m.ClearFilter()
-	case "ctrl+r":
+	case keymap.Refresh:
 		return m.rescan(false)
-	case "enter":
-		if it, ok := m.current(); ok && it.unsupported {
-			return m, notify(flash.Info, fmt.Sprintf("%s has an unsupported type; tardis cannot open it", EscapeName(it.name)))
-		}
-		return m, nil
 	default:
 		return m, nil
 	}

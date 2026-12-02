@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/keys"
 )
 
@@ -13,7 +14,7 @@ import (
 func TestKEYS8_EmptyPageWalkStopsOnCtrlRAndOnStop(t *testing.T) {
 	for name, interrupt := range map[string]func(m keys.Model) keys.Model{
 		"ctrl-r": func(m keys.Model) keys.Model {
-			m, _ = m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+			m, _ = m.Act(keymap.Refresh)
 			return m
 		},
 		"quit": func(m keys.Model) keys.Model { m.Stop(); return m },
