@@ -482,3 +482,25 @@ func TestVIEW10_FToJSONOnABombShowsTheTextAndSaysItIsTooBig(t *testing.T) {
 		t.Errorf("the screen is %d bytes", len(rawScreen(m)))
 	}
 }
+
+// json.Valid accepts raw DEL, C1 bytes and invalid UTF-8 inside strings: the
+// JSON view must escape them like the text view does.
+func TestVIEW10_JSONViewEscapesRawControlBytes(t *testing.T) {
+	for name, raw := range map[string]string{
+		"DEL and a lone 0x9b": "[\"a\x7f\x9b\"]",
+		"escape sequence":     "[\"\x1b[2J\"]",
+	} {
+		m, _, _ := openAt(t, stringDB(raw), 80, 24)
+		for i := 0; i < 3 && !strings.Contains(topOf(m), "fmt json"); i++ {
+			m = press(t, m, "f") // text -> json
+		}
+		out := rawScreen(m)
+		for _, c := range []string{"\x7f", "\x9b", "\x1b[2J", "\u0085", "\u009b"} {
+			if strings.Contains(out, c) {
+				t.Errorf("%s: raw %q reached the screen in fmt %s:\n%q", name, c, topOf(m), out)
+			}
+		}
+	}
+}
+
+func topOf(m tea.Model) string { top, _ := borders(m); return top }

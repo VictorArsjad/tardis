@@ -103,20 +103,31 @@ const (
 // offsets. When f is JSON and b cannot be shown as JSON, the lines are the
 // text and note says why (NoteNotJSON, NoteTooBig); otherwise note is empty.
 func Render(b []byte, f Format, base int64) (lines []string, note string) {
-	switch f {
-	case JSON:
-		if !json.Valid(b) {
-			return textLines(b), NoteNotJSON
-		}
-		out, err := pretty(b)
-		if err != nil {
-			return textLines(b), NoteTooBig
-		}
-		return strings.Split(string(out), "\n"), ""
-	case Hex:
+	if f == Hex {
 		return hexLines(b, base), ""
 	}
-	return textLines(b), ""
+	if f == JSON {
+		switch out, err := pretty(b); {
+		case !json.Valid(b):
+			note = NoteNotJSON
+		case err != nil:
+			note = NoteTooBig
+		default:
+			return escapeLines(strings.Split(string(out), "\n")), ""
+		}
+	}
+	return escapeLines(textLines(b)), note
+}
+
+// escapeLines is the one escape step of every non-hex view: whatever the
+// format, no byte of a value reaches the screen as a control character.
+// json.Valid accepts raw DEL, C1 and bad UTF-8 inside strings, so the JSON
+// view needs it as much as the text view.
+func escapeLines(lines []string) []string {
+	for i, l := range lines {
+		lines[i] = keys.EscapeName(l)
+	}
+	return lines
 }
 
 var errTooBig = errors.New("JSON too deep or large")
@@ -184,15 +195,13 @@ func pretty(b []byte) ([]byte, error) {
 
 func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' }
 
-// textLines splits b into lines, expands tabs, drops carriage returns and
-// escapes every byte that would break the layout (a terminal escape, a bad
-// UTF-8 byte), as key names are escaped (KEYS-10).
+// textLines splits b into lines, expands tabs and drops carriage returns.
 func textLines(b []byte) []string {
 	lines := strings.Split(string(b), "\n")
 	for i, l := range lines {
 		l = strings.TrimSuffix(l, "\r")
 		l = strings.ReplaceAll(l, "\t", strings.Repeat(" ", tabWidth))
-		lines[i] = keys.EscapeName(l)
+		lines[i] = l
 	}
 	return lines
 }
