@@ -18,11 +18,12 @@ import (
 )
 
 // The 1M-key seed runs on every integration run (a few seconds on loopback:
-// 100 pipelines of 10,000 SETs through a raw client). Each test uses its own
-// database so none disturbs another; the compose servers are throwaway.
+// 100 pipelines of 10,000 SETs through a raw client). The databases come from
+// testkit/dbs.go, where every integration test's database is listed: packages
+// run in parallel against one server, so a FLUSHDB must never hit another's.
 const (
-	dbMillion = 14
-	dbTypes   = 13
+	dbMillion = testkit.DBMillion
+	dbTypes   = testkit.DBTypes
 )
 
 // rawClient is the test's own go-redis client. Seeding and cleanup go through
