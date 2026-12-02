@@ -75,7 +75,7 @@ func TestM0_ClusterNodeReportsClusterMode(t *testing.T) {
 func TestCONN6_SelectReachesEveryPooledConnection(t *testing.T) {
 	ctx := context.Background()
 	addr := testkit.Server(t, testkit.EnvRedis)
-	const target = 12 // a database nothing else in the suite uses
+	target := testkit.DBPooledConns // see testkit/dbs.go
 	raw := redis.NewClient(&redis.Options{Addr: addr, DB: target})
 	defer raw.Close()
 	if err := raw.FlushDB(ctx).Err(); err != nil {
@@ -112,7 +112,7 @@ func TestCONN6_SelectReachesEveryPooledConnection(t *testing.T) {
 		}
 	}
 
-	if res := ex.Select(ctx, target); res.Err != nil || res.Record.Display() != "SELECT 12" || res.Record.Auto {
+	if res := ex.Select(ctx, target); res.Err != nil || res.Record.Display() != fmt.Sprintf("SELECT %d", target) || res.Record.Auto {
 		t.Fatalf("Select = %v, record %+v", res.Err, res.Record)
 	}
 	for i, v := range dbsizes() {
@@ -154,18 +154,19 @@ func seedDB(t *testing.T, addr string, db, n int) {
 func TestCONN6_ConcurrentSelectsEndOnTheLastOne(t *testing.T) {
 	ctx := context.Background()
 	addr := testkit.Server(t, testkit.EnvRedis)
-	for db := 1; db <= 5; db++ { // database k holds k keys, so DBSIZE names it
-		seedDB(t, addr, 8+db, db)
+	dbs := testkit.DBsConcurrentSelect
+	for k, db := range dbs { // database k+1 holds k+1 keys, so DBSIZE names it
+		seedDB(t, addr, db, k+1)
 	}
 	for round := range 100 {
 		ex := executor.NewRedis(redis.NewClient(&redis.Options{Addr: addr}))
 		testkit.Guard(t, ex)
 		var wg sync.WaitGroup
-		for db := 1; db <= 5; db++ {
+		for _, db := range dbs {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				if res := ex.Select(ctx, 8+db); res.Err != nil {
+				if res := ex.Select(ctx, db); res.Err != nil {
 					t.Error(res.Err)
 				}
 			}()
@@ -175,8 +176,17 @@ func TestCONN6_ConcurrentSelectsEndOnTheLastOne(t *testing.T) {
 		for _, r := range ex.Records() {
 			fmt.Sscanf(r.Display(), "SELECT %d", &last)
 		}
+		want := -1
+		for k, db := range dbs {
+			if db == last {
+				want = k + 1
+			}
+		}
+		if want < 0 {
+			t.Fatalf("round %d: last SELECT was %d, not one of the test databases %v", round, last, dbs)
+		}
 		res := ex.Do(ctx, executor.Cmd{Args: []any{"DBSIZE"}})
-		if want := int64(last - 8); res.Value != want {
+		if res.Value != int64(want) {
 			t.Fatalf("round %d: last SELECT was %d but DBSIZE = %v, want %d", round, last, res.Value, want)
 		}
 		ex.Close()
@@ -188,8 +198,9 @@ func TestCONN6_ConcurrentSelectsEndOnTheLastOne(t *testing.T) {
 func TestCONN6_CallsSurviveConcurrentSelects(t *testing.T) {
 	ctx := context.Background()
 	addr := testkit.Server(t, testkit.EnvRedis)
-	seedDB(t, addr, 9, 1)
-	seedDB(t, addr, 10, 2)
+	dbs := testkit.DBsSurviveSelect
+	seedDB(t, addr, dbs[0], 1)
+	seedDB(t, addr, dbs[1], 2)
 	ex := executor.NewRedis(redis.NewClient(&redis.Options{Addr: addr}))
 	ex.SetTimeout(300 * time.Millisecond)
 	testkit.Guard(t, ex)
@@ -223,7 +234,7 @@ func TestCONN6_CallsSurviveConcurrentSelects(t *testing.T) {
 		}()
 	}
 	for i := range 30 {
-		if res := ex.Select(ctx, 9+i%2); res.Err != nil {
+		if res := ex.Select(ctx, dbs[i%2]); res.Err != nil {
 			t.Errorf("Select: %v", res.Err)
 		}
 	}
@@ -250,7 +261,8 @@ func TestCONN6_SelectKeepsTLS(t *testing.T) {
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(pem)
 	tlsConf := &tls.Config{RootCAs: pool, ServerName: "localhost", MinVersion: tls.VersionTLS12}
-	raw := redis.NewClient(&redis.Options{Addr: addr, TLSConfig: tlsConf, DB: 11})
+	db := testkit.DBSelectTLS
+	raw := redis.NewClient(&redis.Options{Addr: addr, TLSConfig: tlsConf, DB: db})
 	defer raw.Close()
 	raw.FlushDB(ctx)
 	t.Cleanup(func() { raw.FlushDB(ctx) })
@@ -260,7 +272,7 @@ func TestCONN6_SelectKeepsTLS(t *testing.T) {
 
 	ex := executor.NewRedis(redis.NewClient(&redis.Options{Addr: addr, TLSConfig: tlsConf}))
 	defer ex.Close()
-	if res := ex.Select(ctx, 11); res.Err != nil {
+	if res := ex.Select(ctx, db); res.Err != nil {
 		t.Fatalf("Select over TLS: %v", res.Err)
 	}
 	if res := ex.Do(ctx, executor.Cmd{Args: []any{"DBSIZE"}}); res.Err != nil || res.Value != int64(1) {
@@ -271,7 +283,8 @@ func TestCONN6_SelectKeepsTLS(t *testing.T) {
 func TestCONN6_SelectKeepsAuth(t *testing.T) {
 	ctx := context.Background()
 	addr := testkit.Server(t, testkit.EnvRedis)
-	seedDB(t, addr, 11, 1)
+	db := testkit.DBSelectAuth
+	seedDB(t, addr, db, 1)
 	admin := redis.NewClient(&redis.Options{Addr: addr})
 	defer admin.Close()
 	const user, pass = "tardis-t09", "s3cret-t09"
@@ -286,7 +299,7 @@ func TestCONN6_SelectKeepsAuth(t *testing.T) {
 	if res := ex.Do(ctx, executor.Cmd{Args: []any{"PING"}}); res.Err != nil {
 		t.Fatalf("login: %v", res.Err)
 	}
-	if res := ex.Select(ctx, 11); res.Err != nil {
+	if res := ex.Select(ctx, db); res.Err != nil {
 		t.Fatalf("Select as ACL user: %v", res.Err)
 	}
 	if res := ex.Do(ctx, executor.Cmd{Args: []any{"DBSIZE"}}); res.Err != nil || res.Value != int64(1) {
