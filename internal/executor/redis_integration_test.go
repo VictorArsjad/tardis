@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/redis/go-redis/v9/maintnotifications"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/testkit"
@@ -202,7 +203,7 @@ func TestCONN6_CallsSurviveConcurrentSelects(t *testing.T) {
 	seedDB(t, addr, dbs[0], 1)
 	seedDB(t, addr, dbs[1], 2)
 	ex := executor.NewRedis(redis.NewClient(&redis.Options{Addr: addr}))
-	ex.SetTimeout(300 * time.Millisecond)
+	ex.SetRetireDelay(time.Second) // calls keep the default timeout; only retirement is shortened
 	testkit.Guard(t, ex)
 
 	stop := make(chan struct{})
@@ -247,6 +248,43 @@ func TestCONN6_CallsSurviveConcurrentSelects(t *testing.T) {
 	if n := ex.Retired(); n != 0 {
 		t.Errorf("%d retired clients left after Close", n)
 	}
+}
+
+// go-redis writes to its live options while it dials a connection (initConn
+// sets MaintNotificationsConfig.Mode when the server refuses the handshake), so
+// Select must not read them. The writer below stands in for that dial; run
+// with -race.
+func TestCONN6_SelectDoesNotReadTheLiveOptions(t *testing.T) {
+	ctx := context.Background()
+	addr := testkit.Server(t, testkit.EnvRedis)
+	client := redis.NewClient(&redis.Options{Addr: addr})
+	ex := executor.NewRedis(client)
+	testkit.Guard(t, ex)
+	live := client.Options()
+	if live.MaintNotificationsConfig == nil {
+		t.Skip("go-redis no longer keeps a MaintNotificationsConfig in its options")
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				live.MaintNotificationsConfig.Mode = maintnotifications.ModeDisabled
+				live.DB = 0
+			}
+		}
+	}()
+	for i := range 20 {
+		if res := ex.Select(ctx, testkit.DBsSurviveSelect[i%2]); res.Err != nil {
+			t.Errorf("Select: %v", res.Err)
+		}
+	}
+	close(stop)
+	<-done
 }
 
 // Select keeps what the client was configured with: TLS and the credentials of
