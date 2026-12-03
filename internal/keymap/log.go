@@ -2,24 +2,8 @@ package keymap
 
 import "strings"
 
-// The command log is an overlay with its own table (CMD-2). Its view and
-// actions are declared here, in their own blocks, so that tickets adding to
-// the lists in keymap.go do not collide with them.
-const (
-	// Log is the command log's view: only its own table applies in it.
-	Log View = logBase + iota
-)
-
-const (
-	// ShowLog opens the command log (global).
-	ShowLog Action = logBase + iota
-	ToggleAuto
-	Copy
-	CloseLog
-)
-
-const logBase = 100
-
+// The command log is an overlay with its own table (CMD-2); its View and
+// Actions are declared in keymap.go with the others.
 func hideAuto(c Ctx) bool { return !c.HideAuto }
 func showAuto(c Ctx) bool { return c.HideAuto }
 

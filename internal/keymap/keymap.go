@@ -15,6 +15,8 @@ type View int
 const (
 	KeysList View = iota
 	ValuePane
+	// Log is the command log's view: only its own table applies in it.
+	Log
 )
 
 func (v View) String() string {
@@ -52,6 +54,11 @@ const (
 	ScrollBottom
 	CycleFormat // f: text → json → hex, a view only
 	ValueMore   // m: the next window of a large value
+	// The command log's actions (log.go has its table).
+	ShowLog // open the command log (global)
+	ToggleAuto
+	Copy
+	CloseLog
 )
 
 // Ctx is the mode and the session facts a binding may depend on (HELP-3).
