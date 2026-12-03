@@ -1,0 +1,24 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204                                   
+ Version: Redis 7.4.1           Memory:  1.00M                                  
+ Role:    master                Clients: 3                                      
+╭─ KEYS  db0 ──────────────────────────────────────────────────────────────────╮
+│┌─ Command log (session) ────────────────────────────────────────────────────┐│
+││ TIME      COMMAND                                ST  ITEMS  LATENCY        ││
+││ 10:41:04  SCAN 0 COUNT 200                       ✓   2      0.0ms     auto ││
+││ 10:41:05  TYPE key:00000                         ✓   1      0.0ms     auto ││
+││ 10:41:06  TTL key:00000                          ✓   1      0.0ms     auto ││
+││ 10:41:07  TYPE key:00001                         ✓   1      0.0ms     auto ││
+││ 10:41:08  TTL key:00001                          ✓   1      0.0ms     auto ││
+││ 10:41:09  TYPE key:00002                         ✓   1      0.0ms     auto ││
+││ 10:41:10  TTL key:00002                          ✓   1      0.0ms     auto ││
+││ 10:41:11  GETRANGE key:00000 0 3                 ✓   1      0.0ms     auto ││
+││ 10:41:12  GETRANGE key:00001 0 3                 ✓   1      0.0ms     auto ││
+││ 10:41:13  GETRANGE key:00002 0 3                 ✓   1      0.0ms     auto ││
+││ 10:41:14  HSCAN user:1042 0 COUNT 200            ✓   4      1.2ms          ││
+││ 10:41:15  LLEN user:1042                         ✗   -      0.6ms          ││
+││ 10:41:16  KEYS user:*                            ✗   -      refused        ││
+││ a hide auto   y copy command   Esc close                                   ││
+│└────────────────────────────────────────────────────────────────────────────┘│
+╰──────────────────────────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  : command  ? help  :q quit                     
+ KEYS user:*   ✗ refused: use SCAN 0 MATCH <pattern>                            

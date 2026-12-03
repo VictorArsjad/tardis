@@ -29,7 +29,13 @@ var faint = lipgloss.NewStyle().Faint(true)
 // again whenever the terminal is resized.
 type Box struct {
 	title, footer string
-	lines         []string
+	head          string // pinned row above the scrolling lines
+	hasHead       bool
+	n             int              // how many content rows there are
+	at            func(int) string // row i: from the lines, or the owner's function
+	width         int              // widest row, when the rows are lines; virtual rows set none
+	keep          int              // a row to keep in view at every Fit
+	hasKeep       bool
 	closeKeys     []string
 	scroll        int
 	screen        Rect // the screen the box was fitted to
@@ -42,14 +48,70 @@ type Box struct {
 // line (the key hints) at the bottom. closeKeys are the key names (as
 // tea.KeyPressMsg.String reports them) that close it.
 func New(title, footer string, lines []string, closeKeys ...string) Box {
-	return Box{title: title, footer: footer, lines: lines, closeKeys: closeKeys}
+	return Box{title: title, footer: footer, closeKeys: closeKeys}.WithLines(lines)
 }
 
 // WithLines replaces the content and keeps the scroll, clamped to the new
 // length. Call Fit again afterwards, as the size may have changed.
 func (b Box) WithLines(lines []string) Box {
-	b.lines = lines
+	b.n, b.width = len(lines), lineWidth(lines)
+	b.at = func(i int) string { return lines[i] }
 	return b.Scroll(0)
+}
+
+// WithRows replaces the content with n virtual rows: at(i) is called only for
+// the rows on show, each time the box is drawn. The box is as wide as its
+// head, title and footer need (rows are cut to it), so give the head the
+// width the rows should have. Call Fit again afterwards.
+func (b Box) WithRows(n int, at func(int) string) Box {
+	b.n, b.at, b.width = n, at, 0
+	return b.Scroll(0)
+}
+
+// Keep asks for row i to be in view whenever the box is fitted: with the
+// scroll it had (ScrollLike), the least scrolling that shows it.
+func (b Box) Keep(i int) Box {
+	b.keep, b.hasKeep = i, true
+	return b
+}
+
+// ScrollLike takes the scroll position of old, so a rebuilt box does not jump.
+func (b Box) ScrollLike(old Box) Box {
+	b.scroll = old.scroll
+	return b.Scroll(0)
+}
+
+// WithHead pins a row (column titles) above the content: it does not scroll.
+// Call Fit again afterwards.
+func (b Box) WithHead(head string) Box {
+	b.head, b.hasHead = head, true
+	return b
+}
+
+// Retitle changes the title and the footer and keeps everything else, the
+// scroll included.
+func (b Box) Retitle(title, footer string) Box {
+	b.title, b.footer = title, footer
+	return b
+}
+
+// Reveal scrolls the least that brings line i into view.
+func (b Box) Reveal(i int) Box {
+	switch {
+	case i < b.scroll:
+		b.scroll = i
+	case i >= b.scroll+b.visible():
+		b.scroll = i - b.visible() + 1
+	}
+	return b.Scroll(0)
+}
+
+// headRows is how many rows the pinned head takes.
+func (b Box) headRows() int {
+	if b.hasHead {
+		return 1
+	}
+	return 0
 }
 
 // Closes reports whether key closes the box.
@@ -63,24 +125,28 @@ func (b Box) Full() bool { return b.full }
 // whole screen instead. A box taller than the room shrinks and scrolls.
 func (b Box) Fit(screen, area Rect) Box {
 	b.screen, b.fitted = screen, true
-	wantW := chrome + max(lineWidth(b.lines), ansi.StringWidth(b.footer), ansi.StringWidth(b.title)+2)
-	wantH := len(b.lines) + 3 // top border, footer, bottom border
+	wantW := chrome + max(b.width, ansi.StringWidth(b.head), ansi.StringWidth(b.footer), ansi.StringWidth(b.title)+2)
+	wantH := b.n + 3 + b.headRows() // top border, head, footer, bottom border
 	h := min(wantH, area.H-2*margin)
-	if wantW+2*margin > area.W || h-3 < min(len(b.lines), minVisible) {
+	if wantW+2*margin > area.W || h-3-b.headRows() < min(b.n, minVisible) {
 		b.full = true
 		b.pos = Rect{0, 0, screen.W, screen.H}
 	} else {
 		b.full = false
 		b.pos = Rect{area.X + (area.W-wantW)/2, area.Y + (area.H-h)/2, wantW, h}
 	}
-	return b.Scroll(0)
+	b = b.Scroll(0)
+	if b.hasKeep {
+		b = b.Reveal(b.keep)
+	}
+	return b
 }
 
-func (b Box) visible() int { return max(1, b.pos.H-3) }
+func (b Box) visible() int { return max(1, b.pos.H-3-b.headRows()) }
 
 // Scroll moves the content by n lines (negative: up), staying inside it.
 func (b Box) Scroll(n int) Box {
-	b.scroll = max(0, min(b.scroll+n, len(b.lines)-b.visible()))
+	b.scroll = max(0, min(b.scroll+n, b.n-b.visible()))
 	return b
 }
 
@@ -100,10 +166,13 @@ func (b Box) box() []string {
 	top += strings.Repeat("─", max(0, w-1-ansi.StringWidth(top))) + "┐"
 	row := func(s string) string { return "│ " + layout.Fit(s, inner) + " │" }
 	out := []string{ansi.Truncate(top, w, "")}
+	if b.hasHead {
+		out = append(out, row(b.head))
+	}
 	for i := 0; i < b.visible(); i++ {
 		s := ""
-		if j := b.scroll + i; j < len(b.lines) {
-			s = b.lines[j]
+		if j := b.scroll + i; j < b.n {
+			s = b.at(j)
 		}
 		out = append(out, row(s))
 	}
