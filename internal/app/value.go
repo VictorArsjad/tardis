@@ -33,6 +33,13 @@ type valueState struct {
 	rows    []string     // lines wrapped to rowsW cells: what View and scrolling slice
 	rowsW   int
 	top     int // first row shown
+
+	// A window that is a value.Table (hash, set, ...) is cells in columns
+	// with a selected row, not lines to wrap: see table.go.
+	table value.Table
+	cells [][]string // the rows' cell texts in the current format
+	colW  []int      // the width of each column but the last, for rowsW
+	sel   int        // selected row
 }
 
 // valueOpenedMsg is the reply to opening a key.
@@ -107,8 +114,12 @@ func (m Model) show() Model {
 	if !v.manual {
 		v.format = v.win.Detect()
 	}
-	v.lines, _ = v.win.Lines(v.format)
-	v.top = 0
+	v.top, v.sel = 0, 0
+	if v.table, _ = v.win.(value.Table); v.table != nil {
+		v.cells, _ = v.table.Cells(v.format, v.manual)
+	} else {
+		v.lines, _ = v.win.Lines(v.format)
+	}
 	m.val = v.rewrap(m.layout().valueW)
 	return m
 }
@@ -150,8 +161,12 @@ func (m Model) cycleFormat() (Model, tea.Cmd) {
 	}
 	m.val.format, m.val.manual = m.val.format.Next(), true
 	var note value.Note
-	m.val.lines, note = m.val.win.Lines(m.val.format)
-	m.val.top = 0
+	if m.val.table != nil { // the selected row stays where it is
+		m.val.cells, note = m.val.table.Cells(m.val.format, true)
+	} else {
+		m.val.lines, note = m.val.win.Lines(m.val.format)
+		m.val.top = 0
+	}
 	m.val = m.val.rewrap(m.layout().valueW)
 	if note != value.NoteNone {
 		return m.Show(msg.FormatNote(note))
@@ -176,6 +191,10 @@ func (m Model) loadMore() (Model, tea.Cmd) {
 // every other list).
 func (m Model) scroll(a keymap.Action) Model {
 	lay := m.layout()
+	if m.val.table != nil {
+		m.val = m.val.moveSel(a, lay.bodyH-1) // the header takes a row
+		return m
+	}
 	last := max(0, len(m.val.rowsFor(lay.valueW))-lay.bodyH)
 	switch a {
 	case keymap.ScrollDown:
@@ -196,6 +215,10 @@ func (m Model) scroll(a keymap.Action) Model {
 // (resize); drawing and scrolling only slice rows. Hex rows are not wrapped: a
 // half row would not be readable.
 func (v valueState) rewrap(w int) valueState {
+	if v.table != nil {
+		v.colW, v.rowsW = columnWidths(v.table.Header(), v.cells, max(1, w-2)), w
+		return v
+	}
 	inner := max(1, w-2)
 	v.rows = v.rows[:0:0]
 	for _, l := range v.lines {
@@ -232,6 +255,9 @@ func (m Model) windowTitle(name string) string {
 func (m Model) windowBody(lay screenLayout) []string {
 	if m.val.win.Empty() {
 		return layout.Block([]string{hintStyle.Render(" " + msg.Empty)}, lay.valueW, lay.bodyH)
+	}
+	if m.val.table != nil {
+		return m.val.tableBody(lay)
 	}
 	rows := m.val.rowsFor(lay.valueW)
 	top := max(0, min(m.val.top, len(rows)-lay.bodyH))

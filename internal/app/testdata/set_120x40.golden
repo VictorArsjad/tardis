@@ -1,0 +1,40 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204
+ Version: Redis 7.4.1           Memory:  1.00M
+ Role:    master                Clients: 3
+╭─ KEYS  db0 ──────────────────────────────────┬─ tags  set  SCARD 3  TTL 7200 (2h)  fmt text ─────────────────────────╮
+│ KEY                           TYPE TTL       │ MEMBER                                                                │
+│ tags                          set  7200 (2h) │ red                                                                   │
+│                                              │ green                                                                 │
+│                                              │ blue                                                                  │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
+ j/k scroll  f format  m more  Esc back  : command  ? help  :q quit
+ SSCAN tags 0 COUNT 1000   ✓ 2 items  0.0ms

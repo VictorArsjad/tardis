@@ -19,7 +19,7 @@ import (
 func navDB() *db {
 	return &db{
 		Names: []string{"alpha", "user:1042", "user:1043", "zeta"},
-		Types: map[string]string{"user:1042": "hash", "user:1043": "hash"},
+		Types: map[string]string{"user:1042": "list", "user:1043": "list"},
 		TTLs:  map[string]int64{"user:1042": 7200},
 	}
 }
@@ -65,19 +65,19 @@ func TestAC19_NarrowEnterReplacesTheListWithTheValuePaneAndEscComesBack(t *testi
 	n := len(f.Records())
 	m = press(t, m, "enter")
 	if got := strings.Join(cmdsAfter(f, n), " | "); got != "TYPE user:1042 | TTL user:1042" {
-		t.Errorf("Enter on a hash sent %s: the row may be stale, so TYPE and TTL are read again", got)
+		t.Errorf("Enter on a list sent %s: the row may be stale, so TYPE and TTL are read again", got)
 	}
 	n = len(f.Records())
 	out := screen(m)
 	if strings.Contains(out, "KEY ") || strings.Contains(out, "alpha") {
 		t.Errorf("the keys list is still showing:\n%s", out)
 	}
-	for _, want := range []string{"hash", "7200 (2h)"} {
+	for _, want := range []string{"list", "7200 (2h)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("placeholder lacks %q:\n%s", want, out)
 		}
 	}
-	if top, _ := borders(m); !strings.HasPrefix(top, "╭─ user:1042  (hash) ") {
+	if top, _ := borders(m); !strings.HasPrefix(top, "╭─ user:1042  (list) ") {
 		t.Errorf("value title = %q", top)
 	}
 	m = press(t, m, "esc")
@@ -120,7 +120,7 @@ func TestAC19_WideEnterOpensInTheRightPaneAndEscMovesFocusBack(t *testing.T) {
 	if rowWith(out, "alpha") == "" {
 		t.Errorf("the list must stay on screen:\n%s", out)
 	}
-	if top, _ := borders(m); !strings.Contains(top, "┬─ user:1042  (hash)") || !strings.Contains(top, "KEYS  db0") {
+	if top, _ := borders(m); !strings.Contains(top, "┬─ user:1042  (list)") || !strings.Contains(top, "KEYS  db0") {
 		t.Errorf("border = %q", top)
 	}
 	if row := bodyRow(m, "user:1042"); !reverseOn.MatchString(row) || !faintOn.MatchString(row) {
@@ -521,14 +521,14 @@ func TestAC19_ResizeAcrossTheBoundaryWithTheValuePaneOpenKeepsFocusAndStack(t *t
 	m := startAt(t, navDB(), 120, 30)
 	m = press(t, m, "j", "enter")
 	m = resizeTo(t, m, 99, 30) // narrow: the value pane alone
-	if out := screen(m); rowWith(out, "alpha") != "" || !strings.Contains(out, "TYPE  hash") {
+	if out := screen(m); rowWith(out, "alpha") != "" || !strings.Contains(out, "TYPE  list") {
 		t.Errorf("narrow after resize:\n%s", out)
 	}
 	if hint, _ := bars(m); !strings.Contains(hint, "Esc back") {
 		t.Errorf("hint = %q", hint)
 	}
 	m = resizeTo(t, m, 100, 30) // wide again: both panes, focus still on the value
-	if out := screen(m); rowWith(out, "alpha") == "" || !strings.Contains(out, "TYPE  hash") {
+	if out := screen(m); rowWith(out, "alpha") == "" || !strings.Contains(out, "TYPE  list") {
 		t.Errorf("wide after resize:\n%s", out)
 	}
 	if row := bodyRow(m, "user:1042"); !faintOn.MatchString(row) {

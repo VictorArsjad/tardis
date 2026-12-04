@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -18,12 +19,17 @@ import (
 	"github.com/VictorArsjad/tardis/internal/value"
 )
 
-// valueKey is a key of this test's own in DB 0: the prefix t10:<test>: is unique to
-// the test (kept short so the pane title shows it), and Cleanup UNLINKs it through a raw client, never through the
+// valueKey is a key of this test's own in DB 0: the prefix t10:<test>: (t11: for
+// the hash and set tests) is unique to the test (kept short so the pane title
+// shows it), and Cleanup UNLINKs it through a raw client, never through the
 // executor under test. DB 0 is shared and FLUSHDB is never used on it.
 func valueKey(t *testing.T, test, suffix string) string {
 	t.Helper()
-	key := "t10:" + test + ":" + suffix
+	prefix := "t10:"
+	if strings.HasPrefix(test, "T11") {
+		prefix = "t11:"
+	}
+	key := prefix + test + ":" + suffix
 	c := rawClient(t, 0)
 	t.Cleanup(func() { c.Unlink(context.Background(), key) })
 	return key
@@ -158,5 +164,91 @@ func TestAC11_RealServerJSONAndBinaryValues(t *testing.T) {
 	}
 	if got, _ := c.Get(ctx, bkey).Result(); got != raw {
 		t.Errorf("stored bytes changed: %q", got)
+	}
+}
+
+// AC-10, hash part (VIEW-4, NFR-4): a 5M-field hash opens with HLEN and one
+// bounded HSCAN, and pages with m with flat memory. Measured as in the string
+// test: the growth of HeapInuse after a GC over the open and the m presses.
+// A read of every field (HGETALL), or windows that add up, would grow it by
+// hundreds of MB.
+func TestAC10_FiveMillionFieldHashOpensAndPagesWithFlatMemory(t *testing.T) {
+	const fields, batch, pages = 5_000_000, 10_000, 30
+	ctx := context.Background()
+	key := valueKey(t, "T11AC10", "big")
+	c := rawClient(t, 0)
+	seeded := time.Now()
+	for from := 0; from < fields; from += batch {
+		args := make([]any, 0, 2*batch)
+		for i := from; i < from+batch; i++ {
+			args = append(args, "field:"+strconv.Itoa(i), "value:"+strconv.Itoa(i))
+		}
+		if err := c.HSet(ctx, key, args...).Err(); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	if n, _ := c.HLen(ctx, key).Result(); n != fields {
+		t.Fatalf("seeded %d fields, HLEN says %d", n, fields)
+	}
+	t.Logf("seeded %d fields in %v", fields, time.Since(seeded).Round(time.Millisecond))
+
+	m, ex := realApp(t, 0)
+	m = resizeTo(t, m, 160, 30)
+	m = filterTo(t, m, key)
+	runtime.GC()
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+
+	m = press(t, m, "enter")
+	if top, _ := borders(m); !strings.Contains(top, fmt.Sprintf("HLEN %d  rows 1–", fields)) {
+		t.Fatalf("title = %q\n%s", top, screen(m))
+	}
+	lastRow := 0
+	for i := 1; i <= pages; i++ {
+		m = press(t, m, "m")
+		top, _ := borders(m)
+		i := strings.Index(top, "rows ")
+		if i < 0 {
+			t.Fatalf("page title = %q", top)
+		}
+		var first int
+		fmt.Sscanf(top[i:], "rows %d", &first)
+		if first <= lastRow {
+			t.Fatalf("window did not advance: %q after row %d", top, lastRow)
+		}
+		lastRow = first
+	}
+	if out := screen(m); !strings.Contains(out, "FIELD  ") || !strings.Contains(out, "field:") {
+		t.Errorf("after paging:\n%s", screen(m))
+	}
+
+	runtime.GC()
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	const limit = 4 << 20
+	inuse := int64(after.HeapInuse) - int64(before.HeapInuse)
+	t.Logf("opened a %d-field hash and pressed m %d times (row %d): HeapInuse %+d KB, RSS %d KB", fields, pages, lastRow, inuse>>10, rssKB())
+	if inuse > limit {
+		t.Errorf("memory grew with the hash: HeapInuse %+d KB over %d pages (limit %d KB)", inuse>>10, pages, limit>>10)
+	}
+
+	hscans := 0
+	for _, r := range ex.Records() {
+		fields := strings.Fields(r.Display())
+		if len(fields) == 0 || !strings.Contains(r.Display(), key) {
+			continue
+		}
+		switch strings.ToUpper(fields[0]) {
+		case "HGETALL", "HKEYS", "HVALS":
+			t.Errorf("an unbounded read of the big hash: %s", r.Display())
+		case "HSCAN":
+			hscans++
+			if got := fields[len(fields)-1]; got != "1000" {
+				t.Errorf("HSCAN with COUNT %s: %s", got, r.Display())
+			}
+		}
+	}
+	if hscans < pages+1 {
+		t.Errorf("%d HSCANs for %d windows", hscans, pages+1)
 	}
 }

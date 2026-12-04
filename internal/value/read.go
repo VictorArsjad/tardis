@@ -82,6 +82,10 @@ func Open(ctx context.Context, exec executor.Executor, key string) (Opened, erro
 	switch info.Type {
 	case "string":
 		w, err = openString(ctx, exec, key)
+	case "hash":
+		w, err = openHash(ctx, exec, key)
+	case "set":
+		w, err = openSet(ctx, exec, key)
 	default:
 		return Opened{Info: info}, nil
 	}
