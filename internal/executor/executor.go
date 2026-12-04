@@ -169,6 +169,16 @@ type Result struct {
 type Executor interface {
 	Do(ctx context.Context, c Cmd) Result
 	Pipeline(ctx context.Context, cmds []Cmd) []Result
+	// Tx sends cmds between MULTI and EXEC, so no other client's command runs
+	// between them, and returns one Result per command (not for MULTI or EXEC).
+	// It is not a rollback: if a command fails when EXEC runs, the others
+	// still take effect, and the failed one's Result carries the error.
+	//
+	// The log shows what went over the wire: MULTI, each command, EXEC, all
+	// of one pipeline id. MULTI and EXEC are Auto (they frame the user's
+	// commands, they are not one of them), so the command bar keeps showing
+	// the last real command and "hide auto" in the log hides the framing.
+	Tx(ctx context.Context, cmds []Cmd) []Result
 	// Select switches the database of every later call (not only of one
 	// pooled connection) and records SELECT n as a user command. When Redis
 	// refuses, the database stays as it was and the Result carries the error.
@@ -251,6 +261,21 @@ func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) R
 		rec.status, rec.err = StatusError, mask(rep.Err.Error(), secret)
 	}
 	return Result{Reply: rep, Record: r.store(rec)}
+}
+
+// recordTx records a transaction: MULTI, the commands and EXEC, in one pipeline.
+// EXEC's reply is the list of the commands' replies.
+func (r *recorder) recordTx(cmds []Cmd, reps []Reply, latency time.Duration) []Result {
+	id := r.nextPipeline()
+	r.recordIn(id, Cmd{Args: []any{"MULTI"}, Auto: true}, Reply{Value: "OK"}, latency)
+	out := make([]Result, len(cmds))
+	vals := make([]any, len(cmds))
+	for i, c := range cmds {
+		out[i] = r.recordIn(id, c, reps[i], latency)
+		vals[i] = reps[i].Value
+	}
+	r.recordIn(id, Cmd{Args: []any{"EXEC"}, Auto: true}, Reply{Value: vals}, latency)
+	return out
 }
 
 // Refuse records c as not sent (see Executor.Refuse).

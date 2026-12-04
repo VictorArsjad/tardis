@@ -380,3 +380,42 @@ func TestCMD5_QuotedIsPasteableIntoRedisCli(t *testing.T) {
 		t.Errorf("Full must stay the plain join (Forbidden re-parses it): %q", rec.Full())
 	}
 }
+
+// Tx sends its commands between MULTI and EXEC. The records show all of it, in
+// the order sent, in one pipeline; MULTI and EXEC are Auto (framing, not the
+// user's command), so the command bar keeps showing the last real command.
+func TestTx_RecordsMultiTheCommandsAndExecInOnePipeline(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("SREM", executor.Reply{Value: int64(1)}, time.Millisecond)
+	f.Script("SADD", executor.Reply{Err: errors.New("WRONGTYPE nope")}, time.Millisecond)
+	res := f.Tx(context.Background(), []executor.Cmd{{Args: []any{"SREM", "s", "a"}}, {Args: []any{"SADD", "s", "b"}}})
+	if len(res) != 2 || res[0].Err != nil || res[1].Err == nil || res[0].Value != int64(1) {
+		t.Fatalf("results = %+v", res)
+	}
+	var shown []string
+	var autos []bool
+	recs := f.Records()
+	for _, r := range recs {
+		shown = append(shown, r.Display())
+		autos = append(autos, r.Auto)
+		if r.Pipeline == 0 || r.Pipeline != recs[0].Pipeline {
+			t.Errorf("records of one Tx share a pipeline id: %+v", r)
+		}
+	}
+	if want := []string{"MULTI", "SREM s a", "SADD s b", "EXEC"}; !reflect.DeepEqual(shown, want) {
+		t.Errorf("records = %v, want %v", shown, want)
+	}
+	if want := []bool{true, false, false, true}; !reflect.DeepEqual(autos, want) {
+		t.Errorf("auto = %v, want %v", autos, want)
+	}
+	if last, _ := f.LastUser(); last.Display() != "SADD s b" {
+		t.Errorf("the command bar shows %q", last.Display())
+	}
+}
+
+func TestTx_NoCommandsSendsNothing(t *testing.T) {
+	f := executor.NewFake(t)
+	if res := f.Tx(context.Background(), nil); len(res) != 0 || len(f.Records()) != 0 {
+		t.Errorf("results %v, records %v", res, f.Records())
+	}
+}
