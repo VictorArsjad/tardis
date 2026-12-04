@@ -60,15 +60,15 @@ func (m Model) nextRefresh() tea.Cmd {
 	return m.opts.Clock.Tick(refreshEvery, func(t time.Time) tea.Msg { return refreshTickMsg(t) })
 }
 
-// Show returns the model with f queued for the frame's top border; every
-// message comes from package msg, which fixes its level.
-func (m Model) Show(f msg.Flash) (Model, tea.Cmd) { return m.Flash(f.Level, f.Text) }
+// Show returns the model with f queued for the frame's top border. It is the
+// only way in: the messages come from package msg, which fixes their level.
+func (m Model) Show(f flash.Message) (Model, tea.Cmd) { return m.push(f.Level, f.Text) }
 
-// Flash returns the model with a message queued for the frame's top border
+// push returns the model with a message queued for the frame's top border
 // (HELP-5). The command is the repaint tick, and only when the queue was empty:
 // while it is not, a tick chain is already running and re-arms itself on
 // flashTickMsg.
-func (m Model) Flash(l flash.Level, text string) (Model, tea.Cmd) {
+func (m Model) push(l flash.Level, text string) (Model, tea.Cmd) {
 	wasEmpty := m.hdr.flash.Len() == 0
 	m.hdr.flash = m.hdr.flash.Push(m.opts.Clock.Now(), l, text)
 	if !wasEmpty {
@@ -88,7 +88,7 @@ func (m Model) flashRepaint() tea.Cmd {
 
 // updateHeader handles the header's own messages; ok is false for any other.
 func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
-	switch msg := in.(type) {
+	switch ev := in.(type) {
 	case refreshTickMsg:
 		if m.dialogOpen() {
 			return m, m.nextRefresh(), true
@@ -99,15 +99,15 @@ func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
 		// refreshes do not overlap.
 		return m, tea.Batch(m.refresh(), m.nextRefresh()), true
 	case refreshedMsg:
-		if msg.db != m.db {
+		if ev.db != m.db {
 			return m, nil, true
 		}
 		var err error
-		m.hdr.state, err = m.hdr.state.Apply(msg.info, msg.dbsize)
+		m.hdr.state, err = m.hdr.state.Apply(ev.info, ev.dbsize)
 		var cmds []tea.Cmd
 		if err != nil {
 			var c tea.Cmd
-			m, c = m.Show(refreshFailed(err))
+			m, c = m.Show(msg.RefreshFailed(err))
 			cmds = append(cmds, c)
 		}
 		return m, tea.Batch(cmds...), true
@@ -181,7 +181,3 @@ func lineCount(s string) int {
 	}
 	return strings.Count(s, "\n") + 1
 }
-
-// refreshFailed is msg.RefreshFailed, reachable from updateHeader where the
-// message variable hides the package.
-func refreshFailed(err error) msg.Flash { return msg.RefreshFailed(err) }

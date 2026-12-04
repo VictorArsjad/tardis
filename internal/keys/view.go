@@ -19,7 +19,7 @@ var (
 func (it item) typeText() string {
 	switch {
 	case it.unsupported:
-		return unsupportedLabel
+		return msg.UnsupportedLabel
 	case it.typ == "":
 		return "?"
 	}
@@ -44,7 +44,7 @@ func (m Model) View(focused bool) string {
 	lines := []string{headStyle.Render(layout.Fit(line("KEY", "TYPE", "TTL"), m.w))}
 	for i := m.top; i < min(len(m.items), m.top+m.rows()); i++ {
 		it := m.items[i]
-		row := layout.Fit(line(msg.EscapeName(it.name), it.typeText(), it.ttlText()), m.w)
+		row := layout.Fit(line(layout.EscapeName(it.name), it.typeText(), it.ttlText()), m.w)
 		if i == m.sel {
 			if focused {
 				row = selStyle.Render(row)

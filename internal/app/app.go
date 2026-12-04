@@ -109,8 +109,8 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(m.ping(), m.refresh(), m.nextRefresh())
 }
 
-func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m2, cmd := m.update(msg)
+func (m Model) Update(ev tea.Msg) (tea.Model, tea.Cmd) {
+	m2, cmd := m.update(ev)
 	return m2.syncBar().fitOverlay(), cmd
 }
 
@@ -123,45 +123,45 @@ func (m Model) syncBar() Model {
 	return m
 }
 
-func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
-	if m2, cmd, ok := m.updateHeader(msg); ok {
+func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
+	if m2, cmd, ok := m.updateHeader(in); ok {
 		return m2, cmd
 	}
 	var cmd tea.Cmd
-	switch msg := msg.(type) {
+	switch ev := in.(type) {
 	case tea.WindowSizeMsg:
-		return m.resize(msg.Width, msg.Height), nil
+		return m.resize(ev.Width, ev.Height), nil
 	case pingedMsg:
-		if msg.ok { // the connection works: load the keys
+		if ev.ok { // the connection works: load the keys
 			m.keys, cmd = m.keys.Start()
 		}
 		return m, cmd
 	case flash.Message:
-		return m.Flash(msg.Level, msg.Text)
+		return m.Show(ev)
 	case selectedMsg:
-		return m.selected(msg)
+		return m.selected(ev)
 	case valueOpenedMsg:
-		return m.opened(msg)
+		return m.opened(ev)
 	case valueMoreMsg:
-		return m.moved(msg)
+		return m.moved(ev)
 	case tea.KeyPressMsg:
 		switch {
-		case msg.String() == "ctrl+c": // the one key outside the keymap: it quits in every state
+		case ev.String() == "ctrl+c": // the one key outside the keymap: it quits in every state
 			m.keys.Stop()
 			return m, tea.Quit
 		case m.over != nil: // an overlay's handler owns every other key
-			return m.over.content.Key(m, msg)
+			return m.over.content.Key(m, ev)
 		case m.cmd.Active(): // the prompt owns every other key while it is open
-			return m.promptKey(msg)
+			return m.promptKey(ev)
 		case m.flt.Active():
-			return m.filterKey(msg)
+			return m.filterKey(ev)
 		}
-		if a, ok := keymap.Match(m.nav.top().view, m.keyCtx(), msg.String()); ok {
+		if a, ok := keymap.Match(m.nav.top().view, m.keyCtx(), ev.String()); ok {
 			return m.act(a)
 		}
 		return m, nil
 	}
-	m.keys, cmd = m.keys.Update(msg) // pages and the rest are the keys list's
+	m.keys, cmd = m.keys.Update(in) // pages and the rest are the keys list's
 	return m, cmd
 }
 

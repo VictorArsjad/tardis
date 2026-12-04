@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/msg"
 )
@@ -17,8 +18,6 @@ const (
 	MaxKeys = 10000
 	// maxEmptyPages bounds how many empty SCAN replies one load follows.
 	maxEmptyPages = 100
-
-	unsupportedLabel = "unsupported type"
 )
 
 // supported are the data types tardis can open (VIEW-1..8).
@@ -174,14 +173,14 @@ func (m Model) Stop() {
 
 // notify asks the root model to show a flash (HELP-5): it owns the queue, and
 // this package never draws one.
-func notify(f msg.Flash) tea.Cmd {
-	return func() tea.Msg { return f.Message() }
+func notify(f flash.Message) tea.Cmd {
+	return func() tea.Msg { return f }
 }
 
-func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
-	switch msg := msg.(type) {
+func (m Model) Update(ev tea.Msg) (Model, tea.Cmd) {
+	switch ev := ev.(type) {
 	case PageMsg:
-		return m.page(msg)
+		return m.page(ev)
 	}
 	return m, nil
 }
@@ -225,7 +224,7 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 		flashes = append(flashes, notify(msg.SparseStretch()))
 	case !m.done && len(m.items) >= MaxKeys:
 		m.capped = true
-		flashes = append(flashes, notify(msg.CappedFlash()))
+		flashes = append(flashes, notify(msg.Capped()))
 	}
 	return m, tea.Batch(flashes...)
 }
@@ -276,7 +275,7 @@ func (m Model) Act(a keymap.Action) (Model, tea.Cmd) {
 	case keymap.LoadMore:
 		switch {
 		case m.capped:
-			return m, notify(msg.CappedFlash())
+			return m, notify(msg.Capped())
 		case m.loading || m.done:
 			return m, nil
 		}

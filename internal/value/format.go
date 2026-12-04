@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/VictorArsjad/tardis/internal/msg"
+	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
 // Format is how bytes are shown. It is not the value's encoding: nothing here
@@ -97,10 +97,17 @@ func isJSONContainer(b []byte) bool {
 	return len(t) > 0 && (t[0] == '{' || t[0] == '[') && json.Valid(b)
 }
 
-// Notes Render returns when it shows the text although JSON was asked for.
+// Note says why Render showed the text although JSON was asked for. The
+// wording is package msg's.
+type Note int
+
 const (
-	NoteNotJSON  = msg.NotJSONNote
-	NoteTooBig   = msg.TooBigNote
+	NoteNone Note = iota
+	NoteNotJSON
+	NoteTooBig
+)
+
+const (
 	maxJSONDepth = 64
 	maxJSONOut   = 1 << 20
 )
@@ -108,10 +115,10 @@ const (
 // Render is the screen lines of b in format f, not yet wrapped to a width.
 // base is where b starts in the value (a window's offset), for the hex
 // offsets. When f is JSON and b cannot be shown as JSON, the lines are the
-// text and note says why (NoteNotJSON, NoteTooBig); otherwise note is empty.
-func Render(b []byte, f Format, base int64) (lines []string, note string) {
+// text and note says why (NoteNotJSON, NoteTooBig); otherwise note is NoteNone.
+func Render(b []byte, f Format, base int64) (lines []string, note Note) {
 	if f == Hex {
-		return hexLines(b, base), ""
+		return hexLines(b, base), NoteNone
 	}
 	if f == JSON {
 		switch out, err := pretty(b); {
@@ -120,7 +127,7 @@ func Render(b []byte, f Format, base int64) (lines []string, note string) {
 		case err != nil:
 			note = NoteTooBig
 		default:
-			return escapeLines(strings.Split(string(out), "\n")), ""
+			return escapeLines(strings.Split(string(out), "\n")), NoteNone
 		}
 	}
 	return escapeLines(textLines(b)), note
@@ -132,7 +139,7 @@ func Render(b []byte, f Format, base int64) (lines []string, note string) {
 // view needs it as much as the text view.
 func escapeLines(lines []string) []string {
 	for i, l := range lines {
-		lines[i] = msg.EscapeName(l)
+		lines[i] = layout.EscapeName(l)
 	}
 	return lines
 }

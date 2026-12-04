@@ -83,7 +83,7 @@ func (m Model) opened(rep valueOpenedMsg) (Model, tea.Cmd) {
 	switch {
 	case rep.err != nil:
 		m.nav = m.nav.pop()
-		return m.Show(msg.OpenFailed(rep.err))
+		return m.Show(msg.ReadFailed(rep.err))
 	case o.Info.Gone():
 		m.nav = m.nav.pop()
 		return m.Show(msg.KeyGone(rep.key))
@@ -124,7 +124,7 @@ func (m Model) moved(rep valueMoreMsg) (Model, tea.Cmd) {
 		m.val.win = rep.w // it may know the value is shorter than it thought
 		return m.Show(msg.EndOfValue())
 	case rep.err != nil:
-		return m.Show(msg.MoreFailed(rep.err))
+		return m.Show(msg.ReadFailed(rep.err))
 	}
 	m.val.win = rep.w
 	return m.show(), nil
@@ -149,11 +149,11 @@ func (m Model) cycleFormat() (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.val.format, m.val.manual = m.val.format.Next(), true
-	var note string
+	var note value.Note
 	m.val.lines, note = m.val.win.Lines(m.val.format)
 	m.val.top = 0
 	m.val = m.val.rewrap(m.layout().valueW)
-	if note != "" {
+	if note != value.NoteNone {
 		return m.Show(msg.FormatNote(note))
 	}
 	return m, nil
@@ -231,7 +231,7 @@ func (m Model) windowTitle(name string) string {
 // windowBody is the window's rows in the pane, scrolled.
 func (m Model) windowBody(lay screenLayout) []string {
 	if m.val.win.Empty() {
-		return layout.Block([]string{hintStyle.Render(" (empty)")}, lay.valueW, lay.bodyH)
+		return layout.Block([]string{hintStyle.Render(" " + msg.Empty)}, lay.valueW, lay.bodyH)
 	}
 	rows := m.val.rowsFor(lay.valueW)
 	top := max(0, min(m.val.top, len(rows)-lay.bodyH))

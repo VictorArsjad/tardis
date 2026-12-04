@@ -37,7 +37,7 @@ func (s stringWindow) Detect() Format {
 	return Detect(s.data)
 }
 
-func (s stringWindow) Lines(f Format) ([]string, string) { return Render(s.data, f, s.start) }
+func (s stringWindow) Lines(f Format) ([]string, Note) { return Render(s.data, f, s.start) }
 
 // openString reads STRLEN, then GET when the string is small or the first
 // GETRANGE window when it is not.

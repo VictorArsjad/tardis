@@ -1,9 +1,9 @@
-package msg_test
+package layout_test
 
 import (
 	"testing"
 
-	"github.com/VictorArsjad/tardis/internal/msg"
+	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
 func TestKEYS10_EscapeName(t *testing.T) {
@@ -16,7 +16,7 @@ func TestKEYS10_EscapeName(t *testing.T) {
 		{"\x7f", `\x7f`},
 		{"", ""},
 	} {
-		if got := msg.EscapeName(c.in); got != c.want {
+		if got := layout.EscapeName(c.in); got != c.want {
 			t.Errorf("EscapeName(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
@@ -40,7 +40,7 @@ func TestKEYS10_EscapeNameEscapesInvisibleAndBidiRunes(t *testing.T) {
 		{"\ufeffbom", `\ufeffbom`},
 		{"ok \u00a0 \u00e9 \u2603 \u4e2d \U0001F600", "ok \u00a0 \u00e9 \u2603 \u4e2d \U0001F600"}, // NBSP, accents, symbols, CJK, emoji stay
 	} {
-		if got := msg.EscapeName(c.in); got != c.want {
+		if got := layout.EscapeName(c.in); got != c.want {
 			t.Errorf("EscapeName(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}

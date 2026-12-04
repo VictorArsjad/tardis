@@ -147,7 +147,7 @@ func (logContent) Rebuild(m Model) overlay.Box {
 	head := layout.Fit(logCols("TIME", "COMMAND", "ST", "ITEMS", "LATENCY", "", cmdW), inner)
 	at := func(k int) string {
 		if len(v.shown) == 0 {
-			return "(no commands)"
+			return msg.NoCommands
 		}
 		line := layout.Fit(logLine(v.rec(k), cmdW), inner)
 		if k == row {
@@ -176,10 +176,10 @@ func logLine(r executor.Record, cmdW int) string {
 		items = strconv.Itoa(r.Items)
 	}
 	if r.Refused() {
-		lat = "refused"
+		lat = msg.Refused
 	}
 	if r.Auto {
-		auto = "auto"
+		auto = msg.Auto
 	}
-	return logCols(r.Time.Format("15:04:05"), msg.EscapeName(r.Display()), st, items, lat, auto, cmdW)
+	return logCols(r.Time.Format("15:04:05"), layout.EscapeName(r.Display()), st, items, lat, auto, cmdW)
 }

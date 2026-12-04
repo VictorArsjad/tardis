@@ -3,6 +3,8 @@ package keys
 
 import (
 	"fmt"
+
+	"github.com/VictorArsjad/tardis/internal/msg"
 )
 
 // FormatTTL renders a TTL reply in Redis terms with a hint (KEYS-5):
@@ -12,7 +14,7 @@ func FormatTTL(secs int64) string {
 	case secs == -1:
 		return "-1 (none)"
 	case secs < 0:
-		return fmt.Sprintf("%d (gone)", secs) // -2: the key vanished after SCAN
+		return fmt.Sprintf("%d %s", secs, msg.TTLGone) // -2: the key vanished after SCAN
 	}
 	units := []struct {
 		name string

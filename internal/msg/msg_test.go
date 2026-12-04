@@ -8,13 +8,14 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/msg"
+	"github.com/VictorArsjad/tardis/internal/value"
 )
 
 // A key name goes into a message escaped (KEYS-10): a terminal escape or a
 // bidi control in a name must not reach a flash as itself.
 func TestKEYS10_KeyNamesAreEscapedInsideMessages(t *testing.T) {
 	const name = "a\x1b[2Jb\u202ec"
-	for label, f := range map[string]msg.Flash{
+	for label, f := range map[string]flash.Message{
 		"KeyGone":      msg.KeyGone(name),
 		"KeyMissing":   msg.KeyMissing(name),
 		"KeyWrongType": msg.KeyWrongType(name, "hash"),
@@ -36,7 +37,7 @@ func TestKEYS10_KeyNamesAreEscapedInsideMessages(t *testing.T) {
 func TestMessagesCarryTheirLevelAndText(t *testing.T) {
 	err := errors.New("NOPERM")
 	for _, c := range []struct {
-		got   msg.Flash
+		got   flash.Message
 		level flash.Level
 		text  string
 	}{
@@ -44,13 +45,13 @@ func TestMessagesCarryTheirLevelAndText(t *testing.T) {
 		{msg.KeyMissing("k"), flash.Info, "key k does not exist (EXISTS → 0)"},
 		{msg.KeyWrongType("k", "set"), flash.Info, "key k exists but is a set"},
 		{msg.Unsupported("k"), flash.Info, "k has an unsupported type; tardis cannot open it"},
-		{msg.CappedFlash(), flash.Warn, "list capped, narrow your filter"},
+		{msg.Capped(), flash.Warn, "list capped, narrow your filter"},
 		{msg.SparseStretch(), flash.Info, "no keys in this stretch, press m"},
 		{msg.ScanFailed(err), flash.Error, "NOPERM"},
 		{msg.EndOfValue(), flash.Info, "end of value"},
-		{msg.OpenFailed(err), flash.Error, "NOPERM"},
-		{msg.MoreFailed(err), flash.Error, "NOPERM"},
-		{msg.FormatNote(msg.NotJSONNote), flash.Info, "not valid JSON"},
+		{msg.ReadFailed(err), flash.Error, "NOPERM"},
+		{msg.FormatNote(value.NoteNotJSON), flash.Info, "not valid JSON"},
+		{msg.FormatNote(value.NoteTooBig), flash.Info, "JSON too deep/large to pretty-print"},
 		{msg.NotImplemented(), flash.Info, "not implemented yet"},
 		{msg.DBUsage(), flash.Error, "usage: :db <n>"},
 		{msg.NotADatabase("x"), flash.Error, `"x" is not a database number`},
@@ -62,9 +63,6 @@ func TestMessagesCarryTheirLevelAndText(t *testing.T) {
 	} {
 		if c.got.Level != c.level || c.got.Text != c.text {
 			t.Errorf("got {%v %q}, want {%v %q}", c.got.Level, c.got.Text, c.level, c.text)
-		}
-		if m := c.got.Message(); m.Level != c.level || m.Text != c.text {
-			t.Errorf("Message() = %+v, want level %v text %q", m, c.level, c.text)
 		}
 	}
 }
@@ -78,5 +76,18 @@ func TestCommandBarLines(t *testing.T) {
 	}
 	if got := msg.CmdFailed("GET k", "WRONGTYPE", time.Millisecond); got != "GET k   ✗ WRONGTYPE  1.0ms" {
 		t.Errorf("CmdFailed = %q", got)
+	}
+}
+
+// The plain texts are literal too: a rewording shows up here.
+func TestStatusTexts(t *testing.T) {
+	for got, want := range map[string]string{
+		msg.Scanning: "scanning…", msg.Loading: "loading…", msg.Empty: "(empty)",
+		msg.UnsupportedLabel: "unsupported type", msg.TTLGone: "(gone)",
+		msg.NoCommands: "(no commands)", msg.Refused: "refused", msg.Auto: "auto",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }
