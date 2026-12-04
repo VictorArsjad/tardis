@@ -8,6 +8,7 @@ import (
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/keys"
 	"github.com/VictorArsjad/tardis/internal/layout"
+	"github.com/VictorArsjad/tardis/internal/msg"
 )
 
 // page is one level of the navigation stack: a view, and for the value pane
@@ -68,7 +69,7 @@ func (m Model) open() (Model, tea.Cmd) {
 func (m Model) keysTitle() string {
 	title := fmt.Sprintf("KEYS  db%d", m.db)
 	if f := m.keys.Filter(); f != "" {
-		title += " › " + keys.EscapeName(f) // as typed; control bytes are made safe to draw
+		title += " › " + layout.EscapeName(f) // as typed; control bytes are made safe to draw
 	}
 	return title
 }
@@ -82,9 +83,9 @@ func (m Model) valueTitle(lay screenLayout) string {
 	}
 	e := m.nav.top().entry
 	if m.val.win != nil {
-		return m.windowTitle(keys.EscapeName(e.Name))
+		return m.windowTitle(layout.EscapeName(e.Name))
 	}
-	return fmt.Sprintf("%s  (%s)", keys.EscapeName(e.Name), typeLabel(e))
+	return fmt.Sprintf("%s  (%s)", layout.EscapeName(e.Name), typeLabel(e))
 }
 
 func typeLabel(e keys.Entry) string {
@@ -105,7 +106,7 @@ func (m Model) valueBody(lay screenLayout) []string {
 	case m.val.win != nil:
 		return m.windowBody(lay)
 	case m.val.loading:
-		lines = []string{hintStyle.Render(" loading…")}
+		lines = []string{hintStyle.Render(" " + msg.Loading)}
 	default:
 		e := m.nav.top().entry
 		ttl := "?"

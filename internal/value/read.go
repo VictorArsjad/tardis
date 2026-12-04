@@ -54,7 +54,7 @@ type Window interface {
 	Detect() Format
 	// Lines is the window in format f, not yet wrapped; note is set when f
 	// could not be honoured (see Render).
-	Lines(f Format) (lines []string, note string)
+	Lines(f Format) (lines []string, note Note)
 	// More reports whether a page follows.
 	More() bool
 	// Next reads the following page, which replaces this one: memory stays

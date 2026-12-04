@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"math"
 	"sort"
 	"strconv"
@@ -10,10 +9,9 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
-	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
-	"github.com/VictorArsjad/tardis/internal/keys"
 	"github.com/VictorArsjad/tardis/internal/layout"
+	"github.com/VictorArsjad/tardis/internal/msg"
 	"github.com/VictorArsjad/tardis/internal/overlay"
 )
 
@@ -128,9 +126,9 @@ func (logContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 func (m Model) copyCommand(r executor.Record) (Model, tea.Cmd) {
 	q := r.Quoted() // the whole command, password redacted (CMD-6)
 	if len(q) > maxCopyBytes {
-		return m.Flash(flash.Warn, fmt.Sprintf("command too long to copy (%d bytes)", len(q)))
+		return m.Show(msg.CopyTooLong(len(q)))
 	}
-	m, fl := m.Flash(flash.Info, "copied")
+	m, fl := m.Show(msg.Copied())
 	return m, tea.Batch(tea.SetClipboard(q), fl)
 }
 
@@ -149,7 +147,7 @@ func (logContent) Rebuild(m Model) overlay.Box {
 	head := layout.Fit(logCols("TIME", "COMMAND", "ST", "ITEMS", "LATENCY", "", cmdW), inner)
 	at := func(k int) string {
 		if len(v.shown) == 0 {
-			return "(no commands)"
+			return msg.NoCommands
 		}
 		line := layout.Fit(logLine(v.rec(k), cmdW), inner)
 		if k == row {
@@ -170,7 +168,7 @@ func logCols(tm, cmd, st, items, lat, auto string, cmdW int) string {
 // logLine is one record as a row: time, command (as the display shortens it,
 // made safe to draw), ✓/✗, items, latency or "refused", and the auto mark.
 func logLine(r executor.Record, cmdW int) string {
-	st, items, lat, auto := "✓", "-", latency(r.Latency), ""
+	st, items, lat, auto := "✓", "-", msg.Latency(r.Latency), ""
 	if !r.OK() {
 		st = "✗"
 	}
@@ -178,10 +176,10 @@ func logLine(r executor.Record, cmdW int) string {
 		items = strconv.Itoa(r.Items)
 	}
 	if r.Refused() {
-		lat = "refused"
+		lat = msg.Refused
 	}
 	if r.Auto {
-		auto = "auto"
+		auto = msg.Auto
 	}
-	return logCols(r.Time.Format("15:04:05"), keys.EscapeName(r.Display()), st, items, lat, auto, cmdW)
+	return logCols(r.Time.Format("15:04:05"), layout.EscapeName(r.Display()), st, items, lat, auto, cmdW)
 }

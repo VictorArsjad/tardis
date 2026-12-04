@@ -79,8 +79,8 @@ func TestVIEW10_FCyclesTextJSONHex(t *testing.T) {
 
 func TestVIEW10_JSONIsPrettyPrintedWithTwoSpaces(t *testing.T) {
 	lines, note := value.Render([]byte(`{"user_id":1042,"roles":["admin","billing"],"n":{"x":1.50}}`), value.JSON, 0)
-	if note != "" {
-		t.Fatalf("valid JSON came with the note %q", note)
+	if note != value.NoteNone {
+		t.Fatalf("valid JSON came with the note %v", note)
 	}
 	want := []string{
 		`{`,
@@ -101,8 +101,8 @@ func TestVIEW10_JSONIsPrettyPrintedWithTwoSpaces(t *testing.T) {
 
 func TestVIEW10_JSONFormatOnNonJSONShowsTheTextAndSaysSo(t *testing.T) {
 	lines, note := value.Render([]byte("not json\nat all"), value.JSON, 0)
-	if note != "not valid JSON" {
-		t.Errorf("note = %q for invalid JSON", note)
+	if note != value.NoteNotJSON {
+		t.Errorf("note = %v for invalid JSON", note)
 	}
 	if strings.Join(lines, "|") != "not json|at all" {
 		t.Errorf("lines = %q, want the text", lines)
@@ -169,8 +169,8 @@ func TestVIEW10_ADeeplyNestedBombIsNotPrettyPrinted(t *testing.T) {
 			t.Errorf("%s: Detect picked JSON for a value that cannot be pretty-printed", name)
 		}
 		lines, note := value.Render([]byte(bomb), value.JSON, 0)
-		if note != "JSON too deep/large to pretty-print" {
-			t.Errorf("%s: note = %q", name, note)
+		if note != value.NoteTooBig {
+			t.Errorf("%s: note = %v", name, note)
 		}
 		total := 0
 		for _, l := range lines {
@@ -187,8 +187,8 @@ func TestVIEW10_ModestNestingStillPrettyPrints(t *testing.T) {
 	if value.Detect([]byte(in)) != value.JSON {
 		t.Error("40 levels is ordinary JSON")
 	}
-	if _, note := value.Render([]byte(in), value.JSON, 0); note != "" {
-		t.Errorf("note = %q", note)
+	if _, note := value.Render([]byte(in), value.JSON, 0); note != value.NoteNone {
+		t.Errorf("note = %v", note)
 	}
 	if lines, _ := value.Render([]byte("[[],{}]"), value.JSON, 0); strings.Join(lines, "|") != "[|  [],|  {}|]" {
 		t.Errorf("empty containers: %q", lines)
@@ -211,6 +211,6 @@ func TestVIEW10_JSONWithAUTF8BOMOpensAsText(t *testing.T) {
 	}
 	lines, note := value.Render(in, value.JSON, 0)
 	if note != value.NoteNotJSON || lines[0] != `\ufeff{"a":1}` {
-		t.Errorf("JSON view: %q, note %q", lines, note)
+		t.Errorf("JSON view: %q, note %v", lines, note)
 	}
 }

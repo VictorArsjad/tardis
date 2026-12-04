@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/layout"
+	"github.com/VictorArsjad/tardis/internal/msg"
 )
 
 const (
@@ -103,7 +104,7 @@ func (m Model) topBorder(lay screenLayout) string {
 		flashed, flashW = []string{text}, ansi.StringWidth(text)
 	}
 	if m.keys.Scanning() {
-		scanning = []string{"scanning…"}
+		scanning = []string{msg.Scanning}
 	}
 	keysTitles := append([]string{m.keysTitle()}, scanning...)
 	switch {

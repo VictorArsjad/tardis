@@ -10,10 +10,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
-	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/keys"
 	"github.com/VictorArsjad/tardis/internal/layout"
+	"github.com/VictorArsjad/tardis/internal/msg"
 	"github.com/VictorArsjad/tardis/internal/value"
 )
 
@@ -74,24 +74,24 @@ func (m Model) closeValue() Model {
 }
 
 // opened is the reply to opening a key (VIEW-1, VIEW-12).
-func (m Model) opened(msg valueOpenedMsg) (Model, tea.Cmd) {
-	if msg.gen != m.val.gen || !m.nav.deep() {
+func (m Model) opened(rep valueOpenedMsg) (Model, tea.Cmd) {
+	if rep.gen != m.val.gen || !m.nav.deep() {
 		return m, nil
 	}
 	m.val.loading = false
-	o := msg.o
+	o := rep.o
 	switch {
-	case msg.err != nil:
+	case rep.err != nil:
 		m.nav = m.nav.pop()
-		return m.Flash(flash.Error, msg.err.Error())
+		return m.Show(msg.ReadFailed(rep.err))
 	case o.Info.Gone():
 		m.nav = m.nav.pop()
-		return m.Flash(flash.Warn, fmt.Sprintf("key %s no longer exists", keys.EscapeName(msg.key)))
+		return m.Show(msg.KeyGone(rep.key))
 	case !keys.Supported(o.Info.Type):
 		m.nav = m.nav.pop()
-		return m.Flash(flash.Info, keys.UnsupportedText(msg.key))
+		return m.Show(msg.Unsupported(rep.key))
 	}
-	m.nav = m.nav.withEntry(keys.Entry{Name: msg.key, Type: o.Info.Type, TTL: o.Info.TTL, TTLKnown: true})
+	m.nav = m.nav.withEntry(keys.Entry{Name: rep.key, Type: o.Info.Type, TTL: o.Info.TTL, TTLKnown: true})
 	m.val.info = o.Info
 	if o.Window == nil { // a type whose reader comes later: the placeholder, with fresh facts
 		return m, nil
@@ -114,19 +114,19 @@ func (m Model) show() Model {
 }
 
 // moved is the reply to m.
-func (m Model) moved(msg valueMoreMsg) (Model, tea.Cmd) {
-	if msg.gen != m.val.gen || !m.nav.deep() {
+func (m Model) moved(rep valueMoreMsg) (Model, tea.Cmd) {
+	if rep.gen != m.val.gen || !m.nav.deep() {
 		return m, nil
 	}
 	m.val.loading = false
 	switch {
-	case errors.Is(msg.err, value.ErrEnd):
-		m.val.win = msg.w // it may know the value is shorter than it thought
-		return m.Flash(flash.Info, "end of value")
-	case msg.err != nil:
-		return m.Flash(flash.Error, msg.err.Error())
+	case errors.Is(rep.err, value.ErrEnd):
+		m.val.win = rep.w // it may know the value is shorter than it thought
+		return m.Show(msg.EndOfValue())
+	case rep.err != nil:
+		return m.Show(msg.ReadFailed(rep.err))
 	}
-	m.val.win = msg.w
+	m.val.win = rep.w
 	return m.show(), nil
 }
 
@@ -149,12 +149,12 @@ func (m Model) cycleFormat() (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.val.format, m.val.manual = m.val.format.Next(), true
-	var note string
+	var note value.Note
 	m.val.lines, note = m.val.win.Lines(m.val.format)
 	m.val.top = 0
 	m.val = m.val.rewrap(m.layout().valueW)
-	if note != "" {
-		return m.Flash(flash.Info, note)
+	if note != value.NoteNone {
+		return m.Show(msg.FormatNote(note))
 	}
 	return m, nil
 }
@@ -166,7 +166,7 @@ func (m Model) loadMore() (Model, tea.Cmd) {
 	case w == nil || m.val.loading:
 		return m, nil
 	case !w.More():
-		return m.Flash(flash.Info, "end of value")
+		return m.Show(msg.EndOfValue())
 	}
 	m.val.loading = true
 	return m, moreValue(m.exec, m.val.gen, m.nav.top().entry.Name, w)
@@ -231,7 +231,7 @@ func (m Model) windowTitle(name string) string {
 // windowBody is the window's rows in the pane, scrolled.
 func (m Model) windowBody(lay screenLayout) []string {
 	if m.val.win.Empty() {
-		return layout.Block([]string{hintStyle.Render(" (empty)")}, lay.valueW, lay.bodyH)
+		return layout.Block([]string{hintStyle.Render(" " + msg.Empty)}, lay.valueW, lay.bodyH)
 	}
 	rows := m.val.rowsFor(lay.valueW)
 	top := max(0, min(m.val.top, len(rows)-lay.bodyH))
