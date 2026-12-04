@@ -4,47 +4,79 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"unsafe"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
 
 const (
-	// scanCount is the COUNT of every HSCAN and SSCAN, and the number of
-	// elements a window is about: a window ends once it holds this many.
-	// A key of this size or less is read whole (VIEW-4, VIEW-6).
+	// scanCount is the COUNT of a *SCAN reply and the number of elements a
+	// window is about: it ends once it holds this many. A key of this size
+	// or less is read to the cursor's end (VIEW-4, VIEW-6).
 	scanCount = 1000
+	// lowCount is the COUNT once elements are large: a reply's size is about
+	// COUNT times the average element, so big elements ask for fewer.
+	lowCount = 100
+	// bigElement is the average element size, in bytes, from which the
+	// following replies use lowCount (for the rest of the window and for the
+	// windows after it).
+	bigElement = 1 << 10
+	// windowBytes is the byte budget of a window: it ends once the elements
+	// of its replies add up to this, however few they are.
+	windowBytes = 1 << 20
 	// maxScanReplies bounds the replies one window follows: a sparse
 	// structure may answer with few or no elements for a long while.
 	maxScanReplies = 1000
 )
 
+// What these bounds do and do not promise: what a window holds is bounded by
+// scanCount rows and windowBytes of element bytes, checked after each reply,
+// and a cell renders at most maxCellText. One reply is as large as Redis
+// makes it: COUNT is only a hint, small encodings (listpack, intset) answer
+// the whole key at once with cursor 0, and a single huge element arrives
+// whole. See Table for what a window is.
+
 // scanSpec is what differs between the types read with a *SCAN command.
 type scanSpec struct {
-	sizeCmd string // HLEN, SCARD
-	scanCmd string // HSCAN, SSCAN
-	perElem int    // reply items per element: 2 for field and value, 1 for a member
-	header  []string
-	isValue []bool
+	sizeCmd  string // HLEN, SCARD
+	scanCmd  string // HSCAN, SSCAN
+	perElem  int    // reply items per element: 2 for field and value, 1 for a member
+	identity int    // the column that names the element: kept whole
+	header   []string
+	isValue  []bool
 }
 
 var (
-	hashSpec = scanSpec{"HLEN", "HSCAN", 2, []string{"FIELD", "VALUE"}, []bool{false, true}}
-	setSpec  = scanSpec{"SCARD", "SSCAN", 1, []string{"MEMBER"}, []bool{true}}
+	hashSpec = scanSpec{"HLEN", "HSCAN", 2, 0, []string{"FIELD", "VALUE"}, []bool{false, true}}
+	setSpec  = scanSpec{"SCARD", "SSCAN", 1, 0, []string{"MEMBER"}, []bool{true}}
 )
+
+// sizeOf asks for the key's size. A reply that is not a number is an error:
+// it is not the same as an empty key.
+func sizeOf(ctx context.Context, exec executor.Executor, cmd, key string) (int64, error) {
+	r := exec.Do(ctx, executor.Cmd{Args: []any{cmd, key}})
+	if r.Err != nil {
+		return 0, r.Err
+	}
+	n, ok := r.Value.(int64)
+	if !ok {
+		return 0, fmt.Errorf("unexpected %s reply %v", cmd, r.Value)
+	}
+	return n, nil
+}
 
 // open reads the size first, then the first window. The elements are never
 // asked for in one go: a window is a few *SCAN replies of COUNT scanCount, and
 // m reads the next one (ADR-0003).
 func (sp scanSpec) open(ctx context.Context, exec executor.Executor, key string) (Window, error) {
-	n := exec.Do(ctx, executor.Cmd{Args: []any{sp.sizeCmd, key}})
-	if n.Err != nil {
-		return nil, n.Err
+	size, err := sizeOf(ctx, exec, sp.sizeCmd, key)
+	if err != nil {
+		return nil, err
 	}
-	size, _ := n.Value.(int64)
 	if size == 0 {
 		return nil, errVanished
 	}
-	w, err := sp.window(ctx, exec, key, "0", 0, size)
+	w, err := sp.window(ctx, exec, key, "0", 0, size, scanCount)
 	switch {
 	case errors.Is(err, ErrEnd):
 		return nil, errVanished // the key was there for the size and gone for the scan
@@ -54,18 +86,26 @@ func (sp scanSpec) open(ctx context.Context, exec executor.Executor, key string)
 	return w, nil
 }
 
-// window reads from cursor until it holds scanCount elements or the cursor
-// comes back 0. offset is how many elements the windows before it held. An
-// element a *SCAN reply repeats (it may) is kept once. ErrEnd means nothing
-// was left to read.
-func (sp scanSpec) window(ctx context.Context, exec executor.Executor, key, cursor string, offset int, size int64) (rowWindow, error) {
+// window reads from cursor until it holds scanCount elements, windowBytes of
+// them, or the cursor comes back 0, or maxScanReplies replies went by.
+// offset is how many rows the windows before it showed; count is the COUNT
+// to start with. An element a *SCAN reply repeats (it may) is kept once in
+// the window. Past maxScanReplies the rows read so far are the window (none:
+// an empty one) and it pages on from where the read stopped. ErrEnd means
+// the cursor ended and nothing was found.
+//
+// If the very first reply, of a read from cursor 0, holds the whole key with
+// cursor 0 (a small encoding), only the first scanCount rows within the byte
+// budget are kept: there is no cursor to read the others with, and the
+// window says so (CaveatWholeKey).
+func (sp scanSpec) window(ctx context.Context, exec executor.Executor, key, cursor string, offset int, size int64, count int) (rowWindow, error) {
+	start := cursor
 	var rows [][]cell
+	var sizes []int // each row's bytes in the reply
 	seen := map[string]struct{}{}
-	for replies := 0; ; replies++ {
-		if replies == maxScanReplies {
-			return rowWindow{}, fmt.Errorf("%s returned %d replies without filling a window", sp.scanCmd, replies)
-		}
-		r := exec.Do(ctx, executor.Cmd{Args: []any{sp.scanCmd, key, cursor, "COUNT", scanCount}})
+	held, replies := 0, 0
+	for ; replies < maxScanReplies; replies++ {
+		r := exec.Do(ctx, executor.Cmd{Args: []any{sp.scanCmd, key, cursor, "COUNT", count}})
 		if r.Err != nil {
 			return rowWindow{}, r.Err
 		}
@@ -73,34 +113,83 @@ func (sp scanSpec) window(ctx context.Context, exec executor.Executor, key, curs
 		if err != nil {
 			return rowWindow{}, err
 		}
+		replyBytes, elems := 0, 0
 		for i := 0; i+sp.perElem <= len(items); i += sp.perElem {
-			id := string(bytesOf(items[i]))
+			elems++
+			row, n := sp.row(items[i : i+sp.perElem])
+			replyBytes += n
+			// The dedupe keys are views of the identity bytes the row holds:
+			// no second copy of a long name.
+			id := unsafe.String(unsafe.SliceData(row[sp.identity].b), len(row[sp.identity].b))
 			if _, dup := seen[id]; dup {
 				continue
 			}
 			seen[id] = struct{}{}
-			row := make([]cell, sp.perElem)
-			for j := range row {
-				row[j] = newCell(items[i+j])
-			}
-			rows = append(rows, row)
+			rows, sizes = append(rows, row), append(sizes, n)
+		}
+		held += replyBytes
+		if elems > 0 && replyBytes/elems > bigElement {
+			count = lowCount
 		}
 		cursor = next
-		if cursor == "0" || len(rows) >= scanCount {
+		if cursor == "0" || len(rows) >= scanCount || held >= windowBytes {
+			replies++
 			break
 		}
 	}
-	if len(rows) == 0 {
+	w := rowWindow{label: fmt.Sprintf("%s %d", sp.sizeCmd, size), offset: offset, header: sp.header, isValue: sp.isValue}
+	if cursor == "0" && len(rows) == 0 {
 		return rowWindow{}, ErrEnd
 	}
-	w := rowWindow{label: fmt.Sprintf("%s %d", sp.sizeCmd, size), offset: offset, header: sp.header, isValue: sp.isValue, rows: rows}
+	if len(rows) == 0 { // sparse: nothing in this stretch, but there is more
+		w.caveat = Caveat{Kind: CaveatNoRows}
+	}
+	if cursor == "0" && start == "0" && replies == 1 && (len(rows) > scanCount || held > windowBytes) {
+		keep, kept := 0, 0
+		for keep < len(rows) && keep < scanCount && (keep == 0 || kept+sizes[keep] <= windowBytes) {
+			kept += sizes[keep]
+			keep++
+		}
+		w.caveat = Caveat{Kind: CaveatWholeKey, Shown: keep, Total: len(rows)}
+		rows = rows[:keep:keep] // the rest can be freed
+	}
+	w.rows = rows
 	if cursor != "0" {
-		at, held := cursor, offset+len(rows)
+		at, shown, low := cursor, offset+len(rows), count
 		w.next = func(ctx context.Context, exec executor.Executor, key string) (rowWindow, error) {
-			return sp.window(ctx, exec, key, at, held, size)
+			return sp.window(ctx, exec, key, at, shown, size, low)
 		}
 	}
 	return w, nil
+}
+
+// row is one element's cells from its reply items, and the bytes of the
+// element in the reply. The identity cell is whole; the others are cut.
+func (sp scanSpec) row(items []any) ([]cell, int) {
+	row := make([]cell, len(items))
+	n := 0
+	for j, it := range items {
+		if j == sp.identity {
+			b := bytesOf(it)
+			row[j] = cell{b: b, complete: true}
+			n += len(b)
+			continue
+		}
+		n += valueLen(it)
+		row[j] = newCell(it)
+	}
+	return row, n
+}
+
+// valueLen is the length of a reply item.
+func valueLen(v any) int {
+	switch x := v.(type) {
+	case string:
+		return len(x)
+	case []byte:
+		return len(x)
+	}
+	return 0
 }
 
 // parseScanReply splits a *SCAN reply into its cursor and its flat items.

@@ -43,11 +43,10 @@ func (s stringWindow) Lines(f Format) ([]string, Note) { return Render(s.data, f
 // and one that grew since still yields at most PageSize bytes (VIEW-2, VIEW-3).
 // There is no GET.
 func openString(ctx context.Context, exec executor.Executor, key string) (Window, error) {
-	n := exec.Do(ctx, executor.Cmd{Args: []any{"STRLEN", key}})
-	if n.Err != nil {
-		return nil, n.Err
+	size, err := sizeOf(ctx, exec, "STRLEN", key)
+	if err != nil {
+		return nil, err
 	}
-	size, _ := n.Value.(int64)
 	r := exec.Do(ctx, executor.Cmd{Args: []any{"GETRANGE", key, 0, PageSize - 1}})
 	if r.Err != nil {
 		return nil, r.Err

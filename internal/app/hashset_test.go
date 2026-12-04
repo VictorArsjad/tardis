@@ -433,3 +433,50 @@ func TestGolden_HashAndSetViews(t *testing.T) {
 		}
 	}
 }
+
+func TestVIEW4_AWholeKeyReplyFlashesThatOnlyTheFirstRowsShow(t *testing.T) {
+	d := bigHash(5000)
+	d.Whole = true
+	m, _, _ := openAt(t, d, 99, 24)
+	if top, _ := borders(m); !strings.Contains(top, "showing the first 1000 of 5000") { // the border cuts the rest; msg_test has the whole text
+		t.Errorf("border = %q", top)
+	}
+}
+
+func TestVIEW4_ASparseKeyOpensEmptyWithAFlashAndMPages(t *testing.T) {
+	d := bigHash(3050)
+	d.StallFrom, d.StallUntil = 0, 1500
+	m, f, _ := openAt(t, d, 99, 24)
+	if top, _ := borders(m); !strings.Contains(top, "no elements in this stretch, press m") || strings.Contains(top, "failed") {
+		t.Errorf("border = %q", top)
+	}
+	if !strings.Contains(screen(m), "(empty)") {
+		t.Errorf("an empty window shows (empty):\n%s", screen(m))
+	}
+	n := len(f.Records())
+	m = press(t, m, "m")
+	if got := sentIn(f, n); !strings.HasPrefix(got, "HSCAN user:1042 1000 COUNT 1000") {
+		t.Errorf("m sent %.60s", got)
+	}
+	if !hasCells(m, "f01500", "v01500") {
+		t.Errorf("rows after the stretch:\n%s", screen(m))
+	}
+}
+
+// The table's columns follow the pane's width: a resize lays them out again.
+func TestVIEW4_AResizeLaysTheColumnsOutAgain(t *testing.T) {
+	m, _, _ := openAt(t, hashDB(testkit.Field{Name: strings.Repeat("f", 50), Value: "x"}), 80, 24)
+	col := func(m tea.Model) int {
+		for _, l := range bodyLines(m) {
+			if i := strings.Index(l, "  x"); i > 0 {
+				return i
+			}
+		}
+		return -1
+	}
+	narrow := col(m)
+	m = resizeTo(t, m, 160, 24)
+	if wide := col(m); wide <= narrow {
+		t.Errorf("the FIELD column did not grow with the pane: %d then %d\n%s", narrow, wide, screen(m))
+	}
+}

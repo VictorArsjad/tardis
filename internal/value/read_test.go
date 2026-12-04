@@ -257,5 +257,3 @@ func TestVIEW12_AnEmptyWindowOfANonEmptyStringMeansTheKeyIsGone(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
-
-type executorReply = executor.Reply

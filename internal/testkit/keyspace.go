@@ -31,6 +31,14 @@ type Keyspace struct {
 	// ScanCap, when set, is the most elements a HSCAN/SSCAN page returns
 	// whatever COUNT says (COUNT is only a hint).
 	ScanCap int
+	// Whole makes HSCAN/SSCAN answer every element in one reply with cursor
+	// 0, whatever COUNT says: what a server does for a listpack or intset
+	// encoding.
+	Whole bool
+	// A sparse key: cursors in [StallFrom, StallUntil) answer an empty page
+	// and the next cursor, as a hashtable can for a long stretch. Zero
+	// StallUntil turns it off.
+	StallFrom, StallUntil int
 }
 
 // Field is one field and value of a hash in Keyspace.Hashes.
@@ -174,6 +182,12 @@ func (k *Keyspace) scanElems(args []any, n int, elem func(i int) []any) executor
 	}
 	if k.ScanCap > 0 {
 		count = min(count, k.ScanCap)
+	}
+	if k.Whole {
+		count = n
+	}
+	if k.StallUntil > 0 && cur >= k.StallFrom && cur < k.StallUntil {
+		return executor.Reply{Value: []any{strconv.Itoa(cur + 1), []any{}}}
 	}
 	end := min(cur+max(count, 1), n)
 	page := []any{}

@@ -32,3 +32,15 @@ func FormatNote(n value.Note) flash.Message {
 // ReadFailed is a Redis error while opening a key or reading the next page of
 // a value, shown as an error.
 func ReadFailed(err error) flash.Message { return fail(err.Error()) }
+
+// WindowCaveat is what the user is told of a window that is not what it seems.
+// CaveatNone has nothing to say: it returns the zero Message.
+func WindowCaveat(c value.Caveat) flash.Message {
+	switch c.Kind {
+	case value.CaveatWholeKey:
+		return info(fmt.Sprintf("showing the first %d of %d (Redis returned the whole key at once)", c.Shown, c.Total))
+	case value.CaveatNoRows:
+		return info("no elements in this stretch, press m")
+	}
+	return flash.Message{}
+}

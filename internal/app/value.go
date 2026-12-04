@@ -104,7 +104,16 @@ func (m Model) opened(rep valueOpenedMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.val.win = o.Window
-	return m.show(), nil
+	return m.show().caveat()
+}
+
+// caveat tells the user what a table window is not: partial, or empty with
+// more to read. Other windows have nothing to say.
+func (m Model) caveat() (Model, tea.Cmd) {
+	if m.val.table == nil || m.val.table.Caveat().Kind == value.CaveatNone {
+		return m, nil
+	}
+	return m.Show(msg.WindowCaveat(m.val.table.Caveat()))
 }
 
 // show renders the window in the format the user chose, or the one it
@@ -138,7 +147,7 @@ func (m Model) moved(rep valueMoreMsg) (Model, tea.Cmd) {
 		return m.Show(msg.ReadFailed(rep.err))
 	}
 	m.val.win = rep.w
-	return m.show(), nil
+	return m.show().caveat()
 }
 
 // valueAct routes the value pane's keys, one method each.
