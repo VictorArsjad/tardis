@@ -73,11 +73,12 @@ type Caveat struct {
 }
 
 const (
-	// maxCellBytes is how much of one element a window keeps. HSCAN has no
-	// partial read of a value, so a huge one still arrives whole (a known
-	// limit, ticket 21/23), but it is cut to this when the window is built:
-	// what is held and rendered stays bounded. A JSON value is told as JSON
-	// only when it fits.
+	// maxCellBytes is how much of one value a window keeps, and how much of
+	// any element it detects and shows a format of. A value is cut to this
+	// when the window is built (Element says complete is false); the reply it
+	// came in is as large as Redis sent it (see Table). An identity cell (a
+	// field name, a member) is kept whole. A JSON value is told as JSON only
+	// when it fits.
 	maxCellBytes = 4 << 10
 	// maxCellText is the longest cell text, in bytes, before its ellipsis.
 	maxCellText = 1 << 10
