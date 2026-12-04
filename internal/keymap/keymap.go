@@ -17,6 +17,8 @@ const (
 	ValuePane
 	// Log is the command log's view: only its own table applies in it.
 	Log
+	// Confirm is the confirm dialog's view (EDIT-1): only its own table applies.
+	Confirm
 )
 
 func (v View) String() string {
@@ -25,6 +27,8 @@ func (v View) String() string {
 		return "value"
 	case Log:
 		return "command log"
+	case Confirm:
+		return "confirm"
 	}
 	return "keys list"
 }
@@ -59,6 +63,15 @@ const (
 	ToggleAuto
 	Copy
 	CloseLog
+	// The key actions of ticket 15, in the keys list and (but Delete) the value pane.
+	Delete  // d: UNLINK the selected key
+	SetTTL  // t: prompt for seconds, EXPIRE or PERSIST
+	Persist // p: PERSIST
+	Rename  // r: prompt for the new name, RENAMENX
+	CopyKey // y: copy the key name
+	// The confirm dialog's actions (confirm.go in package app has its table).
+	ConfirmYes
+	ConfirmNo
 )
 
 // Ctx is the mode and the session facts a binding may depend on (HELP-3).
@@ -120,7 +133,18 @@ var keysList = []Binding{
 	{Key: "Esc", Label: "clear the filter", Redis: "SCAN 0 COUNT 200", Hint: "clear filter", Keys: []string{"esc"}, Action: ClearFilter, When: filterActive},
 	{Key: "m", Label: "load more", Redis: "SCAN <cursor> …", Keys: []string{"m"}, Action: LoadMore},
 	{Key: "ctrl-r", Label: "refresh", Redis: "SCAN 0 …", Keys: []string{"ctrl+r"}, Action: Refresh},
+	{Key: "d", Label: "delete key", Redis: "UNLINK key", Hint: "delete", Keys: []string{"d"}, Action: Delete, Write: true},
+	keyTTL, keyPersist, keyRename, keyCopy,
 }
+
+// The key actions shared by the keys list and the value pane: they act on the
+// selected key and on the open one.
+var (
+	keyTTL     = Binding{Key: "t", Label: "set TTL (empty or -1: remove it)", Redis: "EXPIRE key n / PERSIST key", Hint: "ttl", Keys: []string{"t"}, Action: SetTTL, Write: true}
+	keyPersist = Binding{Key: "p", Label: "remove the TTL", Redis: "PERSIST key", Hint: "persist", Keys: []string{"p"}, Action: Persist, Write: true}
+	keyRename  = Binding{Key: "r", Label: "rename key", Redis: "RENAMENX old new (RENAME old new if it exists, after a warning)", Hint: "rename", Keys: []string{"r"}, Action: Rename, Write: true}
+	keyCopy    = Binding{Key: "y", Label: "copy the key name", Redis: "none", Hint: "copy", Keys: []string{"y"}, Action: CopyKey}
+)
 
 // valuePane is the value view's table.
 var valuePane = []Binding{
@@ -130,6 +154,7 @@ var valuePane = []Binding{
 	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"G"}, Action: ScrollBottom, Unlisted: true},
 	{Key: "f", Label: "cycle format (text, json, hex)", Redis: "none", Hint: "format", Keys: []string{"f"}, Action: CycleFormat},
 	{Key: "m", Label: "load more", Redis: "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000", Hint: "more", Keys: []string{"m"}, Action: ValueMore},
+	keyTTL, keyPersist, keyRename, keyCopy,
 	{Key: "Esc", Label: "back to the keys list", Redis: "none", Hint: "back", Keys: []string{"esc"}, Action: Back},
 }
 
@@ -144,8 +169,11 @@ var global = []Binding{
 }
 
 func table(v View) []Binding {
-	if v == Log {
+	switch v {
+	case Log:
 		return logTable
+	case Confirm:
+		return confirmTable
 	}
 	own := keysList
 	if v == ValuePane {
