@@ -6,8 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/msg"
 	_ "github.com/VictorArsjad/tardis/internal/testkit"
 )
 
@@ -15,6 +19,7 @@ type outcome struct {
 	code           int
 	stdout, stderr string
 	started        bool
+	screen         bool // the cluster screen was shown
 	opts           app.Options
 }
 
@@ -28,6 +33,9 @@ func runWith(args []string, env map[string]string, onStart ...func(executor.Exec
 		for _, f := range onStart {
 			f(ex, opts)
 		}
+		return nil
+	}, func() error {
+		o.screen = true
 		return nil
 	})
 	o.stdout, o.stderr = out.String(), errb.String()
@@ -115,5 +123,31 @@ func TestUIOptionsReadNO_COLOROnce(t *testing.T) {
 	}
 	if o := uiOptions("h:1", 0, map[string]string{"NO_COLOR": ""}); o.NoColor {
 		t.Errorf("an empty NO_COLOR is not set: %+v", o)
+	}
+}
+
+// CONN-8: any key leaves the cluster screen; resizes do not.
+func TestCONN8_ClusterScreenLeavesOnAnyKey(t *testing.T) {
+	var m tea.Model = clusterScreen{}
+	m, cmd := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if cmd != nil {
+		t.Errorf("a resize must not leave the screen")
+	}
+	if _, cmd = m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"}); cmd == nil {
+		t.Fatal("a key must leave the screen")
+	} else if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Errorf("a key returned %T, want tea.QuitMsg", cmd())
+	}
+}
+
+// CONN-8: the screen shows the two lines of msg, nothing else.
+func TestCONN8_ClusterScreenShowsTheMessage(t *testing.T) {
+	var m tea.Model = clusterScreen{}
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	got := ansi.Strip(m.View().Content)
+	for _, want := range []string{msg.ClusterNode, msg.PressAnyKey} {
+		if !strings.Contains(got, want) {
+			t.Errorf("screen = %q, missing %q", got, want)
+		}
 	}
 }

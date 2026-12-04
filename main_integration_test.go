@@ -51,7 +51,7 @@ func TestAC1_FlagsOverTLSWithCacertShowDB2(t *testing.T) {
 	if !strings.Contains(header, host+":"+port+" db2") {
 		t.Errorf("header = %q", header)
 	}
-	if strings.Join(trace, "|") != "PING|SELECT 2" {
+	if strings.Join(trace, "|") != "PING|INFO cluster|SELECT 2" {
 		t.Errorf("trace = %v", trace)
 	}
 }
@@ -104,5 +104,25 @@ func TestCONN9_RealServerFailures(t *testing.T) {
 	o, _, _ = started(t, nil, map[string]string{"REDIS_URL": "redis://nobody:s3cret@" + h + ":" + p})
 	if o.code != 1 || o.started || !strings.Contains(o.stderr, "authentication failed") || strings.Contains(o.stderr, "s3cret") {
 		t.Errorf("unknown ACL user: %+v", o)
+	}
+}
+
+// AC-3 (CONN-8): a cluster-mode node gets the full-screen message and exit 1;
+// the UI never starts, so no keyspace is loaded.
+func TestAC3_ClusterNodeShowsMessageAndExitsOne(t *testing.T) {
+	host, port := hostPort(t, testkit.Server(t, testkit.EnvRedisCluster))
+	o := runWith([]string{"-h", host, "-p", port}, nil)
+	if o.code != 1 || o.started || !o.screen || o.stderr != "" {
+		t.Errorf("%+v", o)
+	}
+}
+
+// AC-3: a standalone server is not a cluster and gets the normal UI.
+func TestAC3_StandaloneServerIsNotACluster(t *testing.T) {
+	addr := testkit.Server(t, testkit.EnvRedis)
+	h, p := hostPort(t, addr)
+	o, trace, _ := started(t, []string{"-h", h, "-p", p}, nil)
+	if o.code != 0 || !o.started || o.screen || strings.Join(trace, "|") != "PING|INFO cluster" {
+		t.Errorf("code=%d started=%v screen=%v trace=%v", o.code, o.started, o.screen, trace)
 	}
 }

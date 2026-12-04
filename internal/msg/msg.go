@@ -1,6 +1,6 @@
 // Package msg owns the wording of what the user reads in a flash, in the
-// command bar's result line, and in the status and empty-state texts of the
-// panes and the log. There are no full-screen messages yet.
+// command bar's result line, in the status and empty-state texts of the
+// panes and the log, and in the full-screen cluster message (cluster.go).
 //
 // What is convention and what is enforced:
 //   - Convention: every string the user reads in a flash or the command bar
