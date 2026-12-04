@@ -435,7 +435,7 @@ func TestVIEW1_HelpListsTheCommandsTheKeysSend(t *testing.T) {
 	if row := rowWith(out, "cycle format"); !strings.Contains(row, "none") {
 		t.Errorf("f row = %q\n%s", row, out)
 	}
-	if row := rowWith(out, "next 64 KB"); !strings.Contains(row, "GETRANGE") {
+	if row := rowWith(out, "load more"); !strings.Contains(row, "GETRANGE key <start> <end> / HSCAN") {
 		t.Errorf("m row = %q\n%s", row, out)
 	}
 }

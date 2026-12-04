@@ -48,7 +48,7 @@ func (v valueState) tableRow(cells []string) string {
 			b.WriteString(c)
 			break
 		}
-		b.WriteString(layout.Fit(c, v.colW[i]) + strings.Repeat(" ", columnGap))
+		b.WriteString(layout.Fit(c, v.colW[i]) + strings.Repeat(" ", columnGap)) // colW has an entry for every column but the last
 	}
 	return b.String()
 }
@@ -80,9 +80,8 @@ func (v valueState) moveSel(a keymap.Action, vis int) valueState {
 // tableBody is the header and the visible rows: exactly lay.bodyH lines of
 // lay.valueW cells.
 func (v valueState) tableBody(lay screenLayout) []string {
-	if v.rowsW != lay.valueW {
-		v = v.rewrap(lay.valueW)
-	}
+	// v.colW is for lay.valueW: show and resize lay the columns out whenever
+	// the window, the format or the width changes, so none is done per frame.
 	vis := max(1, lay.bodyH-1)
 	top := max(0, min(v.top, v.sel))
 	top = max(top, v.sel-vis+1)

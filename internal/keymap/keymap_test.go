@@ -126,3 +126,18 @@ func TestHELP2_CommandsAreTheNamesTheColonPromptCompletes(t *testing.T) {
 		t.Errorf("Commands() = %q", got)
 	}
 }
+
+// The value pane's m is not only for strings: its row is type-neutral and
+// names every command it can send.
+func TestVIEW4_TheValueMoreRowIsTypeNeutral(t *testing.T) {
+	for _, r := range keymap.For(keymap.ValuePane, keymap.Ctx{}) {
+		if r.Key != "m" {
+			continue
+		}
+		if r.Label != "load more" || r.Redis != "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000" {
+			t.Errorf("m row = %q, %q", r.Label, r.Redis)
+		}
+		return
+	}
+	t.Error("no m row")
+}
