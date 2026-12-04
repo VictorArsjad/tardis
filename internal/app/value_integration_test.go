@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/testkit"
 	"github.com/VictorArsjad/tardis/internal/value"
 )
 
@@ -97,16 +98,15 @@ func TestAC10_HundredMegabyteStringOpensAndPagesWithFlatMemory(t *testing.T) {
 		t.Errorf("memory grew with the value: HeapInuse %+d KB over %d pages (limit %d KB)", inuse>>10, pages, limit>>10)
 	}
 
+	if v := testkit.UnboundedReadsIn(ex.Records()); len(v) != 0 {
+		t.Errorf("unbounded value reads: %v", v)
+	}
 	for _, r := range ex.Records() {
 		fields := strings.Fields(r.Display())
 		if len(fields) == 0 {
 			continue
 		}
 		switch fields[0] {
-		case "GET":
-			if strings.Contains(r.Display(), key) {
-				t.Errorf("an unbounded GET of the big key: %s", r.Display())
-			}
 		case "GETRANGE":
 			start, _ := strconv.Atoi(fields[2])
 			end, _ := strconv.Atoi(fields[3])

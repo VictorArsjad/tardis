@@ -115,7 +115,7 @@ var keysList = []Binding{
 	{Key: "j/k", Label: "move selection", Redis: "none", Keys: []string{"k", "up"}, Action: MoveUp, Unlisted: true},
 	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"g"}, Action: Top},
 	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"G"}, Action: Bottom, Unlisted: true},
-	{Key: "Enter", Label: "open key", Redis: "TYPE, TTL, STRLEN, GET/GETRANGE", Hint: "open", Keys: []string{"enter"}, Action: Open},
+	{Key: "Enter", Label: "open key", Redis: "TYPE, TTL, STRLEN, GETRANGE", Hint: "open", Keys: []string{"enter"}, Action: Open},
 	{Key: "/", Label: "filter keys", Redis: "SCAN 0 MATCH <pattern> COUNT 200", Hint: "filter", Keys: []string{"/"}, Action: Filter},
 	{Key: "Esc", Label: "clear the filter", Redis: "SCAN 0 COUNT 200", Hint: "clear filter", Keys: []string{"esc"}, Action: ClearFilter, When: filterActive},
 	{Key: "m", Label: "load more", Redis: "SCAN <cursor> …", Keys: []string{"m"}, Action: LoadMore},

@@ -1,7 +1,6 @@
 package value
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 
@@ -39,47 +38,25 @@ func (s stringWindow) Detect() Format {
 
 func (s stringWindow) Lines(f Format) ([]string, Note) { return Render(s.data, f, s.start) }
 
-// openString reads STRLEN, then GET when the string is small or the first
-// GETRANGE window when it is not.
+// openString reads STRLEN, then the first GETRANGE window. The read is
+// bounded whatever STRLEN said: a string up to PageSize arrives whole in it,
+// and one that grew since still yields at most PageSize bytes (VIEW-2, VIEW-3).
+// There is no GET.
 func openString(ctx context.Context, exec executor.Executor, key string) (Window, error) {
 	n := exec.Do(ctx, executor.Cmd{Args: []any{"STRLEN", key}})
 	if n.Err != nil {
 		return nil, n.Err
 	}
 	size, _ := n.Value.(int64)
-	args := []any{"GET", key}
-	if size > PageSize {
-		args = []any{"GETRANGE", key, 0, PageSize - 1}
-	}
-	r := exec.Do(ctx, executor.Cmd{Args: args})
-	switch {
-	case r.Err != nil:
+	r := exec.Do(ctx, executor.Cmd{Args: []any{"GETRANGE", key, 0, PageSize - 1}})
+	if r.Err != nil {
 		return nil, r.Err
-	case r.Value == nil:
-		return nil, errVanished // it expired or was deleted after TYPE
 	}
-	w := firstWindow(size, bytesOf(r.Value))
-	if w == nil {
-		return nil, errVanished // STRLEN counted bytes and the read found none
+	data := bytesOf(r.Value)
+	if len(data) == 0 && size > 0 {
+		return nil, errVanished // it expired or was deleted after STRLEN, or shrank to nothing
 	}
-	return w, nil
-}
-
-// firstWindow is the first window of a string STRLEN counted size bytes of,
-// from a reply of data. A GET reply is the whole string as it is now, which
-// may be longer than STRLEN said (the string grew in between): it is cut to
-// PageSize and its real length is the size, so the rest pages in with m. An
-// empty reply for a string STRLEN called non-empty is nil.
-func firstWindow(size int64, data []byte) Window {
-	switch {
-	case len(data) == 0 && size > 0:
-		return nil
-	case len(data) > PageSize: // only a GET can be this long
-		return stringWindow{size: int64(len(data)), data: bytes.Clone(data[:PageSize])} // a copy, so the rest of the reply can be freed
-	case size <= PageSize: // a whole GET: its length is the truth
-		return stringWindow{size: int64(len(data)), data: data}
-	}
-	return stringWindow{size: size, data: data}
+	return stringWindow{size: size, data: data}, nil
 }
 
 // Next is the window after s: GETRANGE for the next PageSize bytes. If the

@@ -37,4 +37,4 @@
 │                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
  j/k scroll  f format  m more  Esc back  : command  ? help  :q quit
- GET session:9a1f   ✓ 1 item  0.0ms
+ GETRANGE session:9a1f 0 65535   ✓ 1 item  0.0ms
