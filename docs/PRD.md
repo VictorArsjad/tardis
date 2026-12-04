@@ -84,12 +84,12 @@ Priority: all requirements are v1 unless marked otherwise.
 ### 4.4 Value view (VIEW)
 
 - **VIEW-1** Before reading, check size: `STRLEN`, `HLEN`, `LLEN`, `SCARD`, `ZCARD`, `XLEN`. The header of the value pane shows the data type, size and TTL.
-- **VIEW-2** Paging thresholds: a collection of more than about 1,000 elements or a string over about 64 KB is paged. Memory use does not grow with value size.
-- **VIEW-3** **String:** `GET` when small. When large, `GETRANGE` shows a preview and `m` reads the next range.
-- **VIEW-4** **Hash:** two columns FIELD, VALUE, read with `HSCAN` (or `HGETALL` when small).
-- **VIEW-5** **List:** index and item, read with `LRANGE` in ranges.
-- **VIEW-6** **Set:** members, read with `SSCAN` (or `SMEMBERS` when small).
-- **VIEW-7** **Sorted set:** columns MEMBER, SCORE, read with `ZRANGE ... WITHSCORES` in ranges, or `ZSCAN`.
+- **VIEW-2** Paging thresholds: a collection of more than about 1,000 elements or a string over about 64 KB is paged. Memory use does not grow with value size. Small reads are bounded too: the size check and the read are two commands, so a key that grows in between never makes tardis read more than one page. No value reader uses an unbounded read (`GET`, `HGETALL`, `SMEMBERS`, `LRANGE k 0 -1`, `ZRANGE k 0 -1`), even when the size check says "small".
+- **VIEW-3** **String:** always read with `GETRANGE key 0 65535`, never `GET`. A value up to 64 KB arrives whole; for a larger one the range is a preview and `m` reads the next range.
+- **VIEW-4** **Hash:** two columns FIELD, VALUE, read with `HSCAN key cursor COUNT 1000`, never `HGETALL`. A small hash (about 1,000 fields or fewer per `HLEN`) is scanned to the end, stopping at 1,000 fields; a larger one pages with `m`.
+- **VIEW-5** **List:** index and item, read with `LRANGE key 0 999` windows (then `1000 1999`, …), never `0 -1`.
+- **VIEW-6** **Set:** members, read with `SSCAN key cursor COUNT 1000`, never `SMEMBERS`. A small set (about 1,000 members or fewer per `SCARD`) is scanned to the end, stopping at 1,000 members; a larger one pages with `m`.
+- **VIEW-7** **Sorted set:** columns MEMBER, SCORE, read with `ZRANGE key 0 999 WITHSCORES` windows (then `1000 1999`, …), never `0 -1`; or `ZSCAN`.
 - **VIEW-8** **Stream (view-only):** `XLEN` first, then `XRANGE` (oldest first) or `XREVRANGE` (newest first) with `COUNT`, paged with `m`. Edit shortcuts are hidden for streams.
 - **VIEW-9** **Unsupported type:** never opened (see KEYS-7).
 - **VIEW-10** Format auto-detection: valid JSON is pretty-printed, binary or non-UTF-8 is shown as hex + ASCII, anything else is text. `f` cycles text → JSON → hex. The value pane header shows the current format.
