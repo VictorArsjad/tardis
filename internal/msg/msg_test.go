@@ -66,6 +66,8 @@ func TestMessagesCarryTheirLevelAndText(t *testing.T) {
 		{msg.RenameEmpty(), flash.Error, "new name is empty"},
 		{msg.RenameSame(), flash.Error, "new name is the same as the old one"},
 		{msg.KeyDeleted("k"), flash.Info, "deleted k"},
+		{msg.RenameTaken("k"), flash.Info, "k already exists, nothing was renamed"},
+		{msg.UnexpectedReply("RENAMENX", int64(2)), flash.Error, "RENAMENX: unexpected reply 2"},
 		{msg.KeyNameTooLong(9), flash.Warn, "key name too long to copy (9 bytes)"},
 		{msg.WriteFailed(err), flash.Error, "NOPERM"},
 		{msg.WriteFailed(errors.New("READONLY You can't write against a read only replica.")), flash.Error, "READONLY: this is a read-only replica"},

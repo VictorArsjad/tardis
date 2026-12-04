@@ -112,6 +112,7 @@ func TestEDIT7_RenamenxAndRenameAgainstARealServer(t *testing.T) {
 	if v, _ := c.Get(ctx, taken).Result(); v != "from-taken" {
 		t.Fatalf("%s changed before the second confirmation: %q", taken, v)
 	}
+	time.Sleep(350 * time.Millisecond) // the real clock: the dialog ignores y for its first 300 ms
 	m = press(t, m, "y")
 	if v, _ := c.Get(ctx, taken).Result(); v != "from-src" {
 		t.Errorf("GET %s = %q after RENAME, want from-src", taken, v)

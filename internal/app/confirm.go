@@ -3,12 +3,15 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/layout"
 	"github.com/VictorArsjad/tardis/internal/msg"
@@ -26,24 +29,68 @@ import (
 // for a RENAMENX that found the name taken, asks the next question.
 type writeDone func(Model, []executor.Result) (Model, tea.Cmd)
 
+// replyGrace is how long a dialog that a reply opened ignores y. The user may
+// have pressed y twice, or typed it for something else, in the time Redis took
+// to answer: a dialog that appears on its own must not be confirmable by that.
+const replyGrace = 300 * time.Millisecond
+
 // confirmContent is the confirm dialog overlay.
+//
+// How the commands are sent: by default one after another, stopping at the
+// first error. Use that when a later command must not run after an earlier
+// one failed, even if the earlier one's effect then stays (ticket 17's list
+// delete: LSET the tombstone, then LREM it; if LSET fails, LREM must not run).
+// With atomic they go between MULTI and EXEC (Executor.Tx): no other client's
+// command runs in between, but a command that fails inside EXEC does not undo
+// the others. Use that when the commands are one change that nobody should see
+// half-done (a set member edit: SREM the old member and SADD the new one).
 type confirmContent struct {
-	cmds []executor.Cmd
-	note string // a warning shown above the commands, empty for none
-	done writeDone
+	cmds   []executor.Cmd
+	note   string // a warning shown above the commands, empty for none
+	atomic bool   // send in MULTI/EXEC instead of one by one
+	done   writeDone
+	// partial runs when some commands went through and a later one failed, so
+	// the screen shows what the first ones changed (EDIT-11). Nil: only the
+	// header refreshes. The error is flashed either way.
+	partial writeDone
+	// notBefore is the time before which y is ignored; zero for a dialog the
+	// user asked for with a key (see replyGrace).
+	notBefore time.Time
 }
 
-// confirm opens the dialog for c. The header refresh pauses while it is open.
-func (m Model) confirm(c confirmContent) Model { return m.showOverlay(c) }
+// confirmFromReply opens c as the answer to a reply (the RENAME overwrite
+// after RENAMENX said 0). It never takes the screen from the user: when an
+// overlay or a prompt is open, busy is flashed instead. The dialog ignores y
+// for replyGrace.
+func (m Model) confirmFromReply(c confirmContent, busy flash.Message) (Model, tea.Cmd) {
+	if m.over != nil || m.cmd.Active() || m.flt.Active() || m.ask.Active() {
+		return m.Show(busy)
+	}
+	c.notBefore = m.opts.Clock.Now().Add(replyGrace)
+	return m.showOverlay(c), nil
+}
 
 // cmdText is a command as the dialog shows it: arguments escaped to be safe to
 // draw, as the log and the command bar show them.
 func cmdText(c executor.Cmd) string {
 	parts := make([]string, len(c.Args))
 	for i, a := range c.Args {
-		parts[i] = layout.EscapeName(fmt.Sprint(a))
+		parts[i] = dialogArg(fmt.Sprint(a))
 	}
 	return strings.Join(parts, " ")
+}
+
+// dialogArg is one argument as only the dialog shows it, where the reader
+// decides whether to send it: a backslash is doubled, so the text `\xff` and
+// the raw byte 0xff (shown `\xff` by EscapeName) differ, and an argument that
+// is empty or has a space is double-quoted, so where it ends is clear. The
+// keys list and the log keep EscapeName alone.
+func dialogArg(a string) string {
+	e := layout.EscapeName(strings.ReplaceAll(a, `\`, `\\`))
+	if a == "" || strings.Contains(a, " ") {
+		return `"` + strings.ReplaceAll(e, `"`, `\"`) + `"`
+	}
+	return e
 }
 
 const confirmIndent = "  "
@@ -75,11 +122,15 @@ func (c confirmContent) Rebuild(m Model) overlay.Box {
 }
 
 // Key: y sends the commands; n, Enter and Esc cancel; every other key does
-// nothing.
+// nothing. y is ignored until notBefore, and while a write is in flight.
 func (c confirmContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 	switch a, _ := keymap.Match(keymap.Confirm, m.keyCtx(), k.String()); a {
 	case keymap.ConfirmYes:
-		return m.closeOverlay(), c.send(m.exec)
+		if m.writing || m.opts.Clock.Now().Before(c.notBefore) {
+			return m, nil
+		}
+		m.writing = true
+		return m.closeOverlay(), c.send(m.exec, m.db)
 	case keymap.ConfirmNo:
 		return m.closeOverlay(), nil
 	}
@@ -87,37 +138,55 @@ func (c confirmContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 }
 
 // wroteMsg is the outcome of a confirmed write: the results of the commands
-// that were sent, in order. A command that fails ends the run, so the last
-// result is the error when there is one (a LSET that fails must not be
-// followed by its LREM).
+// that were sent, in order, and the database they were sent in. Sequentially
+// sent commands stop at an error, so the last result is the error when there
+// is one (a LSET that fails must not be followed by its LREM); a transaction
+// has a result for every command.
 type wroteMsg struct {
 	done    writeDone
+	partial writeDone
 	results []executor.Result
+	db      int
 }
 
-func (c confirmContent) send(exec executor.Executor) tea.Cmd {
-	cmds, done := c.cmds, c.done
+func (c confirmContent) send(exec executor.Executor, db int) tea.Cmd {
+	cmds := slices.Clone(c.cmds)
 	return func() tea.Msg {
 		var rs []executor.Result
-		for _, cmd := range cmds {
-			r := exec.Do(context.Background(), cmd)
-			rs = append(rs, r)
-			if r.Err != nil {
-				break
+		if c.atomic {
+			rs = exec.Tx(context.Background(), cmds)
+		} else {
+			for _, cmd := range cmds {
+				r := exec.Do(context.Background(), cmd)
+				rs = append(rs, r)
+				if r.Err != nil {
+					break
+				}
 			}
 		}
-		return wroteMsg{done, rs}
+		return wroteMsg{c.done, c.partial, rs, db}
 	}
 }
 
-// wrote handles the outcome of a write: an error is a flash and changes
-// nothing; otherwise the write's own follow-up runs.
+// wrote handles the outcome of a write. An error is flashed; if some command
+// went through before it, the screen is refreshed too (partial), as the key
+// changed. A reply from before a `:db` is dropped, as the header's is.
 func (m Model) wrote(w wroteMsg) (Model, tea.Cmd) {
-	if n := len(w.results); n > 0 && w.results[n-1].Err != nil {
-		return m.Show(msg.WriteFailed(w.results[n-1].Err))
+	m.writing = false
+	if w.db != m.db {
+		return m, nil
 	}
-	if w.done == nil {
-		return m, m.refresh()
+	failed := slices.IndexFunc(w.results, func(r executor.Result) bool { return r.Err != nil })
+	if failed < 0 {
+		return w.done(m, w.results)
 	}
-	return w.done(m, w.results)
+	m, fl := m.Show(msg.WriteFailed(w.results[failed].Err))
+	if !slices.ContainsFunc(w.results, func(r executor.Result) bool { return r.Err == nil }) {
+		return m, fl
+	}
+	if w.partial == nil {
+		return m, tea.Batch(fl, m.refresh())
+	}
+	m, c := w.partial(m, w.results)
+	return m, tea.Batch(fl, c)
 }

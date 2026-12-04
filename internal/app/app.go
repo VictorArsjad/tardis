@@ -69,6 +69,7 @@ type Model struct {
 	selecting bool             // a `:db` SELECT is in flight (command.go)
 	cmd       Prompt           // the `:` prompt (command.go); while open it takes the hint bar's line
 	flt       Prompt           // the `/` filter prompt; it has its own history and shares the hint bar's line
+	writing   bool             // a confirmed write is in flight: set at y, cleared when its reply is handled (confirm.go)
 	ask       askState         // the `t` and `r` input (write.go); it shares the hint bar's line too
 	nav       navStack         // the navigation stack: the keys list, then the open key (nav.go)
 	over      *overlayState    // the open overlay (the help modal), nil when none (help.go)

@@ -39,14 +39,14 @@ func (m Model) target() (keys.Entry, bool) {
 // keyAction routes d t p r y.
 func (m Model) keyAction(a keymap.Action) (Model, tea.Cmd) {
 	e, ok := m.target()
-	if !ok {
+	if !ok || (m.writing && a != keymap.CopyKey) { // a write is in flight: its reply may open the next dialog
 		return m, nil
 	}
 	switch a {
 	case keymap.Delete:
-		return m.confirm(confirmContent{cmds: []executor.Cmd{{Args: []any{"UNLINK", e.Name}}}, done: unlinked(e.Name)}), nil
+		return m.showOverlay(confirmContent{cmds: []executor.Cmd{{Args: []any{"UNLINK", e.Name}}}, done: unlinked(e.Name)}), nil
 	case keymap.Persist:
-		return m.confirm(m.persistDialog(e.Name)), nil
+		return m.showOverlay(m.persistDialog(e.Name)), nil
 	case keymap.SetTTL:
 		m.ask = askState{NewPrompt(msg.TTLPrompt(e.Name)).Open(), a, e.Name}
 	case keymap.Rename:
@@ -80,13 +80,13 @@ func (m Model) persistDialog(name string) confirmContent {
 func (m Model) submitTTL(name, text string) (Model, tea.Cmd) {
 	text = strings.TrimSpace(text)
 	if text == "" || text == "-1" {
-		return m.confirm(m.persistDialog(name)), nil
+		return m.showOverlay(m.persistDialog(name)), nil
 	}
 	n, err := strconv.ParseInt(text, 10, 64)
 	if err != nil || n < 1 {
 		return m.Show(msg.BadTTL())
 	}
-	return m.confirm(confirmContent{cmds: []executor.Cmd{{Args: []any{"EXPIRE", name, n}}}, done: ttlChanged(name)}), nil
+	return m.showOverlay(confirmContent{cmds: []executor.Cmd{{Args: []any{"EXPIRE", name, n}}}, done: ttlChanged(name)}), nil
 }
 
 // submitRename asks RENAMENX first; a taken name is the next question (EDIT-7).
@@ -97,21 +97,25 @@ func (m Model) submitRename(old, to string) (Model, tea.Cmd) {
 	case old:
 		return m.Show(msg.RenameSame())
 	}
-	return m.confirm(confirmContent{cmds: []executor.Cmd{{Args: []any{"RENAMENX", old, to}}}, done: renamedNX(old, to)}), nil
+	return m.showOverlay(confirmContent{cmds: []executor.Cmd{{Args: []any{"RENAMENX", old, to}}}, done: renamedNX(old, to)}), nil
 }
 
 // renamedNX: RENAMENX answered 1, the key is renamed; 0, the name is taken and
 // RENAME, which overwrites it, needs its own confirmation.
 func renamedNX(old, to string) writeDone {
 	return func(m Model, rs []executor.Result) (Model, tea.Cmd) {
-		if fmt.Sprint(rs[0].Value) == "0" {
-			return m.confirm(confirmContent{
+		n, err := intOf(rs[0])
+		switch {
+		case err == nil && n == 0:
+			return m.confirmFromReply(confirmContent{
 				cmds: []executor.Cmd{{Args: []any{"RENAME", old, to}}},
 				note: msg.Overwrite(to),
 				done: renamed(old, to),
-			}), nil
+			}, msg.RenameTaken(to))
+		case err == nil && n == 1:
+			return renamed(old, to)(m, rs)
 		}
-		return renamed(old, to)(m, rs)
+		return m.Show(msg.UnexpectedReply("RENAMENX", rs[0].Value))
 	}
 }
 
@@ -134,19 +138,20 @@ func unlinked(name string) writeDone {
 // ttlChanged re-reads the TTL of the key (EXPIRE and PERSIST), and refreshes the header.
 func ttlChanged(name string) writeDone {
 	return func(m Model, _ []executor.Result) (Model, tea.Cmd) {
-		return m, tea.Batch(m.refresh(), readTTL(m.exec, name))
+		return m, tea.Batch(m.refresh(), readTTL(m.exec, m.db, name))
 	}
 }
 
 // renamed re-reads TYPE and TTL of the new name, and refreshes the header.
 func renamed(old, to string) writeDone {
 	return func(m Model, _ []executor.Result) (Model, tea.Cmd) {
-		return m, tea.Batch(m.refresh(), readRenamed(m.exec, old, to))
+		return m, tea.Batch(m.refresh(), readRenamed(m.exec, m.db, old, to))
 	}
 }
 
 // ttlReadMsg is the TTL a write left a key with.
 type ttlReadMsg struct {
+	db   int
 	name string
 	ttl  int64
 	err  error
@@ -154,6 +159,7 @@ type ttlReadMsg struct {
 
 // renamedMsg is what a renamed key is now.
 type renamedMsg struct {
+	db      int
 	old, to string
 	typ     string
 	ttl     int64
@@ -173,14 +179,14 @@ func intOf(r executor.Result) (int64, error) {
 }
 
 // The row refreshes are Auto: the command bar keeps showing the write.
-func readTTL(exec executor.Executor, name string) tea.Cmd {
+func readTTL(exec executor.Executor, db int, name string) tea.Cmd {
 	return func() tea.Msg {
 		ttl, err := intOf(exec.Do(context.Background(), executor.Cmd{Args: []any{"TTL", name}, Auto: true}))
-		return ttlReadMsg{name, ttl, err}
+		return ttlReadMsg{db, name, ttl, err}
 	}
 }
 
-func readRenamed(exec executor.Executor, old, to string) tea.Cmd {
+func readRenamed(exec executor.Executor, db int, old, to string) tea.Cmd {
 	return func() tea.Msg {
 		rs := exec.Pipeline(context.Background(), []executor.Cmd{
 			{Args: []any{"TYPE", to}, Auto: true},
@@ -190,12 +196,15 @@ func readRenamed(exec executor.Executor, old, to string) tea.Cmd {
 		if err == nil && rs[0].Err != nil {
 			err = rs[0].Err
 		}
-		return renamedMsg{old: old, to: to, typ: fmt.Sprint(rs[0].Value), ttl: ttl, err: err}
+		return renamedMsg{db: db, old: old, to: to, typ: fmt.Sprint(rs[0].Value), ttl: ttl, err: err}
 	}
 }
 
 // ttlRead updates the row, and the value pane if it shows the key.
 func (m Model) ttlRead(r ttlReadMsg) (Model, tea.Cmd) {
+	if r.db != m.db {
+		return m, nil
+	}
 	if r.err != nil {
 		return m.Show(msg.ReadFailed(r.err))
 	}
@@ -210,6 +219,9 @@ func (m Model) ttlRead(r ttlReadMsg) (Model, tea.Cmd) {
 
 // renameRead puts the new name on the row, and on the value pane if it shows the key.
 func (m Model) renameRead(r renamedMsg) (Model, tea.Cmd) {
+	if r.db != m.db {
+		return m, nil
+	}
 	if r.err != nil {
 		return m.Show(msg.ReadFailed(r.err))
 	}

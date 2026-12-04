@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -275,7 +276,7 @@ func TestEDIT7_RAsksForTheNewNameThenConfirmsRenamenx(t *testing.T) {
 }
 
 func TestEDIT7_AnExistingTargetOffersRenameWithADataLossWarning(t *testing.T) {
-	m, f := startKeys(t, writeDB())
+	m, f, c := startKeysClock(t, writeDB())
 	m = press(t, m, "r")
 	m = press(t, m, strings.Split("session:9", "")...)
 	m = press(t, m, "enter", "y")
@@ -286,6 +287,7 @@ func TestEDIT7_AnExistingTargetOffersRenameWithADataLossWarning(t *testing.T) {
 	if w := writesAfter(f, 0); !slices.Equal(w, []string{"RENAMENX user:1042 session:9"}) {
 		t.Errorf("sent so far: %v", w)
 	}
+	c.now = c.now.Add(time.Second) // the dialog ignores y for its first 300 ms
 	m = press(t, m, "y")
 	if w := writesAfter(f, 0); !slices.Equal(w, []string{"RENAMENX user:1042 session:9", "RENAME user:1042 session:9"}) {
 		t.Errorf("sent: %v", w)

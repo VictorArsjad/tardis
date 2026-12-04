@@ -67,3 +67,14 @@ func WriteFailed(err error) flash.Message {
 	}
 	return fail(err.Error())
 }
+
+// RenameTaken is for a RENAMENX that answered 0 while the user was in
+// something else, so no overwrite dialog was opened.
+func RenameTaken(name string) flash.Message {
+	return info(fmt.Sprintf("%s already exists, nothing was renamed", layout.EscapeName(name)))
+}
+
+// UnexpectedReply is for a reply that is not what the command can answer.
+func UnexpectedReply(cmd string, v any) flash.Message {
+	return fail(fmt.Sprintf("%s: unexpected reply %v", cmd, layout.EscapeName(fmt.Sprint(v))))
+}
