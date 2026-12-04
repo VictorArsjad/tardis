@@ -32,17 +32,19 @@ func dialogLines(m tea.Model) []string {
 		case in && strings.Contains(l, "└"):
 			return out
 		case in:
-			l = strings.TrimSpace(l)
-			l = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(l, "│"), "│"))
-			// the keys list is drawn on both sides of the box: cut at its border
-			if i := strings.Index(l, "│"); i >= 0 {
-				l = strings.TrimSpace(l[:i])
+			// The keys list is drawn on both sides of the box: its border, the
+			// box's left border, the content, the box's right border, its border.
+			if parts := strings.Split(l, "│"); len(parts) >= 5 {
+				out = append(out, strings.TrimSpace(parts[2]))
 			}
-			out = append(out, l)
 		}
 	}
 	return out
 }
+
+// bodyText is the framed body only: the command bar below it names the keys a
+// write touched.
+func bodyText(m tea.Model) string { return strings.Join(bodyLines(m), "\n") }
 
 func hasDialog(m tea.Model) bool { return strings.Contains(screen(m), "Confirm write") }
 
@@ -132,7 +134,7 @@ func TestEDIT2_DUnlinksTheSelectedKeyAndTheRowGoes(t *testing.T) {
 	if got := cmdsAfter(f, n); !slices.Equal(got, []string{"UNLINK session:9", "INFO", "DBSIZE"}) {
 		t.Errorf("trace = %v", got)
 	}
-	if s := screen(m); strings.Contains(s, "session:9") || !strings.Contains(s, "user:1042") || !strings.Contains(s, "queue") {
+	if s := bodyText(m); strings.Contains(s, "session:9") || !strings.Contains(s, "user:1042") || !strings.Contains(s, "queue") {
 		t.Errorf("rows after the delete:\n%s", s)
 	}
 	n = len(f.Records())
@@ -211,7 +213,7 @@ func TestEDIT6_AnythingElseIsAnErrorAndShowsNoDialog(t *testing.T) {
 		if hasDialog(m) || len(cmdsAfter(f, n)) != 0 {
 			t.Errorf("input %q: dialog %v, sent %v", in, hasDialog(m), cmdsAfter(f, n))
 		}
-		if !strings.Contains(screen(m), "TTL must be a whole number of seconds, 1 or more (empty or -1 removes it)") {
+		if !strings.Contains(screen(m), "TTL must be whole seconds, 1 or more") {
 			t.Errorf("input %q: no error flash:\n%s", in, screen(m))
 		}
 	}
@@ -224,7 +226,7 @@ func TestEDIT6_EscInThePromptCancels(t *testing.T) {
 	if strings.Contains(screen(m), "TTL seconds for") || hasDialog(m) {
 		t.Errorf("the prompt stays:\n%s", screen(m))
 	}
-	m = press(t, m, "j")
+	press(t, m, "j")
 	if len(cmdsAfter(f, n)) != 0 {
 		t.Error("j sent something")
 	}
@@ -263,7 +265,7 @@ func TestEDIT7_RAsksForTheNewNameThenConfirmsRenamenx(t *testing.T) {
 	if got := cmdsAfter(f, n); !slices.Equal(got, want) {
 		t.Errorf("trace = %v, want %v", got, want)
 	}
-	s := screen(m)
+	s := bodyText(m)
 	if strings.Contains(s, "user:1042") || !strings.Contains(s, "user:2000") {
 		t.Errorf("the row is not renamed:\n%s", s)
 	}
@@ -288,7 +290,7 @@ func TestEDIT7_AnExistingTargetOffersRenameWithADataLossWarning(t *testing.T) {
 	if w := writesAfter(f, 0); !slices.Equal(w, []string{"RENAMENX user:1042 session:9", "RENAME user:1042 session:9"}) {
 		t.Errorf("sent: %v", w)
 	}
-	s := screen(m)
+	s := bodyText(m)
 	if strings.Contains(s, "user:1042") || strings.Count(s, "session:9") != 1 {
 		t.Errorf("rows after the overwrite (one session:9, no user:1042):\n%s", s)
 	}
@@ -389,8 +391,8 @@ func TestEDIT_TheKeysActInTheValuePaneOnTheOpenKey(t *testing.T) {
 	if got := cmdsAfter(f, n); len(got) == 0 || got[0] != "PERSIST user:1042" {
 		t.Errorf("sent %v", got)
 	}
-	if !strings.Contains(screen(m), "TTL -1 (none)") {
-		t.Errorf("the value pane title keeps the old TTL:\n%s", screen(m))
+	if !strings.Contains(screen(m), "TTL   -1 (none)") { // a hash has no reader yet: the placeholder shows the TTL
+		t.Errorf("the value pane keeps the old TTL:\n%s", screen(m))
 	}
 	m = press(t, m, "t", "7", "enter")
 	if lines := dialogLines(m); !slices.Contains(lines, "EXPIRE user:1042 7 ?  [y/N]") {
@@ -409,7 +411,7 @@ func TestEDIT2_UnlinkFromTheValuePaneIsNotPossibleButRenameRetitlesIt(t *testing
 	m = press(t, m, "enter", "r")
 	m = press(t, m, strings.Split("renamed", "")...)
 	m = press(t, m, "enter", "y")
-	if s := screen(m); !strings.Contains(s, "renamed  hash") || strings.Contains(s, "user:1042  hash") {
+	if s := screen(m); !strings.Contains(s, "renamed  (hash)") || strings.Contains(s, "user:1042  (hash)") {
 		t.Errorf("the value pane title is not updated:\n%s", s)
 	}
 }
@@ -477,7 +479,7 @@ func TestEDIT1_TheDialogEscapesTheKeyNameAndKeepsTheLongCommandVisible(t *testin
 		t.Errorf("name not escaped: %q", joined)
 	}
 	// wrapped over rows, the whole command is there
-	if got := strings.Count(joined, "x"); got != 100 {
+	if got := strings.Count(strings.ReplaceAll(joined, `\x1b`, ""), "x"); got != 100 {
 		t.Errorf("%d of 100 x visible", got)
 	}
 	n := len(f.Records())

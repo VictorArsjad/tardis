@@ -39,7 +39,7 @@ func TestHELP3_OnlyKeysValidInTheViewAppear(t *testing.T) {
 
 func TestHELP2_HintLineIsGeneratedFromTheTable(t *testing.T) {
 	got := keymap.HintLine(keymap.KeysList, keymap.Ctx{}, 0)
-	want := "j/k move  Enter open  / filter  : command  ? help  :q quit"
+	want := "j/k move  Enter open  / filter  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit"
 	if got != want {
 		t.Errorf("hint line = %q, want %q", got, want)
 	}

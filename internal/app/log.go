@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/layout"
 	"github.com/VictorArsjad/tardis/internal/msg"
@@ -125,11 +126,18 @@ func (logContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 // it is too big for a terminal to accept: then it says so and copies nothing.
 func (m Model) copyCommand(r executor.Record) (Model, tea.Cmd) {
 	q := r.Quoted() // the whole command, password redacted (CMD-6)
-	if len(q) > maxCopyBytes {
-		return m.Show(msg.CopyTooLong(len(q)))
+	return m.copyText(q, msg.CopyTooLong(len(q)))
+}
+
+// copyText copies text with OSC52 and flashes "copied", unless it is over the
+// cap: then it flashes tooLong and copies nothing. The log's `y` and the key
+// actions' `y` share it.
+func (m Model) copyText(text string, tooLong flash.Message) (Model, tea.Cmd) {
+	if len(text) > maxCopyBytes {
+		return m.Show(tooLong)
 	}
 	m, fl := m.Show(msg.Copied())
-	return m, tea.Batch(tea.SetClipboard(q), fl)
+	return m, tea.Batch(tea.SetClipboard(text), fl)
 }
 
 // Rebuild builds the log box from the executor's records at the current

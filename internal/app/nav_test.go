@@ -369,11 +369,11 @@ func TestHELP1_JAndKScrollALongList(t *testing.T) {
 	if strings.Contains(screen(m), "ctrl-c") {
 		t.Fatalf("the list should not fit at 12 rows:\n%s", screen(m))
 	}
-	m = press(t, m, "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j")
+	m = press(t, m, strings.Split(strings.Repeat("j", 24), "")...) // the key actions of ticket 15 made the list longer
 	if !strings.Contains(screen(m), "ctrl-c") {
 		t.Errorf("j did not scroll to the end:\n%s", screen(m))
 	}
-	m = press(t, m, "k", "k", "k", "k", "k", "k", "k", "k", "k", "k", "k", "k", "k", "k")
+	m = press(t, m, strings.Split(strings.Repeat("k", 30), "")...)
 	if strings.Contains(screen(m), "ctrl-c") || !strings.Contains(screen(m), "move selection") {
 		t.Errorf("k did not scroll back:\n%s", screen(m))
 	}

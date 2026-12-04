@@ -86,11 +86,14 @@ type Ctx struct {
 
 // Binding is one shortcut.
 type Binding struct {
-	Key   string   // as shown: "j/k", "Enter", ":db <n>"
-	Label string   // what it does, in the help modal
-	Redis string   // the Redis command(s) it sends, "none" if it sends nothing
-	Hint  string   // short label for the hint bar; empty: not shown there
-	Keys  []string // key names that trigger Action (tea.KeyPressMsg.String)
+	Key   string // as shown: "j/k", "Enter", ":db <n>"
+	Label string // what it does, in the help modal
+	Redis string // the Redis command(s) it sends, "none" if it sends nothing
+	Hint  string // short label for the hint bar; empty: not shown there
+	// HintLow rows are the first to leave a hint bar that is too short, so the
+	// write keys never push ":" and ":q quit" off it.
+	HintLow bool
+	Keys    []string // key names that trigger Action (tea.KeyPressMsg.String)
 	// Action is what Keys trigger. Command is, for a `:` command, its usage
 	// ("db <n>", "q"): it is routed by the `:` prompt, not by Match.
 	Action  Action
@@ -133,17 +136,17 @@ var keysList = []Binding{
 	{Key: "Esc", Label: "clear the filter", Redis: "SCAN 0 COUNT 200", Hint: "clear filter", Keys: []string{"esc"}, Action: ClearFilter, When: filterActive},
 	{Key: "m", Label: "load more", Redis: "SCAN <cursor> …", Keys: []string{"m"}, Action: LoadMore},
 	{Key: "ctrl-r", Label: "refresh", Redis: "SCAN 0 …", Keys: []string{"ctrl+r"}, Action: Refresh},
-	{Key: "d", Label: "delete key", Redis: "UNLINK key", Hint: "delete", Keys: []string{"d"}, Action: Delete, Write: true},
+	{Key: "d", Label: "delete key", Redis: "UNLINK key", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: Delete, Write: true},
 	keyTTL, keyPersist, keyRename, keyCopy,
 }
 
 // The key actions shared by the keys list and the value pane: they act on the
 // selected key and on the open one.
 var (
-	keyTTL     = Binding{Key: "t", Label: "set TTL (empty or -1: remove it)", Redis: "EXPIRE key n / PERSIST key", Hint: "ttl", Keys: []string{"t"}, Action: SetTTL, Write: true}
-	keyPersist = Binding{Key: "p", Label: "remove the TTL", Redis: "PERSIST key", Hint: "persist", Keys: []string{"p"}, Action: Persist, Write: true}
-	keyRename  = Binding{Key: "r", Label: "rename key", Redis: "RENAMENX old new (RENAME old new if it exists, after a warning)", Hint: "rename", Keys: []string{"r"}, Action: Rename, Write: true}
-	keyCopy    = Binding{Key: "y", Label: "copy the key name", Redis: "none", Hint: "copy", Keys: []string{"y"}, Action: CopyKey}
+	keyTTL     = Binding{Key: "t", Label: "set TTL", Redis: "EXPIRE key n / PERSIST key", Hint: "ttl", HintLow: true, Keys: []string{"t"}, Action: SetTTL, Write: true}
+	keyPersist = Binding{Key: "p", Label: "remove the TTL", Redis: "PERSIST key", Hint: "persist", HintLow: true, Keys: []string{"p"}, Action: Persist, Write: true}
+	keyRename  = Binding{Key: "r", Label: "rename key", Redis: "RENAMENX old new / RENAME", Hint: "rename", HintLow: true, Keys: []string{"r"}, Action: Rename, Write: true}
+	keyCopy    = Binding{Key: "y", Label: "copy the key name", Redis: "none", Hint: "copy", HintLow: true, Keys: []string{"y"}, Action: CopyKey}
 )
 
 // valuePane is the value view's table.
@@ -271,7 +274,7 @@ func hintRows(rs []Row) []Row {
 
 // HintLine is the hint bar text: "key label" pairs two spaces apart. When it
 // does not fit width cells, whole entries are dropped from the end, but "?
-// help" always stays. width <= 0 means no limit.
+// help" always stays. Rows marked HintLow go first. width <= 0 means no limit.
 func HintLine(v View, c Ctx, width int) string {
 	rows := hintRows(For(v, c))
 	join := func(rs []Row) string {
@@ -283,10 +286,14 @@ func HintLine(v View, c Ctx, width int) string {
 	}
 	for width > 0 && len([]rune(join(rows))) > width { // keys and labels are single-width text
 		drop := -1
-		for i := len(rows) - 1; i >= 0; i-- {
+		for i := len(rows) - 1; i >= 0 && drop < 0; i-- {
+			if rows[i].HintLow {
+				drop = i
+			}
+		}
+		for i := len(rows) - 1; i >= 0 && drop < 0; i-- {
 			if rows[i].Action != Help {
 				drop = i
-				break
 			}
 		}
 		if drop < 0 {

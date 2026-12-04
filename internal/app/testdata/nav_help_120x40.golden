@@ -8,8 +8,6 @@
 │ user:1043                   list   -1 (none) │                                                                       │
 │ zeta                        string -1 (none) │                                                                       │
 │                                              │                                                                       │
-│                                              │                                                                       │
-│                                              │                                                                       │
 │                         ┌─ Help: keys list ───────────────────────────────────────────────┐                          │
 │                         │ KEY      ACTION                REDIS COMMAND                    │                          │
 │                         │ j/k      move selection        none                             │                          │
@@ -18,6 +16,11 @@
 │                         │ /        filter keys           SCAN 0 MATCH <pattern> COUNT 200 │                          │
 │                         │ m        load more             SCAN <cursor> …                  │                          │
 │                         │ ctrl-r   refresh               SCAN 0 …                         │                          │
+│                         │ d        delete key            UNLINK key                       │                          │
+│                         │ t        set TTL               EXPIRE key n / PERSIST key       │                          │
+│                         │ p        remove the TTL        PERSIST key                      │                          │
+│                         │ r        rename key            RENAMENX old new / RENAME        │                          │
+│                         │ y        copy the key name     none                             │                          │
 │                         │ :        raw command           the command you type             │                          │
 │                         │ :db <n>  switch database       SELECT n                         │                          │
 │                         │ L        command log           none                             │                          │
@@ -32,9 +35,6 @@
 │                                              │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │
-│                                              │                                                                       │
-│                                              │                                                                       │
-│                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  : command  ? help  :q quit                                                             
+ j/k move  Enter open  / filter  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit               
  PING   ✓ 1 item  0.0ms                                                                                                 

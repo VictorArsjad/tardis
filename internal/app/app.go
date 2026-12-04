@@ -69,6 +69,7 @@ type Model struct {
 	selecting bool             // a `:db` SELECT is in flight (command.go)
 	cmd       Prompt           // the `:` prompt (command.go); while open it takes the hint bar's line
 	flt       Prompt           // the `/` filter prompt; it has its own history and shares the hint bar's line
+	ask       askState         // the `t` and `r` input (write.go); it shares the hint bar's line too
 	nav       navStack         // the navigation stack: the keys list, then the open key (nav.go)
 	over      *overlayState    // the open overlay (the help modal), nil when none (help.go)
 	lg        logState         // the command log's hide-auto choice and selection (log.go)
@@ -144,6 +145,12 @@ func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
 		return m.opened(ev)
 	case valueMoreMsg:
 		return m.moved(ev)
+	case wroteMsg:
+		return m.wrote(ev)
+	case ttlReadMsg:
+		return m.ttlRead(ev)
+	case renamedMsg:
+		return m.renameRead(ev)
 	case tea.KeyPressMsg:
 		switch {
 		case ev.String() == "ctrl+c": // the one key outside the keymap: it quits in every state
@@ -151,6 +158,8 @@ func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
 			return m, tea.Quit
 		case m.over != nil: // an overlay's handler owns every other key
 			return m.over.content.Key(m, ev)
+		case m.ask.Active():
+			return m.askKey(ev)
 		case m.cmd.Active(): // the prompt owns every other key while it is open
 			return m.promptKey(ev)
 		case m.flt.Active():
@@ -182,6 +191,8 @@ func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
 	case keymap.Back:
 		m.nav = m.nav.pop()
 		m = m.closeValue()
+	case keymap.Delete, keymap.SetTTL, keymap.Persist, keymap.Rename, keymap.CopyKey:
+		return m.keyAction(a)
 	case keymap.ScrollDown, keymap.ScrollUp, keymap.ScrollTop, keymap.ScrollBottom, keymap.CycleFormat, keymap.ValueMore:
 		return m.valueAct(a)
 	default: // the keys list's own actions
@@ -215,6 +226,9 @@ func (m Model) render() string {
 // hintBar is the line above the command bar: the open prompt, or the hints.
 // The hints come from the keymap, as the help modal's rows do (HELP-2).
 func (m Model) hintBar() string {
+	if m.ask.Active() {
+		return m.ask.View()
+	}
 	if m.cmd.Active() {
 		return m.cmd.View()
 	}
