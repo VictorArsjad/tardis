@@ -2,15 +2,14 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
+	"github.com/VictorArsjad/tardis/internal/msg"
 )
 
 // internalCommands are the words reserved for tardis (RAW-4), from the keymap's
@@ -22,9 +21,6 @@ type selectedMsg struct {
 	db  int
 	err error
 }
-
-// selectingText is the flash for a `:db` typed while a SELECT is in flight.
-const selectingText = "SELECT in progress"
 
 // completeCommand is the `:` prompt's Tab hook: command names first, then, after
 // `:db `, the databases that hold keys (the latest INFO) and the current one
@@ -78,21 +74,21 @@ func (m Model) runCommand(line string) (Model, tea.Cmd) {
 		return m.selectDB(words[1:])
 	}
 	// Reserved for raw commands (RAW-4, ticket 18).
-	return m.Flash(flash.Info, "not implemented yet")
+	return m.Show(msg.NotImplemented())
 }
 
 // selectDB starts `:db <n>`: Redis answers in selectedMsg, and only then does
 // the model change database.
 func (m Model) selectDB(args []string) (Model, tea.Cmd) {
 	if len(args) != 1 {
-		return m.Flash(flash.Error, "usage: :db <n>")
+		return m.Show(msg.DBUsage())
 	}
 	n, err := strconv.Atoi(args[0])
 	if err != nil || n < 0 {
-		return m.Flash(flash.Error, fmt.Sprintf("%q is not a database number", args[0]))
+		return m.Show(msg.NotADatabase(args[0]))
 	}
 	if m.selecting {
-		return m.Flash(flash.Info, selectingText)
+		return m.Show(msg.SelectInProgress())
 	}
 	m.selecting = true
 	return m, func() tea.Msg {
@@ -102,12 +98,12 @@ func (m Model) selectDB(args []string) (Model, tea.Cmd) {
 
 // selected applies the SELECT reply: on success the keyspace reloads from
 // cursor 0 and the header counts are refreshed; on error nothing changes.
-func (m Model) selected(msg selectedMsg) (Model, tea.Cmd) {
+func (m Model) selected(rep selectedMsg) (Model, tea.Cmd) {
 	m.selecting = false
-	if msg.err != nil {
-		return m.Flash(flash.Error, "SELECT failed: "+msg.err.Error())
+	if rep.err != nil {
+		return m.Show(msg.SelectFailed(rep.err))
 	}
-	m.db = msg.db
+	m.db = rep.db
 	m.nav = newNav() // the open key belongs to the old database
 	m = m.closeValue()
 	var load tea.Cmd

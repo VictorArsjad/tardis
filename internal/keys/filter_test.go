@@ -292,7 +292,7 @@ func TestKEYS11_LatePageOfAnOlderFilterShowsNeitherPinNorFlash(t *testing.T) {
 
 func TestKEYS9_CapStillAppliesWithAFilter(t *testing.T) {
 	_, fl := cappedWith(t, "k*")
-	if len(fl) != 1 || fl[0].Level != flash.Warn || fl[0].Text != keys.CappedText {
+	if len(fl) != 1 || fl[0].Level != flash.Warn || fl[0].Text != "list capped, narrow your filter" {
 		t.Errorf("flashes = %v", fl)
 	}
 }
@@ -320,7 +320,7 @@ func cappedWith(t *testing.T, filter string) (keys.Model, []flash.Message) {
 
 func TestKEYS9_PinCountsTowardTheCapAndIsListedOnce(t *testing.T) {
 	m, fl := cappedWith(t, "k5")
-	if len(fl) != 1 || fl[0].Text != keys.CappedText {
+	if len(fl) != 1 || fl[0].Text != "list capped, narrow your filter" {
 		t.Errorf("flashes = %v", fl)
 	}
 	rows := strings.Split(text(m), "\n")

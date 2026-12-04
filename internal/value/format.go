@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/VictorArsjad/tardis/internal/keys"
+	"github.com/VictorArsjad/tardis/internal/msg"
 )
 
 // Format is how bytes are shown. It is not the value's encoding: nothing here
@@ -99,8 +99,8 @@ func isJSONContainer(b []byte) bool {
 
 // Notes Render returns when it shows the text although JSON was asked for.
 const (
-	NoteNotJSON  = "not valid JSON"
-	NoteTooBig   = "JSON too deep/large to pretty-print"
+	NoteNotJSON  = msg.NotJSONNote
+	NoteTooBig   = msg.TooBigNote
 	maxJSONDepth = 64
 	maxJSONOut   = 1 << 20
 )
@@ -132,7 +132,7 @@ func Render(b []byte, f Format, base int64) (lines []string, note string) {
 // view needs it as much as the text view.
 func escapeLines(lines []string) []string {
 	for i, l := range lines {
-		lines[i] = keys.EscapeName(l)
+		lines[i] = msg.EscapeName(l)
 	}
 	return lines
 }

@@ -2,13 +2,12 @@ package keys
 
 import (
 	"context"
-	"fmt"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
-	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
+	"github.com/VictorArsjad/tardis/internal/msg"
 )
 
 const (
@@ -22,19 +21,11 @@ const (
 	unsupportedLabel = "unsupported type"
 )
 
-// CappedText is the flash shown when the list reaches MaxKeys.
-const CappedText = "list capped, narrow your filter"
-
 // supported are the data types tardis can open (VIEW-1..8).
 var supported = map[string]bool{"string": true, "hash": true, "list": true, "set": true, "zset": true, "stream": true}
 
 // Supported reports whether tardis can open a key of type typ.
 func Supported(typ string) bool { return supported[typ] }
-
-// UnsupportedText is the flash for a key tardis cannot open (KEYS-7).
-func UnsupportedText(name string) string {
-	return fmt.Sprintf("%s has an unsupported type; tardis cannot open it", EscapeName(name))
-}
 
 // PageMsg is the result of loading one page.
 type PageMsg struct {
@@ -183,8 +174,8 @@ func (m Model) Stop() {
 
 // notify asks the root model to show a flash (HELP-5): it owns the queue, and
 // this package never draws one.
-func notify(l flash.Level, text string) tea.Cmd {
-	return func() tea.Msg { return flash.Message{Level: l, Text: text} }
+func notify(f msg.Flash) tea.Cmd {
+	return func() tea.Msg { return f.Message() }
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -205,7 +196,7 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	if p.err != nil {
-		return m, notify(flash.Error, p.err.Error())
+		return m, notify(msg.ScanFailed(p.err))
 	}
 	var flashes []tea.Cmd
 	switch p.exact.kind {
@@ -213,9 +204,9 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 		m.seen[p.exact.it.name] = struct{}{}
 		m.scan.add(p.exact.it)
 	case exactMissing:
-		flashes = append(flashes, notify(flash.Info, fmt.Sprintf("key %s does not exist (EXISTS → 0)", EscapeName(p.exact.it.name))))
+		flashes = append(flashes, notify(msg.KeyMissing(p.exact.it.name)))
 	case exactWrongType:
-		flashes = append(flashes, notify(flash.Info, fmt.Sprintf("key %s exists but is a %s", EscapeName(p.exact.it.name), p.exact.it.typ)))
+		flashes = append(flashes, notify(msg.KeyWrongType(p.exact.it.name, p.exact.it.typ)))
 	}
 	for _, it := range p.items {
 		if _, dup := m.seen[it.name]; dup {
@@ -231,10 +222,10 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 	m.done = p.cursor == "0"
 	switch {
 	case p.sparse:
-		flashes = append(flashes, notify(flash.Info, "no keys in this stretch, press m"))
+		flashes = append(flashes, notify(msg.SparseStretch()))
 	case !m.done && len(m.items) >= MaxKeys:
 		m.capped = true
-		flashes = append(flashes, notify(flash.Warn, CappedText))
+		flashes = append(flashes, notify(msg.CappedFlash()))
 	}
 	return m, tea.Batch(flashes...)
 }
@@ -257,7 +248,7 @@ func (m Model) Open() (e Entry, ok bool, cmd tea.Cmd) {
 	case !has:
 		return Entry{}, false, nil
 	case it.unsupported:
-		return Entry{}, false, notify(flash.Info, UnsupportedText(it.name))
+		return Entry{}, false, notify(msg.Unsupported(it.name))
 	}
 	return Entry{it.name, it.typ, it.ttl, it.ttlKnown}, true, nil
 }
@@ -285,7 +276,7 @@ func (m Model) Act(a keymap.Action) (Model, tea.Cmd) {
 	case keymap.LoadMore:
 		switch {
 		case m.capped:
-			return m, notify(flash.Warn, CappedText)
+			return m, notify(msg.CappedFlash())
 		case m.loading || m.done:
 			return m, nil
 		}

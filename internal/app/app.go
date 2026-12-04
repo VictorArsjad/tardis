@@ -4,7 +4,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/keys"
+	"github.com/VictorArsjad/tardis/internal/msg"
 )
 
 // Fallback size used until the terminal reports one (TERM unset or dumb).
@@ -229,22 +229,11 @@ func (m Model) commandBar() string {
 		return ""
 	}
 	r := m.last
-	if r.Refused() {
-		return fmt.Sprintf("%s   ✗ refused: %s", keys.EscapeName(r.Display()), keys.EscapeName(r.Err()))
+	switch {
+	case r.Refused():
+		return msg.CmdRefused(r.Display(), r.Err())
+	case !r.OK():
+		return msg.CmdFailed(r.Display(), r.Err(), r.Latency)
 	}
-	if !r.OK() {
-		return fmt.Sprintf("%s   ✗ %s  %s", keys.EscapeName(r.Display()), keys.EscapeName(r.Err()), latency(r.Latency))
-	}
-	noun := "items"
-	if r.Items == 1 {
-		noun = "item"
-	}
-	return fmt.Sprintf("%s   ✓ %d %s  %s", keys.EscapeName(r.Display()), r.Items, noun, latency(r.Latency))
-}
-
-func latency(d time.Duration) string {
-	if d >= time.Second {
-		return fmt.Sprintf("%.2fs", d.Seconds())
-	}
-	return fmt.Sprintf("%.1fms", float64(d)/float64(time.Millisecond))
+	return msg.CmdOK(r.Display(), r.Items, r.Latency)
 }

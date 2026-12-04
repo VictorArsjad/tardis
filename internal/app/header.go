@@ -13,6 +13,7 @@ import (
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/header"
 	"github.com/VictorArsjad/tardis/internal/layout"
+	"github.com/VictorArsjad/tardis/internal/msg"
 )
 
 // refreshEvery is the header refresh period (HEAD-2). It is a tea.Tick that
@@ -59,6 +60,10 @@ func (m Model) nextRefresh() tea.Cmd {
 	return m.opts.Clock.Tick(refreshEvery, func(t time.Time) tea.Msg { return refreshTickMsg(t) })
 }
 
+// Show returns the model with f queued for the frame's top border; every
+// message comes from package msg, which fixes its level.
+func (m Model) Show(f msg.Flash) (Model, tea.Cmd) { return m.Flash(f.Level, f.Text) }
+
 // Flash returns the model with a message queued for the frame's top border
 // (HELP-5). The command is the repaint tick, and only when the queue was empty:
 // while it is not, a tick chain is already running and re-arms itself on
@@ -82,8 +87,8 @@ func (m Model) flashRepaint() tea.Cmd {
 }
 
 // updateHeader handles the header's own messages; ok is false for any other.
-func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
-	switch msg := msg.(type) {
+func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
+	switch msg := in.(type) {
 	case refreshTickMsg:
 		if m.dialogOpen() {
 			return m, m.nextRefresh(), true
@@ -102,7 +107,7 @@ func (m Model) updateHeader(msg tea.Msg) (Model, tea.Cmd, bool) {
 		var cmds []tea.Cmd
 		if err != nil {
 			var c tea.Cmd
-			m, c = m.Flash(flash.Warn, err.Error())
+			m, c = m.Show(refreshFailed(err))
 			cmds = append(cmds, c)
 		}
 		return m, tea.Batch(cmds...), true
@@ -176,3 +181,7 @@ func lineCount(s string) int {
 	}
 	return strings.Count(s, "\n") + 1
 }
+
+// refreshFailed is msg.RefreshFailed, reachable from updateHeader where the
+// message variable hides the package.
+func refreshFailed(err error) msg.Flash { return msg.RefreshFailed(err) }
