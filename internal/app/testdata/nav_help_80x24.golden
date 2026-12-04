@@ -6,7 +6,7 @@
 │ alph│ KEY      ACTION                REDIS COMMAND                    │none) │
 │ user│ j/k      move selection        none                             │ (2h) │
 │ user│ g/G      jump to top / bottom  none                             │none) │
-│ zeta│ Enter    open key              none yet                         │none) │
+│ zeta│ Enter    open key              TYPE, TTL, STRLEN, GET/GETRANGE  │none) │
 │     │ /        filter keys           SCAN 0 MATCH <pattern> COUNT 200 │      │
 │     │ m        load more             SCAN <cursor> …                  │      │
 │     │ ctrl-r   refresh               SCAN 0 …                         │      │

@@ -15,6 +15,8 @@ type View int
 const (
 	KeysList View = iota
 	ValuePane
+	// Log is the command log's view: only its own table applies in it.
+	Log
 )
 
 func (v View) String() string {
@@ -45,6 +47,18 @@ const (
 	Back
 	Command // open the `:` prompt
 	Help
+	// The value pane's own actions: its keys scroll the value, not the list.
+	ScrollDown
+	ScrollUp
+	ScrollTop
+	ScrollBottom
+	CycleFormat // f: text → json → hex, a view only
+	ValueMore   // m: the next window of a large value
+	// The command log's actions (log.go has its table).
+	ShowLog // open the command log (global)
+	ToggleAuto
+	Copy
+	CloseLog
 )
 
 // Ctx is the mode and the session facts a binding may depend on (HELP-3).
@@ -101,7 +115,7 @@ var keysList = []Binding{
 	{Key: "j/k", Label: "move selection", Redis: "none", Keys: []string{"k", "up"}, Action: MoveUp, Unlisted: true},
 	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"g"}, Action: Top},
 	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"G"}, Action: Bottom, Unlisted: true},
-	{Key: "Enter", Label: "open key", Redis: "none yet", Hint: "open", Keys: []string{"enter"}, Action: Open},
+	{Key: "Enter", Label: "open key", Redis: "TYPE, TTL, STRLEN, GET/GETRANGE", Hint: "open", Keys: []string{"enter"}, Action: Open},
 	{Key: "/", Label: "filter keys", Redis: "SCAN 0 MATCH <pattern> COUNT 200", Hint: "filter", Keys: []string{"/"}, Action: Filter},
 	{Key: "Esc", Label: "clear the filter", Redis: "SCAN 0 COUNT 200", Hint: "clear filter", Keys: []string{"esc"}, Action: ClearFilter, When: filterActive},
 	{Key: "m", Label: "load more", Redis: "SCAN <cursor> …", Keys: []string{"m"}, Action: LoadMore},
@@ -110,6 +124,12 @@ var keysList = []Binding{
 
 // valuePane is the value view's table.
 var valuePane = []Binding{
+	{Key: "j/k", Label: "scroll", Redis: "none", Hint: "scroll", Keys: []string{"j", "down"}, Action: ScrollDown},
+	{Key: "j/k", Label: "scroll", Redis: "none", Keys: []string{"k", "up"}, Action: ScrollUp, Unlisted: true},
+	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"g"}, Action: ScrollTop},
+	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"G"}, Action: ScrollBottom, Unlisted: true},
+	{Key: "f", Label: "cycle format (text, json, hex)", Redis: "none", Hint: "format", Keys: []string{"f"}, Action: CycleFormat},
+	{Key: "m", Label: "load more: next 64 KB of a large string", Redis: "GETRANGE key <start> <end>", Hint: "more", Keys: []string{"m"}, Action: ValueMore},
 	{Key: "Esc", Label: "back to the keys list", Redis: "none", Hint: "back", Keys: []string{"esc"}, Action: Back},
 }
 

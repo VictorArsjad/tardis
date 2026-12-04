@@ -64,6 +64,10 @@ func TestAC19_NarrowEnterReplacesTheListWithTheValuePaneAndEscComesBack(t *testi
 	m = press(t, m, "j") // user:1042
 	n := len(f.Records())
 	m = press(t, m, "enter")
+	if got := strings.Join(cmdsAfter(f, n), " | "); got != "TYPE user:1042 | TTL user:1042" {
+		t.Errorf("Enter on a hash sent %s: the row may be stale, so TYPE and TTL are read again", got)
+	}
+	n = len(f.Records())
 	out := screen(m)
 	if strings.Contains(out, "KEY ") || strings.Contains(out, "alpha") {
 		t.Errorf("the keys list is still showing:\n%s", out)
@@ -84,7 +88,7 @@ func TestAC19_NarrowEnterReplacesTheListWithTheValuePaneAndEscComesBack(t *testi
 		t.Errorf("list not back:\n%s", screen(m))
 	}
 	if got := cmdsAfter(f, n); len(got) != 0 {
-		t.Errorf("Enter and Esc sent %v", got)
+		t.Errorf("Esc sent %v", got)
 	}
 }
 
@@ -110,8 +114,8 @@ func TestAC19_WideEnterOpensInTheRightPaneAndEscMovesFocusBack(t *testing.T) {
 	m, f := startKeys(t, navDB())
 	m = resizeTo(t, m, 120, 30)
 	m = press(t, m, "j")
-	n := len(f.Records())
 	m = press(t, m, "enter")
+	n := len(f.Records())
 	out := screen(m)
 	if rowWith(out, "alpha") == "" {
 		t.Errorf("the list must stay on screen:\n%s", out)
@@ -168,7 +172,7 @@ func TestAC19_DbSwitchLeavesTheValuePane(t *testing.T) {
 	m, f := startKeys(t, navDB())
 	selectOK(f)
 	m = press(t, m, "enter")
-	if !strings.Contains(screen(m), "TYPE  string") {
+	if top, _ := borders(m); !strings.HasPrefix(top, "╭─ alpha  string") {
 		t.Fatal("value pane did not open")
 	}
 	m = press(t, m, ":", "d", "b", " ", "1", "enter")
@@ -198,7 +202,7 @@ func TestHELP4_NarrowValuePaneShowsOnlyItsOwnTitleAndTheFlash(t *testing.T) {
 		t.Errorf("border = %q", top)
 	}
 	m = press(t, m, "esc", "j", "j", "j", "enter") // zeta is a string: opens
-	if top, _ := borders(m); !strings.HasPrefix(top, "╭─ zeta  (string)") {
+	if top, _ := borders(m); !strings.HasPrefix(top, "╭─ zeta  string  STRLEN 0") {
 		t.Errorf("border = %q", top)
 	}
 }

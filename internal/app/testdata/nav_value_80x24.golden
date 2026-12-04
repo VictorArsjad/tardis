@@ -20,5 +20,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- Esc back  : command  ? help  :q quit
- PING   ✓ 1 item  0.0ms
+ j/k scroll  f format  m more  Esc back  : command  ? help  :q quit
+ TTL user:1042   ✓ 1 item  0.0ms

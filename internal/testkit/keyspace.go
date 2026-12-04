@@ -17,7 +17,10 @@ type Keyspace struct {
 	Types map[string]string // default "string"; "none" is what TYPE says of a gone key
 	TTLs  map[string]int64  // default -1
 	HLL   map[string]bool   // string keys that hold a HyperLogLog
-	Dups  bool              // every page repeats the previous page's last key
+	// Values are the bytes of string keys, for GET, STRLEN and GETRANGE. A key
+	// without an entry here keeps GETRANGE's older canned answer ("abc").
+	Values map[string]string
+	Dups   bool // every page repeats the previous page's last key
 }
 
 // TypeOf is the type TYPE answers for name.
@@ -47,11 +50,45 @@ func (k *Keyspace) Install(f *executor.Fake) {
 		return executor.Reply{Value: int64(-1)}
 	})
 	f.ScriptFunc("GETRANGE", func(args []any) executor.Reply {
-		if k.HLL[fmt.Sprint(args[1])] {
+		name := fmt.Sprint(args[1])
+		if v, ok := k.Values[name]; ok {
+			start, _ := strconv.Atoi(fmt.Sprint(args[2]))
+			end, _ := strconv.Atoi(fmt.Sprint(args[3]))
+			return executor.Reply{Value: getRange(v, start, end)}
+		}
+		if k.HLL[name] {
 			return executor.Reply{Value: "HYLL"}
 		}
 		return executor.Reply{Value: "abc"}
 	})
+	// A string key with no entry in Values is the empty string (GET "", STRLEN 0).
+	f.ScriptFunc("GET", func(args []any) executor.Reply {
+		name := fmt.Sprint(args[1])
+		if k.TypeOf(name) == "none" {
+			return executor.Reply{} // nil bulk reply
+		}
+		return executor.Reply{Value: k.Values[name]}
+	})
+	f.ScriptFunc("STRLEN", func(args []any) executor.Reply {
+		return executor.Reply{Value: int64(len(k.Values[fmt.Sprint(args[1])]))}
+	})
+}
+
+// getRange is GETRANGE's slice: start and end are inclusive, negative ones
+// count from the end, and both are clamped to the string.
+func getRange(s string, start, end int) string {
+	n := len(s)
+	if start < 0 {
+		start = max(0, n+start)
+	}
+	if end < 0 {
+		end = n + end
+	}
+	end = min(end, n-1)
+	if n == 0 || start > end {
+		return ""
+	}
+	return s[start : end+1]
 }
 
 // scan answers SCAN cursor [MATCH p] [COUNT n] [TYPE t]: the cursor is an

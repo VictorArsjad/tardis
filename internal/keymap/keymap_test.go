@@ -1,6 +1,7 @@
 package keymap_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,7 +21,8 @@ func keysOf(rs []keymap.Row) []string {
 func TestHELP3_OnlyKeysValidInTheViewAppear(t *testing.T) {
 	keysList := strings.Join(keysOf(keymap.For(keymap.KeysList, keymap.Ctx{})), " ")
 	value := strings.Join(keysOf(keymap.For(keymap.ValuePane, keymap.Ctx{})), " ")
-	if !strings.Contains(keysList, "/") || strings.Contains(value, "/") {
+	hasSlash := func(s string) bool { return slices.Contains(strings.Fields(s), "/") }
+	if !hasSlash(keysList) || hasSlash(value) {
 		t.Errorf("`/` is a keys-list key: list %q value %q", keysList, value)
 	}
 	if !strings.Contains(value, "Esc") || !strings.Contains(keysList, "?") || !strings.Contains(value, "?") {
@@ -73,7 +75,13 @@ func TestHELP2_MatchFindsTheActionOfAKeyInItsView(t *testing.T) {
 		{keymap.KeysList, keymap.Ctx{Filter: true}, "esc", keymap.ClearFilter, true},
 		{keymap.ValuePane, keymap.Ctx{}, "esc", keymap.Back, true},
 		{keymap.ValuePane, keymap.Ctx{}, "/", keymap.None, false},
-		{keymap.ValuePane, keymap.Ctx{}, "j", keymap.None, false},
+		{keymap.ValuePane, keymap.Ctx{}, "j", keymap.ScrollDown, true},
+		{keymap.ValuePane, keymap.Ctx{}, "k", keymap.ScrollUp, true},
+		{keymap.ValuePane, keymap.Ctx{}, "g", keymap.ScrollTop, true},
+		{keymap.ValuePane, keymap.Ctx{}, "G", keymap.ScrollBottom, true},
+		{keymap.ValuePane, keymap.Ctx{}, "f", keymap.CycleFormat, true},
+		{keymap.ValuePane, keymap.Ctx{}, "m", keymap.ValueMore, true},
+		{keymap.KeysList, keymap.Ctx{}, "f", keymap.None, false},
 		{keymap.KeysList, keymap.Ctx{}, "x", keymap.None, false},
 	} {
 		got, ok := keymap.Match(tc.v, tc.c, tc.key)

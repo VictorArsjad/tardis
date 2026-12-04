@@ -109,6 +109,7 @@ func (m Model) selected(msg selectedMsg) (Model, tea.Cmd) {
 	}
 	m.db = msg.db
 	m.nav = newNav() // the open key belongs to the old database
+	m = m.closeValue()
 	var load tea.Cmd
 	m.keys, load = m.keys.Restart()
 	return m, tea.Batch(load, m.refresh())

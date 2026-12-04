@@ -1,0 +1,98 @@
+// Package value reads a key's value for the value pane and turns it into
+// screen lines. The readers check size first and never ask for more than one
+// page of a large value (VIEW-1, VIEW-2, ADR-0003); the formats are view-only
+// (VIEW-11). It knows nothing of Bubble Tea.
+//
+// The pane talks to a Window, whatever the key's type: a string's window is a
+// range of bytes, a hash's will be a SCAN cursor and its fields. A new type
+// adds one reader to Open's switch and one Window implementation.
+package value
+
+import (
+	"context"
+	"errors"
+
+	"github.com/VictorArsjad/tardis/internal/executor"
+)
+
+// PageSize is the largest string read in one go, and the size of every window
+// of a larger one (VIEW-2, VIEW-3).
+const PageSize = 64 << 10
+
+// Info is what TYPE and TTL say of a key, as of the moment they were sent.
+type Info struct {
+	Type string // "none" when the key does not exist
+	TTL  int64  // seconds; -1 for none
+}
+
+// Gone reports that the key does not exist (any more).
+func (i Info) Gone() bool { return i.Type == "none" }
+
+// Probe sends TYPE and TTL in one pipeline. The list row may be stale, so the
+// value pane asks again before it reads anything.
+func Probe(ctx context.Context, exec executor.Executor, key string) (Info, error) {
+	res := exec.Pipeline(ctx, []executor.Cmd{{Args: []any{"TYPE", key}}, {Args: []any{"TTL", key}}})
+	for _, r := range res {
+		if r.Err != nil {
+			return Info{}, r.Err
+		}
+	}
+	typ, _ := res[0].Value.(string)
+	ttl, _ := res[1].Value.(int64)
+	return Info{Type: typ, TTL: ttl}, nil
+}
+
+// Window is what the value pane shows of a key: all of its value, or one page.
+// A Window is immutable; Next returns the following one.
+type Window interface {
+	// Title is the size part of the pane title: "STRLEN 42", or for a page
+	// "GETRANGE 0-65535 of 104857600".
+	Title() string
+	// Empty reports that there is nothing to show.
+	Empty() bool
+	// Detect is the format the window opens in (VIEW-10).
+	Detect() Format
+	// Lines is the window in format f, not yet wrapped; note is set when f
+	// could not be honoured (see Render).
+	Lines(f Format) (lines []string, note string)
+	// More reports whether a page follows.
+	More() bool
+	// Next reads the following page, which replaces this one: memory stays
+	// flat however long the value is. At the end it returns ErrEnd (with the
+	// window as it now knows it).
+	Next(ctx context.Context, exec executor.Executor, key string) (Window, error)
+}
+
+// Opened is a key as the value pane opens it.
+type Opened struct {
+	Info Info
+	// Window is nil when the key is gone, and for a type whose reader is not
+	// written yet (the pane shows a placeholder).
+	Window Window
+}
+
+// Open probes the key and reads its first window. A key that does not exist,
+// or vanishes between the probe and the read, comes back with Info.Gone().
+func Open(ctx context.Context, exec executor.Executor, key string) (Opened, error) {
+	info, err := Probe(ctx, exec, key)
+	if err != nil || info.Gone() {
+		return Opened{Info: info}, err
+	}
+	var w Window
+	switch info.Type {
+	case "string":
+		w, err = openString(ctx, exec, key)
+	default:
+		return Opened{Info: info}, nil
+	}
+	if errors.Is(err, errVanished) {
+		return Opened{Info: Info{Type: "none"}}, nil
+	}
+	return Opened{Info: info, Window: w}, err
+}
+
+// errVanished is what a reader returns when the key is gone after the probe.
+var errVanished = errors.New("key vanished")
+
+// ErrEnd is what Next returns when no bytes follow.
+var ErrEnd = errors.New("end of value")

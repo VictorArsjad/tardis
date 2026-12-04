@@ -1,0 +1,40 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204
+ Version: Redis 7.4.1           Memory:  1.00M
+ Role:    master                Clients: 3
+╭─ KEYS  db0 ──────────────────────────────────┬─ session:9a1f  string  STRLEN 91  TTL 3412 (56m52s)  fmt json ────────╮
+│ KEY                     TYPE   TTL           │ {                                                                     │
+│ session:9a1f            string 3412 (56m52s) │   "user_id": 1042,                                                    │
+│                                              │   "roles": [                                                          │
+│                                              │     "admin",                                                          │
+│                                              │     "billing"                                                         │
+│                                              │   ],                                                                  │
+│                                              │   "csrf": "b7f3",                                                     │
+│                                              │   "created": "2024-11-18T09:12:00Z"                                   │
+│                                              │ }                                                                     │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
+ j/k scroll  f format  m more  Esc back  : command  ? help  :q quit
+ GET session:9a1f   ✓ 1 item  0.0ms

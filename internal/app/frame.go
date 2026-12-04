@@ -114,7 +114,13 @@ func (m Model) topBorder(lay screenLayout) string {
 		}
 		return layout.SplitTopBorder(m.w, lay.keysW, borderFG.Render, keysTitles, append([]string{title}, flashed...))
 	case lay.focus == focusValue:
-		return layout.TopBorder(m.w, borderFG.Render, append(append([]string{m.valueTitle(lay)}, scanning...), flashed...)...)
+		// The value title is the long one (type, size, TTL, format): cut it so
+		// the flash keeps its room, up to half the screen.
+		title := m.valueTitle(lay)
+		if flashW > 0 {
+			title = ansi.Truncate(title, max(1, m.w-10-min(flashW, m.w/2)), "…")
+		}
+		return layout.TopBorder(m.w, borderFG.Render, append(append([]string{title}, scanning...), flashed...)...)
 	}
 	return layout.TopBorder(m.w, borderFG.Render, append(keysTitles, flashed...)...)
 }
