@@ -19,6 +19,10 @@ import (
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
 
+// ErrCluster means the node is part of a Redis Cluster (CONN-8, ADR-0002). Dial
+// returns it bare, with no executor, so the caller tests it with errors.Is.
+var ErrCluster = errors.New("redis cluster node: cluster is not supported in v1")
+
 // Options builds the go-redis options for cfg. DB goes in the options so every
 // pooled connection selects it, not only the first.
 func Options(cfg config.Config) (*redis.Options, error) {
@@ -69,17 +73,60 @@ func Dial(ctx context.Context, cfg config.Config) (*executor.Redis, error) {
 	}
 	ex := executor.NewRedis(redis.NewClient(opts))
 	ex.SetSecret(cfg.Password)
-	cmds := []executor.Cmd{{Args: []any{"PING"}, Auto: true}}
-	if cfg.DB != 0 {
-		cmds = append(cmds, executor.Cmd{Args: []any{"SELECT", cfg.DB}, Auto: true})
+	if res := ex.Do(ctx, executor.Cmd{Args: []any{"PING"}, Auto: true}); res.Err != nil {
+		return nil, fail(ex, cfg, res)
 	}
-	for _, c := range cmds {
-		if res := ex.Do(ctx, c); res.Err != nil {
-			ex.Close()
-			return nil, fmt.Errorf("cannot connect to %s: %s", cfg.Addr(), describe(res, cfg.TLS))
+	// CONN-8, A7: a cluster node is refused before SELECT, which it does not
+	// take. A server that hides INFO (some managed services) is not refused for
+	// it; only a failed connection is, and a MOVED reply is a cluster too.
+	info := ex.Do(ctx, executor.Cmd{Args: []any{"INFO", "cluster"}, Auto: true})
+	if isMoved(info) || clusterEnabled(info) {
+		ex.Close()
+		return nil, ErrCluster
+	}
+	if info.Err != nil && !serverReplied(info.Err) {
+		return nil, fail(ex, cfg, info)
+	}
+	if cfg.DB != 0 {
+		if res := ex.Do(ctx, executor.Cmd{Args: []any{"SELECT", cfg.DB}, Auto: true}); res.Err != nil {
+			return nil, fail(ex, cfg, res)
 		}
 	}
 	return ex, nil
+}
+
+// fail closes ex and returns the one-line error for a failed connect command.
+// A cluster's refusal (MOVED, or SELECT n in cluster mode) is ErrCluster.
+func fail(ex *executor.Redis, cfg config.Config, res executor.Result) error {
+	ex.Close()
+	if isMoved(res) || strings.Contains(res.Record.Err(), "not allowed in cluster mode") {
+		return ErrCluster
+	}
+	return fmt.Errorf("cannot connect to %s: %s", cfg.Addr(), describe(res, cfg.TLS))
+}
+
+// isMoved reports a MOVED reply: Redis Cluster's answer to a key or command it
+// does not own.
+func isMoved(res executor.Result) bool {
+	return strings.HasPrefix(res.Record.Err(), "MOVED ")
+}
+
+// clusterEnabled reads the reply of INFO cluster for cluster_enabled:1.
+func clusterEnabled(res executor.Result) bool {
+	s, _ := res.Value.(string)
+	for _, line := range strings.Split(s, "\n") {
+		if strings.TrimSpace(line) == "cluster_enabled:1" {
+			return true
+		}
+	}
+	return false
+}
+
+// serverReplied is true when Redis answered with an error (an unknown command,
+// a missing ACL permission), as opposed to the connection failing.
+func serverReplied(err error) bool {
+	var se redis.Error
+	return errors.As(err, &se)
 }
 
 // describe names the cause (refused, timeout, auth, TLS) on a single line. It

@@ -4,10 +4,10 @@
 
 **Blocked by:** 02 (Regression gate: make check and CI), 03 (Connection config)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Detected from `cluster_enabled:1` in `INFO`, or from a `MOVED` reply (CONN-8, ADR-0002).
-- [ ] No keyspace is loaded or shown.
-- [ ] Any key exits with a non-zero code.
-- [ ] Integration test against the cluster-mode node (AC-3).
-- [ ] `make check` passes.
+- [x] Detected from `cluster_enabled:1` in `INFO cluster`, or from a `MOVED` reply (CONN-8, ADR-0002). A refused `SELECT n` in cluster mode counts too.
+- [x] No keyspace is loaded or shown.
+- [x] Any key exits with a non-zero code (1, the connection-failure code).
+- [x] Integration test against the cluster-mode node (AC-3).
+- [x] `make check` passes.
