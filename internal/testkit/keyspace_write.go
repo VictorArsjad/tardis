@@ -94,6 +94,7 @@ func (k *Keyspace) forget(name string) {
 	delete(k.Sets, name)
 	delete(k.Lists, name)
 	delete(k.ZSets, name)
+	delete(k.Streams, name)
 }
 
 func (k *Keyspace) setType(name, typ string) {
@@ -122,6 +123,7 @@ func (k *Keyspace) move(from, to string) {
 	set, hasSet := k.Sets[from]
 	list, hasList := k.Lists[from]
 	zset, hasZSet := k.ZSets[from]
+	stream, hasStream := k.Streams[from]
 	existed := k.has(to)
 	k.remove(from)
 	k.forget(to)
@@ -154,6 +156,9 @@ func (k *Keyspace) move(from, to string) {
 	}
 	if hasZSet {
 		k.ZSets[to] = zset
+	}
+	if hasStream {
+		k.Streams[to] = stream
 	}
 }
 
