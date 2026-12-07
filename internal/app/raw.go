@@ -2,11 +2,9 @@ package app
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -15,6 +13,7 @@ import (
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/guard"
 	"github.com/VictorArsjad/tardis/internal/keymap"
+	"github.com/VictorArsjad/tardis/internal/layout"
 	"github.com/VictorArsjad/tardis/internal/msg"
 	"github.com/VictorArsjad/tardis/internal/overlay"
 	"github.com/VictorArsjad/tardis/internal/raw"
@@ -25,8 +24,9 @@ import (
 // that is not an internal command lands here (RAW-4). What may be sent is
 // guard.Classify's decision; this file only acts on the verdict.
 
-// Limits on what the pane keeps: the oldest exchanges are dropped first, but
-// the newest always stays.
+// Limits on what the pane keeps: the oldest exchanges are dropped first. The
+// byte cap is soft: the newest exchange always stays, so one reply of up to
+// 1,000 items of 4 KB each can take the pane over it until the next exchange.
 const (
 	maxExchanges = 200
 	maxRawBytes  = 1 << 20
@@ -77,19 +77,17 @@ func (m Model) runRaw(line string) (Model, tea.Cmd) {
 	if len(args) == 0 {
 		return m, nil
 	}
-	any := make([]any, len(args))
-	for i, a := range args {
-		any[i] = a
+	if executor.Redacts(args) {
+		m.cmd = m.cmd.Forget() // the log shows ***; ↑ must not show the password
 	}
-	cmd := executor.Cmd{Args: any}
-	v := guard.Classify(args)
+	argv := make([]any, len(args))
+	for i, a := range args {
+		argv[i] = a
+	}
+	cmd := executor.Cmd{Args: argv}
+	v := guard.Guard{DB: m.db}.Classify(args)
 	if v.Kind == guard.Allow {
 		return m, func() tea.Msg { return rawRepliedMsg{m.exec.Do(context.Background(), cmd)} }
-	}
-	// Ticket 19 teaches this switch the other kinds (rewrite, confirm, type-back,
-	// size check); until then each of them is a refusal.
-	if v.Kind != guard.Refuse {
-		v = guard.Verdict{Kind: guard.Refuse, Reason: msg.RawNotYet}
 	}
 	rec := m.exec.Refuse(cmd, v.Reason)
 	var body []string
@@ -101,19 +99,15 @@ func (m Model) runRaw(line string) (Model, tea.Cmd) {
 		}
 		body = append(body, l)
 	}
-	if v.Hint != "" {
-		body = append(body, msg.RawTryLine(v.Hint))
-	}
 	return m.addExchange(rec, body, true), nil
 }
 
 // rawReplied draws a sent command's reply in the pane.
 func (m Model) rawReplied(rep rawRepliedMsg) (Model, tea.Cmd) {
-	var err error
+	r := raw.Render(rep.res.Value)
 	if rep.res.Err != nil {
-		err = errors.New(rep.res.Record.Err()) // the recorded text: the session secret is masked
+		r = raw.RenderError(rep.res.Record.Err()) // the recorded text: the session secret is masked
 	}
-	r := raw.Render(rep.res.Value, err)
 	body := r.Lines
 	if r.Truncated {
 		body = append(slices.Clone(body), msg.RawTruncated)
@@ -156,16 +150,12 @@ func isRawPane(o *overlayState) bool {
 	return ok
 }
 
-// clipEcho cuts the echoed command at maxEchoBytes, on a rune boundary.
+// clipEcho cuts the echoed command at maxEchoBytes.
 func clipEcho(s string) string {
 	if len(s) <= maxEchoBytes {
 		return s
 	}
-	cut := maxEchoBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + msg.RawCut
+	return layout.CutBytes(s, maxEchoBytes) + msg.RawCut
 }
 
 // rows is how many lines the pane has: the exchanges' lines, and a blank line

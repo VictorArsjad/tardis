@@ -13,7 +13,7 @@
 │                                              │                                                                       │
 │                                              │                                                                       │
 │┌─ raw command ──────────────────────────────────────────────────────────────────────────────────────────────────────┐│
-││ : HMGET user:1042 name nick tags empty                                                                             ││
+││ : SCAN 0 MATCH user:* COUNT 200                                                                                    ││
 ││ 1) "Ana Lopez"                                                                                                     ││
 ││ 2) (nil)                                                                                                           ││
 ││ 3) 1) (integer) 1                                                                                                  ││
@@ -36,5 +36,5 @@
 │                                              │                                                                       │
 │                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  : command  ? help  :q quit                                                             
+ j/k move  Enter open  / filter  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit               
  KEYS user:*   ✗ refused: not available yet: raw commands are limited to read-only ones until guards land               

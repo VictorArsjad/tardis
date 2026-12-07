@@ -43,11 +43,10 @@ func TestRAW3_RealServerAllowlistedCommandsRenderLikeRedisCLI(t *testing.T) {
 		{"TYPE " + str, []string{`"string"`}},
 		{"STRLEN " + str, []string{"(integer) 7"}},
 		{"GETRANGE " + str + " 0 3", []string{`"he\"l"`}},
-		{`HMGET ` + h + ` name nope plan`, []string{`1) "Ana"`, `2) (nil)`, `3) "pro"`}},
 		{"HLEN " + h, []string{"(integer) 2"}},
 		{"LLEN " + l, []string{"(integer) 2"}},
 		{"TTL " + str, []string{"(integer) -1"}},
-		{"HSCAN " + h + " 0", []string{`1) "0"`, `"name"`, `"Ana"`}},
+		{"HSCAN " + h + " 0 COUNT 100", []string{`1) "0"`, `"name"`, `"Ana"`}},
 		{"TYPE", []string{"(error) ERR wrong number of arguments"}},
 		{"OBJECT ENCODING " + h, []string{"(error) "}}, // listpack on 7, ziplist on 6: only the shape is asserted below
 	} {

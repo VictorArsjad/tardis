@@ -134,3 +134,26 @@ func TestKEYS4_OpenWithPrefillsTheTextAndKeepsTheHistory(t *testing.T) {
 		t.Errorf("down = %q", p.Text())
 	}
 }
+
+func TestRAW2_ForgetDropsTheLineJustSubmitted(t *testing.T) {
+	p := app.NewPrompt(":").Open()
+	for _, line := range []string{"one", "two"} {
+		p = p.Open()
+		for _, r := range line {
+			p, _ = p.Update(tea.KeyPressMsg{Code: r, Text: string(r)}, nil)
+		}
+		p, _ = p.Update(tea.KeyPressMsg{Code: tea.KeyEnter}, nil)
+	}
+	p = p.Forget().Open()
+	p, _ = p.Update(tea.KeyPressMsg{Code: tea.KeyUp}, nil)
+	if p.Text() != "one" {
+		t.Errorf("↑ after Forget = %q, want one", p.Text())
+	}
+	p, _ = p.Update(tea.KeyPressMsg{Code: tea.KeyUp}, nil)
+	if p.Text() != "one" {
+		t.Errorf("history should hold only one: %q", p.Text())
+	}
+	if q := app.NewPrompt(":").Forget(); q.Text() != "" { // nothing to forget is not an error
+		t.Errorf("%q", q.Text())
+	}
+}

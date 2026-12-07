@@ -89,8 +89,8 @@ func TestRAW4_QuotedArgumentsAreTokenisedLikeRedisCLI(t *testing.T) {
 
 func TestRAW3_PaneRendersNestedArraysAndNil(t *testing.T) {
 	m, f := startKeys(t, &db{Names: numbered(1)})
-	f.Script("HMGET", executor.Reply{Value: []any{"Ana", nil, []any{int64(1), "x\ny"}, []any{}}}, 0)
-	m = rawRun(t, m, "HMGET h a b c d")
+	f.Script("SCAN", executor.Reply{Value: []any{"Ana", nil, []any{int64(1), "x\ny"}, []any{}}}, 0)
+	m = rawRun(t, m, "SCAN 0 COUNT 10")
 	out := screen(m)
 	for _, want := range []string{`1) "Ana"`, `2) (nil)`, `3) 1) (integer) 1`, `   2) "x\ny"`, `4) (empty array)`} {
 		if !strings.Contains(out, want) {
@@ -303,6 +303,22 @@ func TestRAW1_PaneKeepsAtMost200Exchanges(t *testing.T) {
 	}
 }
 
+func TestRAW2_HistoryDoesNotKeepACommandThatCarriesACredential(t *testing.T) {
+	m, f := startKeys(t, &db{Names: numbered(1)})
+	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
+	m = rawRun(t, m, "PING")
+	m = rawRun(t, m, "AUTH x")
+	m = rawRun(t, m, "CONFIG SET requirepass s3cret")
+	m = press(t, m, "esc", ":", "up")
+	if hint := hintOf(m); hint != " :PING█" {
+		t.Errorf("↑ should reach the last command without a credential: %q", hint)
+	}
+	m = press(t, m, "up")
+	if hint := hintOf(m); hint != " :PING█" {
+		t.Errorf("nothing else is in the history: %q", hint)
+	}
+}
+
 func TestRAW2_HistoryRecallsRawCommands(t *testing.T) {
 	m, f := startKeys(t, &db{Names: numbered(1)})
 	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
@@ -420,9 +436,9 @@ func TestGolden_RawPane(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 40}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m, f := startKeys(t, &db{Names: []string{"session:1042", "user:1042"}})
-			f.Script("HMGET", executor.Reply{Value: []any{"Ana Lopez", nil, []any{int64(1), "ana@example.com"}, []any{}}}, 1100*time.Microsecond)
+			f.Script("SCAN", executor.Reply{Value: []any{"Ana Lopez", nil, []any{int64(1), "ana@example.com"}, []any{}}}, 1100*time.Microsecond)
 			m, _ = run(t, m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-			m = rawRun(t, m, "HMGET user:1042 name nick tags empty")
+			m = rawRun(t, m, "SCAN 0 MATCH user:* COUNT 200")
 			m = rawRun(t, m, "KEYS user:*")
 			testkit.Golden(t, fmt.Sprintf("testdata/raw_%dx%d.golden", size[0], size[1]), screen(m)+"\n")
 		})

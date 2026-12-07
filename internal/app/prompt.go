@@ -74,6 +74,17 @@ func (p Prompt) OpenWith(text string) Prompt {
 	return p
 }
 
+// Forget removes the line just submitted from the history, so a line that
+// carries a credential cannot be recalled with ↑. Call it right after the
+// PromptSubmitted result and before anything else is submitted.
+func (p Prompt) Forget() Prompt {
+	if n := len(p.history); n > 0 {
+		p.history = slices.Clone(p.history[:n-1])
+	}
+	p.hpos = len(p.history)
+	return p
+}
+
 // Active reports whether the prompt is open and so owns the key presses.
 func (p Prompt) Active() bool { return p.open }
 
