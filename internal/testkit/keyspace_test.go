@@ -110,5 +110,37 @@ func TestVIEW5_KeyspaceRangesFollowRedisSemantics(t *testing.T) {
 	r := f.Do(context.Background(), executor.Cmd{Args: []any{"ZRANGE", "z", 0, 5, "WITHSCORES"}})
 	if got := fmt.Sprint(r.Value); got != "[x 1 y 2]" {
 		t.Errorf("ZRANGE WITHSCORES = %s", got)
+
+// SET, HSET and HDEL (ticket 16) answer with Redis's semantics.
+func TestKeyspaceSetHsetHdel(t *testing.T) {
+	f := executor.NewFake(t)
+	k := &testkit.Keyspace{
+		Names:  []string{"s", "t", "h"},
+		Values: map[string]string{"s": "old", "t": "old"},
+		TTLs:   map[string]int64{"s": 100, "t": 100},
+		Hashes: map[string][]testkit.Field{"h": {{Name: "a", Value: "1"}}},
+	}
+	k.Install(f)
+
+	if r := do(f, "SET", "s", "new  \r\n", "KEEPTTL"); r.Value != "OK" || k.Values["s"] != "new  \r\n" || k.TTLs["s"] != 100 {
+		t.Errorf("SET KEEPTTL = %v, value %q, TTL %d", r.Value, k.Values["s"], k.TTLs["s"])
+	}
+	if do(f, "SET", "t", "new"); do(f, "TTL", "t").Value != int64(-1) {
+		t.Errorf("SET without KEEPTTL kept the TTL")
+	}
+	if r := do(f, "HSET", "h", "a", "2"); r.Value != int64(0) || k.Hashes["h"][0].Value != "2" {
+		t.Errorf("HSET of an existing field = %v, %v", r.Value, k.Hashes["h"])
+	}
+	if r := do(f, "HSET", "h", "b", "3"); r.Value != int64(1) || len(k.Hashes["h"]) != 2 {
+		t.Errorf("HSET of a new field = %v, %v", r.Value, k.Hashes["h"])
+	}
+	if r := do(f, "HDEL", "h", "a", "zz"); r.Value != int64(1) || len(k.Hashes["h"]) != 1 {
+		t.Errorf("HDEL = %v, %v", r.Value, k.Hashes["h"])
+	}
+	if do(f, "HDEL", "h", "b"); do(f, "TYPE", "h").Value != "none" || len(k.Names) != 2 {
+		t.Errorf("an emptied hash is not gone: names %v", k.Names)
+	}
+	if r := do(f, "HSET", "s", "a", "1"); r.Err == nil {
+		t.Errorf("HSET on a string = %v, want WRONGTYPE", r.Value)
 	}
 }

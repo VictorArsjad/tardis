@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
@@ -60,6 +61,9 @@ func (k *Keyspace) installWrites(f *executor.Fake) {
 		k.move(from, to)
 		return executor.Reply{Value: int64(1)}
 	})
+	f.ScriptFunc("SET", k.set)
+	f.ScriptFunc("HSET", k.hset)
+	f.ScriptFunc("HDEL", k.hdel)
 	f.ScriptFunc("RENAME", func(args []any) executor.Reply {
 		from, to := fmt.Sprint(args[1]), fmt.Sprint(args[2])
 		if !k.has(from) {
@@ -152,3 +156,92 @@ func (k *Keyspace) move(from, to string) {
 		k.ZSets[to] = zset
 	}
 }
+
+// set answers SET key value [KEEPTTL]: the value replaces whatever the key
+// held (a hash too, as in Redis) and the TTL is dropped unless KEEPTTL is
+// given. The value is stored exactly as sent, so a test can compare bytes.
+func (k *Keyspace) set(args []any) executor.Reply {
+	name := fmt.Sprint(args[1])
+	keep := false
+	for _, a := range args[3:] {
+		switch strings.ToUpper(fmt.Sprint(a)) {
+		case "KEEPTTL":
+			keep = true
+		default:
+			return executor.Reply{Err: errors.New("ERR syntax error")}
+		}
+	}
+	ttl, hadTTL := k.TTLs[name]
+	existed := k.has(name)
+	k.forget(name)
+	if !existed {
+		k.Names = append(slices.Clone(k.Names), name)
+	}
+	if k.Values == nil {
+		k.Values = map[string]string{}
+	}
+	k.Values[name] = fmt.Sprint(args[2])
+	if keep && hadTTL && existed {
+		k.setTTL(name, ttl)
+	}
+	return executor.Reply{Value: "OK"}
+}
+
+// hset answers HSET key field value [field value ...]: the number of fields
+// that are new. A key of another type is WRONGTYPE.
+func (k *Keyspace) hset(args []any) executor.Reply {
+	name := fmt.Sprint(args[1])
+	if len(args) < 4 || len(args)%2 != 0 {
+		return executor.Reply{Err: errors.New("ERR wrong number of arguments for 'hset' command")}
+	}
+	if k.has(name) && k.TypeOf(name) != "hash" {
+		return executor.Reply{Err: errWrongType}
+	}
+	if !k.has(name) {
+		k.Names = append(slices.Clone(k.Names), name)
+	}
+	if k.Hashes == nil {
+		k.Hashes = map[string][]Field{}
+	}
+	h := slices.Clone(k.Hashes[name])
+	added := int64(0)
+	for i := 2; i < len(args); i += 2 {
+		field, val := fmt.Sprint(args[i]), fmt.Sprint(args[i+1])
+		if j := slices.IndexFunc(h, func(f Field) bool { return f.Name == field }); j >= 0 {
+			h[j].Value = val
+		} else {
+			h = append(h, Field{field, val})
+			added++
+		}
+	}
+	k.Hashes[name] = h
+	return executor.Reply{Value: added}
+}
+
+// hdel answers HDEL key field [field ...]: the number removed. A hash left
+// empty is gone, as in Redis.
+func (k *Keyspace) hdel(args []any) executor.Reply {
+	name := fmt.Sprint(args[1])
+	if !k.has(name) {
+		return executor.Reply{Value: int64(0)}
+	}
+	if k.TypeOf(name) != "hash" {
+		return executor.Reply{Err: errWrongType}
+	}
+	h := slices.Clone(k.Hashes[name])
+	n := int64(0)
+	for _, a := range args[2:] {
+		field := fmt.Sprint(a)
+		if j := slices.IndexFunc(h, func(f Field) bool { return f.Name == field }); j >= 0 {
+			h = slices.Delete(h, j, j+1)
+			n++
+		}
+	}
+	k.Hashes[name] = h
+	if len(h) == 0 {
+		k.remove(name)
+	}
+	return executor.Reply{Value: n}
+}
+
+var errWrongType = errors.New("WRONGTYPE Operation against a key holding the wrong kind of value")
