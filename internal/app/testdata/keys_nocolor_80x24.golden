@@ -1,0 +1,24 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204
+ Version: Redis 7.4.1           Memory:  1.00M
+ Role:    master                Clients: 3
+╭─ KEYS  db0 ──────────────────────────────────────────────────────────────────╮
+│ KEY                                                         TYPE   TTL       │
+│ session:1042                                                string 7200 (2h) │
+│ user:1042                                                   hash   45 (45s)  │
+│ queue:jobs                                                  list   -1 (none) │
+│ stats:json                                                  string -1 (none) │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  d delete  t ttl  : command  ? help  :q quit
+ PING   ✓ 1 item  0.0ms

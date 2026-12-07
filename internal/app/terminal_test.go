@@ -1,0 +1,212 @@
+package app_test
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/VictorArsjad/tardis/internal/app"
+	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/testkit"
+	"github.com/VictorArsjad/tardis/internal/theme"
+)
+
+// startThemed is startKeys with a theme and a size.
+func startThemed(t *testing.T, d *db, th theme.Theme, w, h int) (tea.Model, *executor.Fake) {
+	t.Helper()
+	f := executor.NewFake(t)
+	testkit.GuardValueReads(t, f)
+	installDB(f, d)
+	var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: noTick, Theme: th})
+	if c := m.Init(); c != nil {
+		m, _ = run(t, m, c())
+	}
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: w, Height: h})
+	return m, f
+}
+
+func raw(m tea.Model) string { return m.View().Content }
+
+var (
+	sgrSeq = regexp.MustCompile(`\x1b\[([0-9;:]*)m`)
+	// colourSGR matches a colour parameter: 30-37, 38, 39, 40-49, 90-97, 100-107.
+	colourParam = regexp.MustCompile(`^(3[0-9]|4[0-9]|9[0-7]|10[0-7]|58|59)$`)
+)
+
+func colourCodes(s string) []string {
+	var bad []string
+	for _, m := range sgrSeq.FindAllStringSubmatch(s, -1) {
+		for _, p := range strings.Split(strings.ReplaceAll(m[1], ":", ";"), ";") {
+			if colourParam.MatchString(p) {
+				bad = append(bad, fmt.Sprintf("%q", m[0]))
+				break
+			}
+		}
+	}
+	return bad
+}
+
+func hasAttr(s, attr string) bool {
+	for _, m := range sgrSeq.FindAllStringSubmatch(s, -1) {
+		for _, p := range strings.Split(m[1], ";") {
+			if p == attr {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func keysDB() *db {
+	return &db{
+		Names: []string{"session:1042", "user:1042", "queue:jobs", "stats:json"},
+		Types: map[string]string{"user:1042": "hash", "queue:jobs": "list"},
+		TTLs:  map[string]int64{"session:1042": 7200, "user:1042": 45},
+	}
+}
+
+// screens drives the app through every kind of screen that has a selection or
+// a style: keys list, value pane, help, log, confirm dialog, and a flash.
+func screens(t *testing.T, th theme.Theme, w, h int) map[string]tea.Model {
+	t.Helper()
+	out := map[string]tea.Model{}
+	m, _ := startThemed(t, keysDB(), th, w, h)
+	out["keys"] = m
+	out["help"] = press(t, m, "?")
+	out["log"] = press(t, m, "L")
+	out["confirm"] = press(t, m, "d")
+	out["flash"] = press(t, m, ":", "x", "enter")
+	v, _ := startThemed(t, hashDB(profile()...), th, w, h)
+	out["hash"] = press(t, v, "enter")
+	return out
+}
+
+func TestNFR16_NoColourMeansNoColourCodesOnEveryScreen(t *testing.T) {
+	// The check is not vacuous: the default theme does draw colour.
+	for name, m := range screens(t, theme.Theme{}, 80, 24) {
+		if name == "keys" && len(colourCodes(raw(m))) == 0 {
+			t.Fatalf("default theme emits no colour at all: the test below proves nothing:\n%q", raw(m))
+		}
+	}
+	for _, size := range [][2]int{{80, 24}, {120, 40}} {
+		for name, m := range screens(t, theme.Theme{NoColor: true}, size[0], size[1]) {
+			if bad := colourCodes(raw(m)); len(bad) > 0 {
+				t.Errorf("%s %v: colour codes with NoColor: %v", name, size, bad)
+			}
+		}
+	}
+}
+
+func TestAC20_WithoutColourTheSelectedRowIsReverseVideo(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {120, 40}} {
+		for name, m := range screens(t, theme.Theme{NoColor: true}, size[0], size[1]) {
+			switch name {
+			case "keys", "log", "hash":
+				if !hasAttr(raw(m), "7") {
+					t.Errorf("%s %v: no reverse video, the selection is invisible:\n%q", name, size, raw(m))
+				}
+			}
+		}
+	}
+	// The selected row is the one in reverse video, and it spans the pane.
+	m, _ := startThemed(t, keysDB(), theme.Theme{NoColor: true}, 80, 24)
+	m = press(t, m, "j")
+	var inReverse []string
+	for _, l := range strings.Split(raw(m), "\n") {
+		if hasAttr(l, "7") {
+			inReverse = append(inReverse, l)
+		}
+	}
+	if len(inReverse) != 1 || !strings.Contains(inReverse[0], "user:1042") {
+		t.Fatalf("want exactly the selected row (user:1042) in reverse video, got %q", inReverse)
+	}
+}
+
+func TestAC20_SplitViewFocusedAndUnfocusedSelectionsDiffer(t *testing.T) {
+	m, _ := startThemed(t, keysDB(), theme.Theme{NoColor: true}, 120, 40)
+	focusedKeys := raw(m)
+	m = press(t, m, "enter") // the value pane takes the focus; the keys list is dim
+	if !hasAttr(focusedKeys, "7") {
+		t.Fatalf("focused selection is not reverse video")
+	}
+	// The row's index comes from the plain screen; its attributes from the raw one.
+	line := func(m tea.Model) string {
+		plain := strings.Split(screen(m), "\n")
+		for i, l := range plain {
+			if strings.HasPrefix(l, "│ session:1042") {
+				return strings.Split(raw(m), "\n")[i]
+			}
+		}
+		return ""
+	}
+	if l := line(m); l == "" || hasAttr(l, "7") || !hasAttr(l, "4") {
+		t.Errorf("an unfocused selection should be underlined, not reverse: %q", l)
+	}
+}
+
+func TestNFR5_AsciiModeDrawsOnlyAscii(t *testing.T) {
+	th := theme.Theme{NoColor: true, ASCII: true}
+	for _, size := range [][2]int{{80, 24}, {120, 40}} {
+		for name, m := range screens(t, th, size[0], size[1]) {
+			for i, l := range strings.Split(screen(m), "\n") {
+				for _, r := range l {
+					if r > 127 {
+						t.Errorf("%s %v line %d has %q: %s", name, size, i, r, l)
+						break
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestNFR5_AsciiBordersAndWidthsMatchUnicode(t *testing.T) {
+	// The ASCII screen is the Unicode one with each rune swapped: same line
+	// count, and every line the same width (no column moves).
+	u, _ := startThemed(t, keysDB(), theme.Theme{NoColor: true}, 80, 24)
+	a, _ := startThemed(t, keysDB(), theme.Theme{NoColor: true, ASCII: true}, 80, 24)
+	ul, al := strings.Split(screen(u), "\n"), strings.Split(screen(a), "\n")
+	if len(ul) != len(al) {
+		t.Fatalf("line counts differ: %d vs %d", len(ul), len(al))
+	}
+	for i := range ul[:len(ul)-1] { // not the command bar: ok and ERR are wider than ✓ and ✗
+		if len([]rune(ul[i])) != len([]rune(al[i])) {
+			t.Errorf("line %d width differs:\n%s\n%s", i, ul[i], al[i])
+		}
+	}
+	lines := al
+	if !strings.HasPrefix(lines[3], "+- KEYS") || !strings.HasPrefix(lines[len(lines)-3], "+---") || !strings.HasPrefix(lines[4], "|") {
+		t.Errorf("ASCII frame:\n%s", screen(a))
+	}
+}
+
+func TestNFR5_NoLocaleVariablesKeepUnicodeBorders(t *testing.T) {
+	th := theme.Detect(map[string]string{"TERM": "xterm-256color"}) // a pod: TERM set, no LANG
+	m, _ := startThemed(t, keysDB(), th, 80, 24)
+	if !strings.Contains(screen(m), "╭") {
+		t.Errorf("a missing locale must not force ASCII borders:\n%s", screen(m))
+	}
+}
+
+// Goldens: the keys list and a value pane with NO_COLOR, and in ASCII mode.
+func TestGolden_NoColourAndAscii(t *testing.T) {
+	modes := map[string]theme.Theme{
+		"nocolor": {NoColor: true},
+		"ascii":   {NoColor: true, ASCII: true},
+	}
+	for mode, th := range modes {
+		for _, size := range [][2]int{{80, 24}, {120, 40}} {
+			t.Run(fmt.Sprintf("%s_%dx%d", mode, size[0], size[1]), func(t *testing.T) {
+				m, _ := startThemed(t, keysDB(), th, size[0], size[1])
+				m = press(t, m, "j")
+				testkit.Golden(t, fmt.Sprintf("testdata/keys_%s_%dx%d.golden", mode, size[0], size[1]), screen(m)+"\n")
+				v, _ := startThemed(t, hashDB(profile()...), th, size[0], size[1])
+				v = press(t, v, "enter", "j")
+				testkit.Golden(t, fmt.Sprintf("testdata/hash_%s_%dx%d.golden", mode, size[0], size[1]), screen(v)+"\n")
+			})
+		}
+	}
+}
