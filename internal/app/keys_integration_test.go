@@ -13,6 +13,8 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/VictorArsjad/tardis/internal/app"
+	"github.com/VictorArsjad/tardis/internal/config"
+	"github.com/VictorArsjad/tardis/internal/connection"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/testkit"
 )
@@ -63,7 +65,14 @@ func seedMillion(t testkit.TB, n int) {
 // its Init chain (PING, then the first keys page) to completion.
 func realApp(t *testing.T, db int) (tea.Model, *executor.Redis) {
 	t.Helper()
-	ex := executor.NewRedis(redis.NewClient(&redis.Options{Addr: testkit.Server(t, testkit.EnvRedis), DB: db}))
+	// The options tardis itself dials with (RESP2: replies are the server's
+	// own text), pointed at the test server.
+	opts, err := connection.Options(config.Config{DB: db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Addr = testkit.Server(t, testkit.EnvRedis)
+	ex := executor.NewRedis(redis.NewClient(opts))
 	t.Cleanup(func() { ex.Close() })
 	testkit.Guard(t, ex)
 	testkit.GuardValueReads(t, ex) // the hash and string readers never send an unbounded read

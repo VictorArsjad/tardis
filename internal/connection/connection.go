@@ -31,6 +31,12 @@ func Options(cfg config.Config) (*redis.Options, error) {
 		Username: cfg.User,
 		Password: cfg.Password,
 		DB:       cfg.DB,
+		// RESP2, as redis-cli speaks by default: replies are the server's own
+		// text. Over RESP3 go-redis turns a sorted set's scores into doubles
+		// (1e20 would read back as 100000000000000000000), and a raw command's
+		// reply would not look as it does in redis-cli. It also skips the HELLO
+		// handshake.
+		Protocol: 2,
 		// Fail fast: one dial attempt, so a refused connection is reported as
 		// such instead of after retries (CONN-9). Reconnection with backoff
 		// belongs to the resilience ticket, not to the first connect.

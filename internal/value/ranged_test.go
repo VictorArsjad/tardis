@@ -225,10 +225,10 @@ func TestVIEW7_PairsRepliesAreReadToo(t *testing.T) {
 	ks.ZPairs = true
 	f, ctx := setup(t, ks)
 	f.ScriptFunc("ZRANGE", func([]any) executor.Reply {
-		return executor.Reply{Value: []any{[]any{"a", 1.5}, []any{"b", posInf()}}}
+		return executor.Reply{Value: []any{[]any{"a", 1.5}, []any{"b", posInf()}, []any{"c", 1e20}}}
 	})
 	rows := cells(t, table(t, open(t, ctx, f, "z").Window))
-	if rows[0][1] != "1.5" || rows[1][1] != "inf" {
+	if rows[0][1] != "1.5" || rows[1][1] != "inf" || rows[2][1] != "1e+20" { // the fallback: approximate
 		t.Errorf("rows = %v", rows)
 	}
 }

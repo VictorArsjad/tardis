@@ -140,7 +140,8 @@ func (sp rangeSpec) row(index int, e []any) []cell {
 
 // parse splits a LRANGE or ZRANGE ... WITHSCORES reply into elements: one
 // item for a list, member and score for a sorted set. Over RESP2 a sorted
-// set's reply is flat (member, score, ...), over RESP3 a list of pairs.
+// set's reply is flat (member, score, ...) over RESP2, which is what tardis
+// speaks, and a list of pairs over RESP3.
 func (sp rangeSpec) parse(v any) ([][]any, error) {
 	items, ok := v.([]any)
 	if !ok {
@@ -176,9 +177,12 @@ func (sp rangeSpec) parse(v any) ([][]any, error) {
 	return out, nil
 }
 
-// scoreBytes is a score as the server wrote it. Over RESP3 it arrives as a
-// double and is written back the shortest way that reads back the same, with
-// inf and -inf as the server spells them.
+// scoreBytes is a score as the server wrote it: the connection speaks RESP2
+// (connection.Options), where it is already text, and that text is kept
+// verbatim. A float64 arrives only from a RESP3 connection, which tardis does
+// not open; it is the fallback, and approximate: the shortest text that reads
+// back as the same double (strconv 'g'), with inf and -inf as Redis spells
+// them. It may differ from what the server would have written.
 func scoreBytes(v any) []byte {
 	f, ok := v.(float64)
 	if !ok {
@@ -190,5 +194,5 @@ func scoreBytes(v any) []byte {
 	case math.IsInf(f, -1):
 		return []byte("-inf")
 	}
-	return strconv.AppendFloat(nil, f, 'f', -1, 64)
+	return strconv.AppendFloat(nil, f, 'g', -1, 64)
 }

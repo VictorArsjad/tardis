@@ -130,9 +130,10 @@ func TestVIEW7_RealServerListAndSortedSetRows(t *testing.T) {
 	c.RPush(ctx, lk, "first", `{"a": 1}`, "third")
 	c.ZAdd(ctx, zk,
 		redis.Z{Score: 1.1, Member: "low"}, redis.Z{Score: 2, Member: "two"},
-		redis.Z{Score: 1e20, Member: "huge"}, redis.Z{Score: -3.5, Member: "neg"})
+		redis.Z{Score: 1e20, Member: "huge"}, redis.Z{Score: -3.5, Member: "neg"},
+		redis.Z{Score: 1e-5, Member: "tiny"})
 	m, _ := realApp(t, 0)
-	m = resizeTo(t, m, 99, 30) // narrow: the value pane alone, so a row is only its own cells
+	m = resizeTo(t, m, 99, 30)      // narrow: the value pane alone, so a row is only its own cells
 	m = filterTo(t, m, "t12:T12R:") // both keys: the list sorts first
 	m = press(t, m, "enter")
 	for i, want := range [][]string{{"0", "first"}, {"1", `{"a":1}`}, {"2", "third"}} {
@@ -141,7 +142,9 @@ func TestVIEW7_RealServerListAndSortedSetRows(t *testing.T) {
 		}
 	}
 	m = press(t, m, "esc", "j", "enter")
-	for _, want := range [][]string{{"neg", "-3.5"}, {"low", "1.1"}, {"two", "2"}} {
+	// The server's own text over RESP2 (the connection's protocol), not a
+	// float printed again: 1e20 is "1e+20", not 100000000000000000000.
+	for _, want := range [][]string{{"neg", "-3.5"}, {"low", "1.1"}, {"two", "2"}, {"huge", "1e+20"}, {"tiny", "0.00001"}} {
 		if !hasCells(m, want...) {
 			t.Errorf("zset row %v missing:\n%s", want, screen(m))
 		}
