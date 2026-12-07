@@ -1,0 +1,24 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204
+ Version: Redis 7.4.1           Memory:  1.00M
+ Role:    master                Clients: 3
+╭─ user:1042  hash  HLEN 5000  rows 1001–2000  TTL 7200 (2h)  fmt text ────────╮
+│ FIELD   VALUE                                                                │
+│ f01000  v01000                                                               │
+│ f01001  v01001                                                               │
+│ f01002  v01002                                                               │
+│ f01003  v01003                                                               │
+│ f01004  v01004                                                               │
+│ f01005  v01005                                                               │
+│ f01006  v01006                                                               │
+│ f01007  v01007                                                               │
+│ f01008  v01008                                                               │
+│ f01009  v01009                                                               │
+│ f01010  v01010                                                               │
+│ f01011  v01011                                                               │
+│ f01012  v01012                                                               │
+│ f01013  v01013                                                               │
+│ f01014  v01014                                                               │
+│ f01015  v01015                                                               │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ j/k scroll  f format  m more  Esc back  : command  ? help  :q quit
+ HSCAN user:1042 1000 COUNT 1000   ✓ 2 items  0.0ms

@@ -21,18 +21,61 @@ type Keyspace struct {
 	// without an entry here keeps GETRANGE's older canned answer ("abc").
 	Values map[string]string
 	Dups   bool // every page repeats the previous page's last key
+	// Hashes and Sets are the elements of hash and set keys, in the order
+	// HSCAN and SSCAN walk them. A key listed here has the type hash or set
+	// unless Types says otherwise. DupElems makes every HSCAN/SSCAN page repeat
+	// the previous page's last element, as a real server may.
+	Hashes   map[string][]Field
+	Sets     map[string][]string
+	DupElems bool
+	// ScanCap, when set, is the most elements a HSCAN/SSCAN page returns
+	// whatever COUNT says (COUNT is only a hint).
+	ScanCap int
+	// Whole makes HSCAN/SSCAN answer every element in one reply with cursor
+	// 0, whatever COUNT says: what a server does for a listpack or intset
+	// encoding.
+	Whole bool
+	// A sparse key: cursors in [StallFrom, StallUntil) answer an empty page
+	// and the next cursor, as a hashtable can for a long stretch. Zero
+	// StallUntil turns it off.
+	StallFrom, StallUntil int
 }
+
+// Field is one field and value of a hash in Keyspace.Hashes.
+type Field struct{ Name, Value string }
 
 // TypeOf is the type TYPE answers for name.
 func (k *Keyspace) TypeOf(name string) string {
 	if t, ok := k.Types[name]; ok {
 		return t
 	}
+	if _, ok := k.Hashes[name]; ok {
+		return "hash"
+	}
+	if _, ok := k.Sets[name]; ok {
+		return "set"
+	}
 	return "string"
 }
 
-// Install scripts f's SCAN, EXISTS, TYPE, TTL and GETRANGE.
+// Install scripts f's SCAN, EXISTS, TYPE, TTL, GETRANGE, HLEN, HSCAN, SCARD
+// and SSCAN. HGETALL and SMEMBERS are not scripted: a read that sends them
+// gets the fake's "no scripted reply" error, and tests assert they never go.
 func (k *Keyspace) Install(f *executor.Fake) {
+	f.ScriptFunc("HLEN", func(args []any) executor.Reply {
+		return executor.Reply{Value: int64(len(k.Hashes[fmt.Sprint(args[1])]))}
+	})
+	f.ScriptFunc("SCARD", func(args []any) executor.Reply {
+		return executor.Reply{Value: int64(len(k.Sets[fmt.Sprint(args[1])]))}
+	})
+	f.ScriptFunc("HSCAN", func(args []any) executor.Reply {
+		h := k.Hashes[fmt.Sprint(args[1])]
+		return k.scanElems(args, len(h), func(i int) []any { return []any{h[i].Name, h[i].Value} })
+	})
+	f.ScriptFunc("SSCAN", func(args []any) executor.Reply {
+		s := k.Sets[fmt.Sprint(args[1])]
+		return k.scanElems(args, len(s), func(i int) []any { return []any{s[i]} })
+	})
 	f.ScriptFunc("SCAN", k.scan)
 	f.ScriptFunc("EXISTS", func(args []any) executor.Reply {
 		if slices.Contains(k.Names, fmt.Sprint(args[1])) {
@@ -119,6 +162,43 @@ func (k *Keyspace) scan(args []any) executor.Reply {
 	}
 	next := "0"
 	if end < len(k.Names) {
+		next = strconv.Itoa(end)
+	}
+	return executor.Reply{Value: []any{next, page}}
+}
+
+// scanElems answers HSCAN/SSCAN key cursor [COUNT n]: the cursor is an index
+// into the elements, a page is the next COUNT of them (at least one, as a real
+// server's listpack and hashtable replies are), flattened as field, value,
+// field, value for a hash. With DupElems a page repeats the previous page's
+// last element. Cursor 0 comes back at the end.
+func (k *Keyspace) scanElems(args []any, n int, elem func(i int) []any) executor.Reply {
+	cur, _ := strconv.Atoi(fmt.Sprint(args[2]))
+	count := 10
+	for i := 3; i+1 < len(args); i += 2 {
+		if fmt.Sprint(args[i]) == "COUNT" {
+			count, _ = strconv.Atoi(fmt.Sprint(args[i+1]))
+		}
+	}
+	if k.ScanCap > 0 {
+		count = min(count, k.ScanCap)
+	}
+	if k.Whole {
+		count = n
+	}
+	if k.StallUntil > 0 && cur >= k.StallFrom && cur < k.StallUntil {
+		return executor.Reply{Value: []any{strconv.Itoa(cur + 1), []any{}}}
+	}
+	end := min(cur+max(count, 1), n)
+	page := []any{}
+	if k.DupElems && cur > 0 && cur <= n {
+		page = append(page, elem(cur-1)...)
+	}
+	for i := cur; i < end; i++ {
+		page = append(page, elem(i)...)
+	}
+	next := "0"
+	if end < n {
 		next = strconv.Itoa(end)
 	}
 	return executor.Reply{Value: []any{next, page}}

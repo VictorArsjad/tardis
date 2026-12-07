@@ -4,10 +4,15 @@
 
 **Blocked by:** 10 (String value view and formats)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `HLEN`/`SCARD` first. Small: `HGETALL`/`SMEMBERS`. Over ~1,000 elements: `HSCAN`/`SSCAN` pages with `m` (VIEW-4, VIEW-6).
-- [ ] Pane titles show `HLEN n` / `SCARD n` and the TTL.
-- [ ] Format detection applies to values and members.
-- [ ] Integration test: a 5M-field hash opens and pages with flat memory (AC-10, hash part).
-- [ ] `make check` passes.
+- [x] `HLEN`/`SCARD` first, then `HSCAN`/`SSCAN` with `COUNT 1000`; never `HGETALL`/`SMEMBERS` (bounded reads; as PRD VIEW-4 and VIEW-6 now say). Up to 1,000 elements are read to the cursor's end; a larger one opens a ~1,000-element window and `m` replaces it with the next.
+- [x] Pane titles show `HLEN n` / `SCARD n` and the TTL.
+- [x] Format detection applies to values and members.
+- [x] Integration test: a 5M-field hash opens and pages with flat memory (AC-10, hash part).
+- [x] `make check` passes.
+
+## Notes
+
+- Known limit (tickets 21/23): a single huge field value or member still arrives whole in one HSCAN/SSCAN reply, since Redis has no partial read of an element. A window keeps and renders at most 4 KB of each element (a cell shows at most 1 KB), so memory and rendering stay bounded; the transfer does not.
+- Elements show one per row: JSON compact on one line, text with line breaks as `↵`, binary as inline hex (32 bytes, then `…`). A JSON value over 4 KB is shown as text.

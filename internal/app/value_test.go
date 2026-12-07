@@ -309,14 +309,14 @@ func TestVIEW12_AKeyGoneAtOpenFlashesAndGoesBackToTheList(t *testing.T) {
 func TestVIEW12_AKeyThatChangedTypeOpensAsTheNewType(t *testing.T) {
 	d := &db{Names: []string{"k"}, Values: map[string]string{"k": "v"}}
 	m, f := startKeys(t, d)
-	d.Types = map[string]string{"k": "hash"}
+	d.Types = map[string]string{"k": "list"}
 	n := len(f.Records())
 	m = press(t, m, "enter")
 	if got := strings.Join(cmdsAfter(f, n), " | "); got != "TYPE k | TTL k" {
 		t.Errorf("sent %s", got)
 	}
-	if !strings.Contains(screen(m), "TYPE  hash") {
-		t.Errorf("not opened as a hash:\n%s", screen(m))
+	if !strings.Contains(screen(m), "TYPE  list") {
+		t.Errorf("not opened as a list:\n%s", screen(m))
 	}
 }
 
@@ -435,7 +435,7 @@ func TestVIEW1_HelpListsTheCommandsTheKeysSend(t *testing.T) {
 	if row := rowWith(out, "cycle format"); !strings.Contains(row, "none") {
 		t.Errorf("f row = %q\n%s", row, out)
 	}
-	if row := rowWith(out, "next 64 KB"); !strings.Contains(row, "GETRANGE") {
+	if row := rowWith(out, "load more"); !strings.Contains(row, "GETRANGE key <start> <end> / HSCAN") {
 		t.Errorf("m row = %q\n%s", row, out)
 	}
 }

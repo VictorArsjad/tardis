@@ -47,6 +47,8 @@ func TestMessagesCarryTheirLevelAndText(t *testing.T) {
 		{msg.Unsupported("k"), flash.Info, "k has an unsupported type; tardis cannot open it"},
 		{msg.Capped(), flash.Warn, "list capped, narrow your filter"},
 		{msg.SparseStretch(), flash.Info, "no keys in this stretch, press m"},
+		{msg.WindowCaveat(value.Caveat{Kind: value.CaveatWholeKey, Shown: 1000, Total: 5000}), flash.Info, "showing the first 1000 of 5000 (Redis returned the whole key at once)"},
+		{msg.WindowCaveat(value.Caveat{Kind: value.CaveatNoRows}), flash.Info, "no elements in this stretch, press m"},
 		{msg.ScanFailed(err), flash.Error, "NOPERM"},
 		{msg.EndOfValue(), flash.Info, "end of value"},
 		{msg.ReadFailed(err), flash.Error, "NOPERM"},
