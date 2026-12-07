@@ -100,7 +100,7 @@ func (e editorContent) Rebuild(m Model) overlay.Box {
 	rows := e.ta.Resize(w, h).View()
 	warn := strings.Repeat(" ", w)
 	if line, bad := e.jsonProblem(); bad {
-		warn = ansi.Truncate(flashLooks[flash.Warn].style.Render(msg.JSONInvalid(line)), w, "…")
+		warn = ansi.Truncate(m.flashLook(flash.Warn).style.Render(msg.JSONInvalid(line)), w, "…")
 	}
 	return overlay.New(e.title, keymap.FooterLine(keymap.Editor, m.keyCtx()), append(rows, warn))
 }

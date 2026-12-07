@@ -15,6 +15,7 @@ import (
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/testkit"
+	"github.com/VictorArsjad/tardis/internal/theme"
 )
 
 func navDB() *db {
@@ -587,7 +588,7 @@ func TestHELP1_ViewIsDimmedUnlessOptionsSayNoColor(t *testing.T) {
 	for _, noColor := range []bool{false, true} {
 		f := executor.NewFake(t)
 		installDB(f, navDB())
-		var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: noTick, NoColor: noColor})
+		var m tea.Model = app.New(f, app.Options{Addr: "127.0.0.1:6379", Clock: noTick, Theme: theme.Theme{NoColor: noColor}})
 		m, _ = run(t, m, m.Init()())
 		m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 		m = press(t, m, "?")

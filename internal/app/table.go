@@ -3,19 +3,12 @@ package app
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/layout"
+	"github.com/VictorArsjad/tardis/internal/theme"
 	"github.com/VictorArsjad/tardis/internal/value"
-)
-
-// The table pane's look: the header bold and grey, the selected row reversed
-// across the whole pane, as in the keys list.
-var (
-	tableHead = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("241"))
-	tableSel  = lipgloss.NewStyle().Reverse(true)
 )
 
 const columnGap = 2
@@ -125,17 +118,17 @@ func (p tablePane) scroll(a keymap.Action, lay screenLayout) pane {
 
 // body is the header and the visible rows: exactly lay.bodyH lines of
 // lay.valueW cells.
-func (p tablePane) body(lay screenLayout) []string {
+func (p tablePane) body(lay screenLayout, sty theme.Styles) []string {
 	// p.colW is for lay.valueW: show and resize lay the columns out whenever
 	// the window, the format or the width changes, so none is done per frame.
 	vis := max(1, lay.bodyH-1)
 	top := max(0, min(p.top, p.sel))
 	top = max(top, p.sel-vis+1)
-	lines := []string{tableHead.Render(layout.Fit(p.tableRow(p.tab.Header()), lay.valueW))}
+	lines := []string{sty.TableHead.Render(layout.Fit(p.tableRow(p.tab.Header()), lay.valueW))}
 	for i := top; i < min(len(p.cells), top+vis); i++ {
 		row := layout.Fit(p.tableRow(p.cells[i]), lay.valueW)
 		if i == p.sel {
-			row = tableSel.Render(row)
+			row = sty.Sel.Render(row)
 		}
 		lines = append(lines, row)
 	}

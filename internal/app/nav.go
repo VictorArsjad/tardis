@@ -101,11 +101,11 @@ func (m Model) valueBody(lay screenLayout) []string {
 	var lines []string
 	switch {
 	case lay.focus != focusValue:
-		lines = []string{hintStyle.Render(" Enter opens the selected key")}
+		lines = []string{m.sty.Hint.Render(" Enter opens the selected key")}
 	case m.val.win != nil:
 		return m.windowBody(lay)
 	case m.val.loading:
-		lines = []string{hintStyle.Render(" " + msg.Loading)}
+		lines = []string{m.sty.Hint.Render(" " + msg.Loading)}
 	}
 	return layout.Block(lines, lay.valueW, lay.bodyH)
 }

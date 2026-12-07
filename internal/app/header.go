@@ -119,18 +119,22 @@ func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
 	}
 }
 
-var (
-	staleStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
+// flashStyle is how a flash is drawn: its style and its icon.
+type flashStyle struct {
+	style lipgloss.Style
+	icon  string
+}
 
-	flashLooks = map[flash.Level]struct {
-		style lipgloss.Style
-		icon  string
-	}{
-		flash.Info:  {lipgloss.NewStyle().Foreground(lipgloss.Color("42")), "ℹ"},
-		flash.Warn:  {lipgloss.NewStyle().Foreground(lipgloss.Color("11")), "⚠"},
-		flash.Error: {lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9")), "✗"},
+// flashLook is how a flash of level l is drawn (an ASCII sign on an ASCII
+// terminal).
+func (m Model) flashLook(l flash.Level) flashStyle {
+	icons := map[flash.Level]string{flash.Info: "ℹ", flash.Warn: "⚠", flash.Error: "✗"}
+	if m.opts.Theme.ASCII {
+		icons = map[flash.Level]string{flash.Info: "i", flash.Warn: "!", flash.Error: "x"}
 	}
-)
+	styles := map[flash.Level]lipgloss.Style{flash.Info: m.sty.FlashInfo, flash.Warn: m.sty.FlashWarn, flash.Error: m.sty.FlashError}
+	return flashStyle{styles[l], icons[l]}
+}
 
 const (
 	// fullHeaderRows is the screen height from which the header has its full layout.
@@ -148,7 +152,7 @@ const (
 func (m Model) headerView() string {
 	var mark string
 	if m.hdr.state.Stale {
-		mark = staleStyle.Render("(stale)")
+		mark = m.sty.Stale.Render("(stale)")
 	}
 	if m.h < fullHeaderRows {
 		// Fallback: one line on a short terminal. Until ticket 24 (minimal
@@ -157,7 +161,7 @@ func (m Model) headerView() string {
 		if mark != "" {
 			mark = " " + mark
 		}
-		line := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.db))
+		line := m.sty.Header.Render(m.hdr.state.View(m.opts.Addr, m.db))
 		return ansi.Truncate(line, max(m.w-ansi.StringWidth(mark), 0), "…") + mark
 	}
 	budget := m.w // columns for the left block
@@ -167,7 +171,7 @@ func (m Model) headerView() string {
 	left := m.hdr.state.Rows(m.opts.Addr, m.db, budget)
 	for i, row := range left {
 		// Rows cannot cut its second column; this holds on a very narrow screen.
-		left[i] = headerStyle.Render(ansi.Truncate(row, budget, "…"))
+		left[i] = m.sty.Header.Render(ansi.Truncate(row, budget, "…"))
 	}
 	right := make([]string, len(left))
 	right[len(right)-1] = mark

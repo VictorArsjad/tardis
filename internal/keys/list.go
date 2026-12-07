@@ -9,6 +9,7 @@ import (
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/msg"
+	"github.com/VictorArsjad/tardis/internal/theme"
 )
 
 const (
@@ -58,6 +59,7 @@ type scan struct {
 	typeW   int // widest TYPE text loaded, at least the header's
 	ttlW    int // widest TTL text loaded, at least the header's
 	loading bool
+	failed  bool               // the last page failed (Failed)
 	gen     int                // bumped by restart so a stale page is dropped
 	cancel  context.CancelFunc // stops the page in flight (restart, quit)
 }
@@ -73,7 +75,7 @@ func (s scan) restart() scan {
 	}
 	s.items, s.seen = nil, map[string]struct{}{}
 	s.cursor = "0"
-	s.done, s.capped, s.loading = false, false, false
+	s.done, s.capped, s.loading, s.failed = false, false, false, false
 	s.typeW, s.ttlW = len("TYPE"), len("TTL")
 	s.gen++
 	return s
@@ -118,6 +120,7 @@ type scanReq struct {
 // Model is the keys list.
 type Model struct {
 	exec executor.Executor
+	sty  theme.Styles // colours and the selection look (WithTheme)
 	scan
 	viewport
 }
@@ -125,8 +128,18 @@ type Model struct {
 // New returns an empty list; give it a size with Resize and call Start to load
 // the first page.
 func New(exec executor.Executor) Model {
-	return Model{exec: exec, scan: newScan()}
+	return Model{exec: exec, sty: theme.Theme{}.Styles(), scan: newScan()}
 }
+
+// WithTheme sets the look of the list: colours and the selection style.
+func (m Model) WithTheme(t theme.Theme) Model {
+	m.sty = t.Styles()
+	return m
+}
+
+// Failed reports that the last page failed to load (so the list may be empty
+// or short for that reason); the next good page clears it.
+func (m Model) Failed() bool { return m.failed }
 
 // Scanning reports whether a SCAN page is in flight (KEYS-12).
 func (m Model) Scanning() bool { return m.loading }
@@ -195,8 +208,10 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	if p.err != nil {
+		m.failed = true
 		return m, notify(msg.ScanFailed(p.err))
 	}
+	m.failed = false
 	var flashes []tea.Cmd
 	switch p.exact.kind {
 	case exactPinned: // only a first page has one, so the list is empty

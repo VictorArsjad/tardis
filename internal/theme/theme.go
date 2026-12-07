@@ -65,7 +65,7 @@ func Detect(env map[string]string) Theme {
 // Styles are every colour and text style of the screens.
 type Styles struct {
 	Header, Hint, Cmd, Border, Stale lipgloss.Style
-	TableHead, Bold                  lipgloss.Style
+	TableHead, Bold, Fail            lipgloss.Style
 	// Sel is the selected row of the pane that has the focus; DimSel the one
 	// of a pane that has not. Without colour Sel is reverse video and DimSel
 	// underlined: the focused one is the one that stands out (AC-20).
@@ -90,6 +90,7 @@ func (t Theme) Styles() Styles {
 		Stale:      fg("11"),
 		TableHead:  fg("241").Bold(true),
 		Bold:       lipgloss.NewStyle().Bold(true),
+		Fail:       fg("203"),
 		Sel:        lipgloss.NewStyle().Reverse(true),
 		DimSel:     lipgloss.NewStyle().Reverse(true).Faint(true),
 		FlashInfo:  fg("42"),

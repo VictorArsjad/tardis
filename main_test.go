@@ -114,14 +114,14 @@ func TestCONN10_VersionWorksWithBrokenREDIS_URL(t *testing.T) {
 	}
 }
 
-func TestUIOptionsReadNO_COLOROnce(t *testing.T) {
-	if o := uiOptions("h:1", 2, map[string]string{"NO_COLOR": "1"}); !o.NoColor || o.Addr != "h:1" || o.DB != 2 {
+func TestNFR16_UIOptionsDecideTheThemeOnce(t *testing.T) {
+	if o := uiOptions("h:1", 2, map[string]string{"TERM": "xterm", "NO_COLOR": "1"}); !o.Theme.NoColor || o.Addr != "h:1" || o.DB != 2 {
 		t.Errorf("%+v", o)
 	}
-	if o := uiOptions("h:1", 0, map[string]string{}); o.NoColor {
+	if o := uiOptions("h:1", 0, map[string]string{"TERM": "xterm"}); o.Theme.NoColor {
 		t.Errorf("%+v", o)
 	}
-	if o := uiOptions("h:1", 0, map[string]string{"NO_COLOR": ""}); o.NoColor {
+	if o := uiOptions("h:1", 0, map[string]string{"TERM": "xterm", "NO_COLOR": ""}); o.Theme.NoColor {
 		t.Errorf("an empty NO_COLOR is not set: %+v", o)
 	}
 }

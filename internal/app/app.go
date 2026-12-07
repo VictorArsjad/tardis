@@ -8,25 +8,19 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/keys"
 	"github.com/VictorArsjad/tardis/internal/msg"
+	"github.com/VictorArsjad/tardis/internal/theme"
 )
 
 // Fallback size used until the terminal reports one (TERM unset or dumb).
 const (
 	defaultWidth  = 80
 	defaultHeight = 24
-)
-
-var (
-	headerStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("39"))
-	hintStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
-	cmdStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
 )
 
 // Clock is the model's only view of time: Now for stamps, Tick to schedule a
@@ -52,15 +46,17 @@ type Options struct {
 	// their own so no test waits on real time.
 	Clock Clock
 
-	// NoColor is NO_COLOR, read once by main: the view behind an overlay is
-	// then left undimmed.
-	NoColor bool
+	// Theme is decided once by main (theme.Detect): colour, ASCII borders and
+	// glyphs. The zero value is the full look. Without colour the view behind
+	// an overlay is left undimmed.
+	Theme theme.Theme
 }
 
 // Model is the root model.
 type Model struct {
 	exec      executor.Executor
 	opts      Options
+	sty       theme.Styles // the styles of opts.Theme
 	w, h      int
 	last      *executor.Record // last recorded command, nil before the first reply
 	hdr       headerState      // header values, refresh pause and flash queue (header.go)
@@ -83,7 +79,7 @@ func New(exec executor.Executor, opts Options) Model {
 	if opts.Clock == nil {
 		opts.Clock = realClock{}
 	}
-	m := Model{exec: exec, opts: opts, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec), db: opts.DB, cmd: NewPrompt(":"), flt: NewPrompt("/"), nav: newNav()}
+	m := Model{exec: exec, opts: opts, sty: opts.Theme.Styles(), w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec).WithTheme(opts.Theme), db: opts.DB, cmd: NewPrompt(":"), flt: NewPrompt("/"), nav: newNav()}
 	return m.resize(defaultWidth, defaultHeight)
 }
 
@@ -227,15 +223,15 @@ func (m Model) View() tea.View {
 func (m Model) render() string {
 	hdr := m.headerView()
 	// The two lines after the frame are the bars that barRows counts.
-	parts := []string{m.frame(m.layoutUnder(hdr)), " " + m.hintBar(), " " + cmdStyle.Render(m.commandBar())}
+	parts := []string{m.frame(m.layoutUnder(hdr)), " " + m.hintBar(), " " + m.sty.Cmd.Render(m.opts.Theme.Text(m.commandBar()))}
 	if hdr != "" {
 		parts = append([]string{hdr}, parts...)
 	}
 	screen := strings.Join(parts, "\n")
 	if m.over != nil {
-		screen = m.over.box.Render(screen, !m.opts.NoColor)
+		screen = m.over.box.Render(screen, !m.opts.Theme.NoColor)
 	}
-	return screen
+	return m.opts.Theme.Finish(screen)
 }
 
 // hintBar is the line above the command bar: the open prompt, or the hints.
@@ -250,7 +246,7 @@ func (m Model) hintBar() string {
 	if m.flt.Active() {
 		return m.flt.View()
 	}
-	return hintStyle.Render(keymap.HintLine(m.nav.top().view, m.keyCtx(), max(1, m.w-1)))
+	return m.sty.Hint.Render(keymap.HintLine(m.nav.top().view, m.keyCtx(), max(1, m.w-1)))
 }
 
 func (m Model) commandBar() string {

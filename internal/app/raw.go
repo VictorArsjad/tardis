@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
@@ -17,6 +16,7 @@ import (
 	"github.com/VictorArsjad/tardis/internal/msg"
 	"github.com/VictorArsjad/tardis/internal/overlay"
 	"github.com/VictorArsjad/tardis/internal/raw"
+	"github.com/VictorArsjad/tardis/internal/theme"
 )
 
 // The raw command pane (RAW-1) is an overlay with the session's raw exchanges:
@@ -31,11 +31,6 @@ const (
 	maxExchanges = 200
 	maxRawBytes  = 1 << 20
 	maxEchoBytes = 1024 // a very long argument is cut in the echo; the log has the command
-)
-
-var (
-	rawEchoStyle = lipgloss.NewStyle().Bold(true)
-	rawFailStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("203"))
 )
 
 // exchange is one command and what came of it, as lines ready to draw.
@@ -188,15 +183,15 @@ func (s rawState) start(k int) int {
 }
 
 // at is pane row i, styled: the echo bold, a refusal in the error colour.
-func (s rawState) at(i int) string {
+func (s rawState) at(i int, sty theme.Styles) string {
 	for _, e := range s.ex {
 		switch {
 		case i < len(e.lines):
 			switch {
 			case i == 0:
-				return rawEchoStyle.Render(e.lines[0])
+				return sty.Bold.Render(e.lines[0])
 			case e.refused:
-				return rawFailStyle.Render(e.lines[i])
+				return sty.Fail.Render(e.lines[i])
 			}
 			return e.lines[i]
 		case i == len(e.lines):
@@ -216,7 +211,7 @@ func (rawContent) Rebuild(m Model) overlay.Box {
 	inner := max(m.w-6, 1)
 	footer := keymap.FooterLine(keymap.RawPane, keymap.Ctx{})
 	return overlay.New(msg.RawTitle, footer+strings.Repeat(" ", max(inner-len(footer), 0)), nil).
-		WithRows(m.raw.rows(), m.raw.at)
+		WithRows(m.raw.rows(), func(i int) string { return m.raw.at(i, m.sty) })
 }
 
 // Key: the raw pane's keymap table decides what a key asks for.

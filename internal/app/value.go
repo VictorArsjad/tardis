@@ -251,7 +251,7 @@ func (m Model) windowTitle(name string) string {
 // windowBody is the window's rows in the pane, scrolled.
 func (m Model) windowBody(lay screenLayout) []string {
 	if m.val.win.Empty() {
-		return layout.Block([]string{hintStyle.Render(" " + msg.Empty)}, lay.valueW, lay.bodyH)
+		return layout.Block([]string{m.sty.Hint.Render(" " + msg.Empty)}, lay.valueW, lay.bodyH)
 	}
-	return m.val.shown.body(lay)
+	return m.val.shown.body(lay, m.sty)
 }

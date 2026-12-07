@@ -4,14 +4,11 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/overlay"
 )
-
-var helpHead = lipgloss.NewStyle().Bold(true)
 
 // overlayContent is what an overlay shows and how it behaves. Rebuild makes
 // the box from the model, on open and again on every message and resize, so
@@ -90,7 +87,7 @@ func (helpContent) Rebuild(m Model) overlay.Box {
 	row := func(k, a, r string) string {
 		return k + strings.Repeat(" ", kw-ansi.StringWidth(k)+2) + a + strings.Repeat(" ", lw-ansi.StringWidth(a)+2) + r
 	}
-	lines := []string{helpHead.Render(row("KEY", "ACTION", "REDIS COMMAND"))}
+	lines := []string{m.sty.Bold.Render(row("KEY", "ACTION", "REDIS COMMAND"))}
 	for _, r := range rows {
 		lines = append(lines, row(r.Key, r.Label, r.RedisText()))
 	}

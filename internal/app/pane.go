@@ -8,6 +8,7 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/layout"
+	"github.com/VictorArsjad/tardis/internal/theme"
 	"github.com/VictorArsjad/tardis/internal/value"
 )
 
@@ -27,7 +28,7 @@ type pane interface {
 	scroll(a keymap.Action, lay screenLayout) pane
 	// body is the window's content: exactly lay.bodyH lines of lay.valueW
 	// cells. The window is not empty.
-	body(lay screenLayout) []string
+	body(lay screenLayout, sty theme.Styles) []string
 	// selected is the row the selection is on, for what acts on an element
 	// (tickets 16 and 17); ok is false when no row is selected, always for a
 	// text pane.
@@ -135,7 +136,7 @@ func (p textPane) scroll(a keymap.Action, lay screenLayout) pane {
 	return p
 }
 
-func (p textPane) body(lay screenLayout) []string {
+func (p textPane) body(lay screenLayout, _ theme.Styles) []string {
 	rows := p.rowsFor(lay.valueW)
 	top := max(0, min(p.top, len(rows)-lay.bodyH))
 	return layout.Block(rows[top:], lay.valueW, lay.bodyH)
