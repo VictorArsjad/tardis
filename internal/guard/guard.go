@@ -1,8 +1,9 @@
 // Package guard decides what the `:` prompt may do with a raw command. Today
-// it is the stopgap of ticket 18: an allowlist of read-only, non-blocking,
-// bounded commands, and a refusal for everything else. Ticket 19 replaces the
-// body of Classify with the ADR-0003 classifier (refuse, rewrite, confirm,
-// type-back, size-check); the caller already switches on Verdict.Kind.
+// it is the stopgap of ticket 18: an allowlist of read-only, non-blocking
+// commands whose transfer is bounded by what the user names, and a refusal for
+// everything else. Ticket 19 replaces the body of Classify with the ADR-0003
+// classifier and adds Kinds (rewrite, confirm, type-back, size check) with
+// their payloads to Verdict; callers keep building a Guard and calling Classify.
 package guard
 
 import (
@@ -18,54 +19,51 @@ type Kind int
 const (
 	// Allow: send it as typed.
 	Allow Kind = iota
-	// Refuse: send nothing; show Reason and, when set, the Hint.
+	// Refuse: send nothing; show Reason.
 	Refuse
-	// The kinds below are the seam for ticket 19. The caller treats each as a
-	// refusal until it learns to act on it (see app/raw.go).
-
-	// Rewrite: send Args instead of what was typed (DEL → UNLINK), shown as sent.
-	Rewrite
-	// ConfirmWrite: send only after the EDIT-1 confirm dialog says yes.
-	ConfirmWrite
-	// TypeBack: send only after the user types Typed back (FLUSHDB: db0).
-	TypeBack
-	// SizeCheck: ask the key's size first; over the threshold offer the paged view.
-	SizeCheck
 )
 
 // Verdict is Classify's answer.
 type Verdict struct {
 	Kind   Kind
-	Reason string   // Refuse: why, in the user's words
-	Hint   string   // Refuse: what to do instead, empty for none
-	Args   []string // Rewrite: the command to send
-	Typed  string   // TypeBack: the text the user must type
+	Reason string // Refuse: why, in the user's words
 }
 
+// Guard is what the classifier needs to know about the session. Ticket 19
+// adds the COMMAND INFO flags table (RAW-8) next to these.
+type Guard struct {
+	DB       int  // the selected database (FLUSHDB's type-back text is db<N>)
+	ReadOnly bool // read-only mode (RAW-7)
+}
+
+func refuse(reason string) Verdict { return Verdict{Kind: Refuse, Reason: reason} }
+
 // Classify judges a command (name first, then arguments).
-func Classify(args []string) Verdict {
+func (g Guard) Classify(args []string) Verdict {
 	if len(args) == 0 {
-		return Verdict{Kind: Refuse, Reason: msg.RawNotYet}
+		return refuse(msg.RawNotYet)
 	}
 	name := strings.ToUpper(args[0])
-	if plain[name] {
+	switch {
+	case plain[name]:
 		return Verdict{Kind: Allow}
+	case scanFamily[name]:
+		if scanBounded(name, args) {
+			return Verdict{Kind: Allow}
+		}
+		return refuse(msg.RawCountUnbounded)
+	case name == "GETRANGE":
+		if len(args) == 4 && boundedRange(args[2], args[3]) {
+			return Verdict{Kind: Allow}
+		}
+		return refuse(msg.RawRangeUnbounded)
 	}
-	if subs, ok := withSub[name]; ok && len(args) > 1 {
-		if min, ok := subs[strings.ToUpper(args[1])]; ok && len(args) >= min {
+	if forms, ok := withSub[name]; ok && len(args) > 1 {
+		if f, ok := forms[strings.ToUpper(args[1])]; ok && f.fits(len(args)) {
 			return Verdict{Kind: Allow}
 		}
 	}
-	if name == "GETRANGE" && len(args) == 4 {
-		if boundedRange(args[2], args[3]) {
-			return Verdict{Kind: Allow}
-		}
-		return Verdict{Kind: Refuse, Reason: msg.RawRangeUnbounded}
-	}
-	if name == "GETRANGE" {
-		return Verdict{Kind: Refuse, Reason: msg.RawRangeUnbounded}
-	}
-	return Verdict{Kind: Refuse, Reason: msg.RawNotYet}
+	return refuse(msg.RawNotYet)
 }
 
 // maxRange is the widest GETRANGE the stopgap allows, in bytes (one value page).
@@ -77,19 +75,64 @@ func boundedRange(start, end string) bool {
 	return err1 == nil && err2 == nil && s >= 0 && e >= s && e-s < maxRange
 }
 
-// plain are the commands allowed with any arguments: read-only, never
-// blocking, and bounded by what the user names (a key, or SCAN's cursor).
-var plain = set("PING", "ECHO", "TYPE", "TTL", "PTTL", "EXISTS", "STRLEN", "HLEN", "LLEN", "SCARD",
-	"ZCARD", "XLEN", "DBSIZE", "INFO", "TIME", "HGET", "HMGET", "HEXISTS", "SISMEMBER", "ZSCORE",
-	"ZRANK", "LINDEX", "SCAN", "HSCAN", "SSCAN", "ZSCAN")
+// maxScanCount is the largest COUNT a SCAN-family call may ask for. Redis
+// walks COUNT buckets in one blocking call and its default is 10.
+const maxScanCount = 1000
 
-// withSub are the allowed commands that are named by command and subcommand,
-// with the number of words (the name included) the form needs.
-var withSub = map[string]map[string]int{
-	"OBJECT":  {"ENCODING": 3, "FREQ": 3, "IDLETIME": 3},
-	"MEMORY":  {"USAGE": 3},
-	"COMMAND": {"DOCS": 3, "INFO": 3, "COUNT": 2}, // bare COMMAND DOCS/INFO list every command
-	"CLIENT":  {"GETNAME": 2, "ID": 2},
+// scanFamily are the cursor commands: SCAN cursor, and HSCAN/SSCAN/ZSCAN key cursor.
+var scanFamily = map[string]bool{"SCAN": true, "HSCAN": true, "SSCAN": true, "ZSCAN": true}
+
+// scanBounded reports that a SCAN-family call has its cursor, and that every
+// COUNT in it is a whole number from 1 to maxScanCount. COUNT absent is fine.
+func scanBounded(name string, args []string) bool {
+	i := 2 // SCAN cursor [options]
+	if name != "SCAN" {
+		i = 3 // XSCAN key cursor [options]
+	}
+	if len(args) < i {
+		return false
+	}
+	for ; i < len(args); i++ {
+		switch strings.ToUpper(args[i]) {
+		case "MATCH", "TYPE": // their value is a pattern or a type name, never an option
+			i++
+		case "COUNT":
+			i++
+			if i >= len(args) {
+				return false
+			}
+			if n, err := strconv.ParseInt(args[i], 10, 64); err != nil || n < 1 || n > maxScanCount {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// plain are the commands allowed with any arguments: read-only, never
+// blocking, and bounded by the values the user names (keys, one cursor): their
+// reply does not grow with the data.
+var plain = set("PING", "ECHO", "TYPE", "TTL", "PTTL", "EXISTS", "STRLEN", "HLEN", "LLEN", "SCARD",
+	"ZCARD", "XLEN", "DBSIZE", "INFO", "TIME", "HEXISTS", "SISMEMBER", "ZSCORE", "ZRANK")
+
+// form is the number of words (the name included) a command + subcommand
+// takes: exactly n, or at least n when open (the words are names the user lists).
+type form struct {
+	n    int
+	open bool
+}
+
+func (f form) fits(words int) bool { return words == f.n || f.open && words > f.n }
+
+// withSub are the allowed commands named by command and subcommand. The forms
+// are exact: MEMORY USAGE k SAMPLES 0 walks the whole value, so it is refused.
+// COMMAND DOCS and INFO take the names the user lists; bare, they list every
+// command.
+var withSub = map[string]map[string]form{
+	"OBJECT":  {"ENCODING": {3, false}, "FREQ": {3, false}, "IDLETIME": {3, false}},
+	"MEMORY":  {"USAGE": {3, false}},
+	"COMMAND": {"DOCS": {3, true}, "INFO": {3, true}, "COUNT": {2, false}},
+	"CLIENT":  {"GETNAME": {2, false}, "ID": {2, false}},
 }
 
 func set(names ...string) map[string]bool {
