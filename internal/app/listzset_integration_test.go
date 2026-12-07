@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
 // pagesFlat opens key (a list or sorted set of n elements, already seeded)
@@ -29,7 +32,7 @@ func pagesFlat(t *testing.T, key, sizeCmd, readCmd string, n int) {
 	runtime.ReadMemStats(&before)
 
 	m = press(t, m, "enter")
-	if top, _ := borders(m); !strings.Contains(top, fmt.Sprintf("%s %d  rows 1–1000", sizeCmd, n)) {
+	if top, _ := borders(m); !strings.Contains(top, "┬─ "+key+"  ") || !strings.Contains(top, fmt.Sprintf("%s %d  rows 1–1000", sizeCmd, n)) {
 		t.Fatalf("title = %q\n%s", top, screen(m))
 	}
 	last := 1
@@ -132,21 +135,46 @@ func TestVIEW7_RealServerListAndSortedSetRows(t *testing.T) {
 		redis.Z{Score: 1.1, Member: "low"}, redis.Z{Score: 2, Member: "two"},
 		redis.Z{Score: 1e20, Member: "huge"}, redis.Z{Score: -3.5, Member: "neg"},
 		redis.Z{Score: 1e-5, Member: "tiny"})
-	m, _ := realApp(t, 0)
-	m = resizeTo(t, m, 99, 30)      // narrow: the value pane alone, so a row is only its own cells
-	m = filterTo(t, m, "t12:T12R:") // both keys: the list sorts first
-	m = press(t, m, "enter")
+	// Each key is opened by its exact name in an app of its own: the order a
+	// SCAN returns keys in is not guaranteed, so no position is assumed, and
+	// the title says which key opened before any row is checked.
+	open := func(key string) tea.Model {
+		m, _ := realApp(t, 0)
+		m = resizeTo(t, m, 99, 30) // narrow: the value pane alone, so a row is only its own cells
+		m = filterTo(t, m, key)
+		m = press(t, m, "enter")
+		if top, _ := borders(m); !strings.HasPrefix(top, "╭─ "+key+"  ") {
+			t.Fatalf("opened another key than %s:\n%s", key, screen(m))
+		}
+		return m
+	}
+	m := open(lk)
 	for i, want := range [][]string{{"0", "first"}, {"1", `{"a":1}`}, {"2", "third"}} {
 		if !hasCells(m, want...) {
 			t.Errorf("list row %d %v missing:\n%s", i, want, screen(m))
 		}
 	}
-	m = press(t, m, "esc", "j", "enter")
-	// The server's own text over RESP2 (the connection's protocol), not a
-	// float printed again: 1e20 is "1e+20", not 100000000000000000000.
-	for _, want := range [][]string{{"neg", "-3.5"}, {"low", "1.1"}, {"two", "2"}, {"huge", "1e+20"}, {"tiny", "0.00001"}} {
-		if !hasCells(m, want...) {
-			t.Errorf("zset row %v missing:\n%s", want, screen(m))
+	m = open(zk)
+	// The server's own text, whatever its version writes (6.0 prints 1.1 as
+	// 1.1000000000000001, 7.x as 1.1): read it over RESP2, as tardis does, and
+	// expect exactly that, not a double printed again. 1e20 is "1e+20" for
+	// every version, not 100000000000000000000.
+	r2 := redis.NewClient(&redis.Options{Addr: testkit.Server(t, testkit.EnvRedis), Protocol: 2})
+	t.Cleanup(func() { r2.Close() })
+	raw, err := r2.Do(ctx, "ZRANGE", zk, 0, 9, "WITHSCORES").Slice()
+	if err != nil || len(raw) != 10 {
+		t.Fatalf("ZRANGE over RESP2 = %v, %v", raw, err)
+	}
+	scores := map[string]string{}
+	for i := 0; i < len(raw); i += 2 {
+		scores[fmt.Sprint(raw[i])] = fmt.Sprint(raw[i+1])
+	}
+	if scores["huge"] != "1e+20" {
+		t.Errorf("the server says huge is %q", scores["huge"])
+	}
+	for member, score := range scores {
+		if !hasCells(m, member, score) {
+			t.Errorf("zset row %s %s missing:\n%s", member, score, screen(m))
 		}
 	}
 }
