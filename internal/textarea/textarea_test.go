@@ -128,3 +128,78 @@ func TestTypedRunesAreInserted(t *testing.T) {
 		t.Errorf("text = %q", a.Text())
 	}
 }
+
+// A rune that EscapeName escapes everywhere else is escaped here too: a C1
+// control (U+009B is CSI on some terminals) or a bidi override must not reach
+// the terminal as itself. The text is untouched.
+func TestEDIT9_RunesThatEveryOtherScreenEscapesAreEscapedHere(t *testing.T) {
+	in := "a\u009bb\u202ec\u2028d\ufeffe\x1bf"
+	a := textarea.New(in, 40, 3)
+	row := ansi.Strip(a.View()[0])
+	for _, raw := range []string{"\u009b", "\u202e", "\u2028", "\ufeff", "\x1b"} {
+		if strings.Contains(row, raw) {
+			t.Errorf("raw %U in %q", []rune(raw)[0], row)
+		}
+	}
+	for _, want := range []string{`\u009b`, `\u202e`, `\u2028`, `\ufeff`, "␛"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("%q is not shown as %s", row, want)
+		}
+	}
+	if a.Text() != in {
+		t.Errorf("drawing changed the text: %q", a.Text())
+	}
+	if w := ansi.StringWidth(a.View()[0]); w != 40 {
+		t.Errorf("row is %d cells, want 40: width is measured on the shown form", w)
+	}
+}
+
+// `up` from the end of a wrapped line used to stay where it was: the column
+// capped at the end of the row above is the start of the row below.
+func TestEDIT9_UpOnAWrappedLineMovesToTheRowAbove(t *testing.T) {
+	a := textarea.New("0123456789abcdefghijk", 8, 6) // rows of 7: [0,7) [7,14) [14,21)
+	a = a.Key("up", "").Insert("|")
+	if got := a.Text(); got != "0123456789abc|defghijk" { // the last cell of the row above, not the first of this one
+		t.Errorf("after up: %q", got)
+	}
+	a = textarea.New("0123456789abcdefghijk", 8, 6).Key("up", "").Key("up", "").Insert("|")
+	if got := a.Text(); got != "012345|6789abcdefghijk" {
+		t.Errorf("after up up: %q", got)
+	}
+	a = textarea.New("0123456789abcdefghijk", 8, 6).Key("ctrl+home", "").Key("down", "").Key("down", "").Insert("|")
+	if got := a.Text(); got != "0123456789abcd|efghijk" {
+		t.Errorf("after down down: %q", got)
+	}
+}
+
+// Width and movement are by grapheme cluster: a family emoji is one cell of
+// 2 columns, one step of the cursor and, I chose, one backspace.
+func TestEDIT9_AGraphemeClusterIsOneStepAndTwoCells(t *testing.T) {
+	family := "👨‍👩‍👧"
+	a := textarea.New("a"+family+"b", 6, 3) // 5 cells of text per row: all on one row
+	if rows := a.View(); !strings.Contains(ansi.Strip(rows[0]), "a"+family+"b") || len(rows) != 3 {
+		t.Errorf("view = %q", rows)
+	}
+	if w := ansi.StringWidth(a.View()[0]); w != 6 {
+		t.Errorf("row is %d cells", w)
+	}
+	a = a.Key("left", "").Key("left", "").Insert("|") // over b, then over the whole emoji
+	if got := a.Text(); got != "a|"+family+"b" {
+		t.Errorf("left left: %q", got)
+	}
+	a = textarea.New("a"+family+"b", 20, 3).Key("left", "").Key("backspace", "")
+	if got := a.Text(); got != "ab" {
+		t.Errorf("backspace over the emoji: %q", got)
+	}
+	a = textarea.New("a"+family+"b", 20, 3).Key("home", "").Key("right", "").Key("delete", "")
+	if got := a.Text(); got != "ab" {
+		t.Errorf("delete before the emoji: %q", got)
+	}
+	// Wrapping never cuts a cluster: a 3-cell row holds "a" and then the emoji does not fit with it.
+	b := textarea.New("a"+family+family, 4, 6) // 3 cells per row
+	for _, r := range b.View() {
+		if s := ansi.Strip(r); strings.ContainsAny(s, "‍") && !strings.Contains(s, family) {
+			t.Errorf("a cluster was cut: %q", s)
+		}
+	}
+}

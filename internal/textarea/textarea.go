@@ -13,9 +13,13 @@ package textarea
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
+
+	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
 var cursorStyle = lipgloss.NewStyle().Reverse(true)
@@ -134,9 +138,10 @@ func (a Area) edited(lines [][]rune) Area {
 func (a Area) backspace() Area {
 	switch {
 	case a.col > 0:
+		from := a.clusterStart(a.col - 1) // a whole grapheme cluster goes, not one rune of it
 		ls := slices.Clone(a.lines)
-		ls[a.row] = slices.Delete(slices.Clone(ls[a.row]), a.col-1, a.col)
-		a.col--
+		ls[a.row] = slices.Delete(slices.Clone(ls[a.row]), from, a.col)
+		a.col = from
 		return a.edited(ls)
 	case a.row > 0:
 		ls := slices.Clone(a.lines)
@@ -154,7 +159,7 @@ func (a Area) del() Area {
 	ls := slices.Clone(a.lines)
 	switch {
 	case a.col < len(ls[a.row]):
-		ls[a.row] = slices.Delete(slices.Clone(ls[a.row]), a.col, a.col+1)
+		ls[a.row] = slices.Delete(slices.Clone(ls[a.row]), a.col, a.clusterEnd(a.col))
 		return a.edited(ls)
 	case a.row < len(ls)-1:
 		ls[a.row] = append(slices.Clone(ls[a.row]), ls[a.row+1]...)
@@ -167,7 +172,7 @@ func (a Area) del() Area {
 func (a Area) left() Area {
 	switch {
 	case a.col > 0:
-		a.col--
+		a.col = a.clusterStart(a.col - 1)
 	case a.row > 0:
 		a.row--
 		a.col = len(a.lines[a.row])
@@ -178,7 +183,7 @@ func (a Area) left() Area {
 func (a Area) right() Area {
 	switch {
 	case a.col < len(a.lines[a.row]):
-		a.col++
+		a.col = a.clusterEnd(a.col)
 	case a.row < len(a.lines)-1:
 		a.row++
 		a.col = 0
@@ -186,40 +191,95 @@ func (a Area) right() Area {
 	return a
 }
 
-// seg is one wrapped row: runes [from, to) of line.
-type seg struct{ line, from, to int }
+// cluster is one grapheme cluster of a line: runes [from, to), drawn as text
+// w cells wide. Cursor movement, deletion and wrapping all go by clusters, so
+// a ZWJ emoji or a letter with its accents is one step and never cut.
+type cluster struct {
+	from, to int
+	text     string
+	w        int
+}
 
-// shown is how a rune is drawn: control characters as their symbol, so a raw
-// tab or CR never reaches the terminal. Every shown rune is one cell or the
-// width of the rune itself.
-func shown(r rune) string {
+// shownRune is how a rune is drawn: the C0 controls as their control picture
+// (one cell), everything EscapeName escapes elsewhere (C1 controls, line and
+// paragraph separators, bidi controls, the BOM) as \uXXXX, the rest as itself.
+// A raw one never reaches the terminal. The text itself is never changed.
+func shownRune(r rune) string {
 	switch {
 	case r < 0x20:
 		return string(rune(0x2400 + r))
 	case r == 0x7f:
 		return "␡"
 	}
-	return string(r)
+	return layout.EscapeName(string(r))
 }
 
-func width(r rune) int { return ansi.StringWidth(shown(r)) }
+// clusters splits a line into its grapheme clusters, with their drawn form.
+func clusters(line []rune) []cluster {
+	var out []cluster
+	rest, at := string(line), 0
+	for rest != "" {
+		g, next, _, _ := uniseg.FirstGraphemeClusterInString(rest, -1)
+		n := utf8.RuneCountInString(g)
+		var b strings.Builder
+		for _, r := range g {
+			b.WriteString(shownRune(r))
+		}
+		out = append(out, cluster{at, at + n, b.String(), ansi.StringWidth(b.String())})
+		at += n
+		rest = next
+	}
+	return out
+}
+
+// clusterStart is the start of the cluster that holds rune offset i of the
+// cursor's line (a cursor that sits inside one, after an insert, snaps to it).
+func (a Area) clusterStart(i int) int {
+	start := 0
+	for _, c := range clusters(a.lines[a.row]) {
+		if c.from <= i && i < c.to {
+			return c.from
+		}
+		start = c.to
+	}
+	return min(start, i)
+}
+
+// clusterEnd is the end of the cluster that starts at or holds rune offset i.
+func (a Area) clusterEnd(i int) int {
+	for _, c := range clusters(a.lines[a.row]) {
+		if c.from <= i && i < c.to {
+			return c.to
+		}
+	}
+	return i
+}
+
+// seg is one wrapped row: the clusters of line from rune offset from to to.
+type seg struct {
+	line, from, to int
+	cl             []cluster
+}
 
 // segs is every wrapped row. A row holds at most w-1 cells, so the cursor
-// always has a cell after the text.
+// always has a cell after the text; a cluster is never split, and one wider
+// than the row stands alone.
 func (a Area) segs() []seg {
 	limit := a.w - 1
 	var out []seg
 	for i, l := range a.lines {
-		from, cells := 0, 0
-		for j, r := range l {
-			rw := width(r)
-			if cells+rw > limit && j > from {
-				out = append(out, seg{i, from, j})
-				from, cells = j, 0
+		cur := seg{line: i}
+		cells := 0
+		for _, c := range clusters(l) {
+			if cells+c.w > limit && len(cur.cl) > 0 {
+				out = append(out, cur)
+				cur, cells = seg{line: i, from: c.from}, 0
 			}
-			cells += rw
+			cur.cl = append(cur.cl, c)
+			cur.to = c.to
+			cells += c.w
 		}
-		out = append(out, seg{i, from, len(l)})
+		out = append(out, cur)
 	}
 	return out
 }
@@ -232,8 +292,11 @@ func (a Area) at(ss []seg) (idx, x int) {
 		}
 		last := i+1 == len(ss) || ss[i+1].line != a.row
 		if a.col >= s.from && (a.col < s.to || last) {
-			for _, r := range a.lines[a.row][s.from:a.col] {
-				x += width(r)
+			for _, c := range s.cl {
+				if c.to > a.col || c.from >= a.col {
+					break
+				}
+				x += c.w
 			}
 			return i, x
 		}
@@ -250,9 +313,16 @@ func (a Area) vertical(n int) Area {
 	to := max(0, min(len(ss)-1, idx+n))
 	s := ss[to]
 	cells, col := 0, s.from
-	for col < s.to && cells+width(a.lines[s.line][col]) <= a.want {
-		cells += width(a.lines[s.line][col])
-		col++
+	last := to+1 == len(ss) || ss[to+1].line != s.line
+	for _, c := range s.cl {
+		if cells+c.w > a.want {
+			break
+		}
+		cells += c.w
+		col = c.to
+	}
+	if col == s.to && !last { // s.to is the first position of the next row
+		col = s.cl[len(s.cl)-1].from
 	}
 	a.row, a.col = s.line, col
 	return a
@@ -282,16 +352,17 @@ func (a Area) View() []string {
 		s := ss[i]
 		var b strings.Builder
 		cells := 0
-		for j := s.from; j < s.to; j++ {
-			r := a.lines[s.line][j]
-			cells += width(r)
-			if i == idx && j == a.col {
-				b.WriteString(cursorStyle.Render(shown(r)))
+		cursorDrawn := false
+		for _, c := range s.cl {
+			cells += c.w
+			if i == idx && !cursorDrawn && a.col >= c.from && a.col < c.to {
+				b.WriteString(cursorStyle.Render(c.text))
+				cursorDrawn = true
 			} else {
-				b.WriteString(shown(r))
+				b.WriteString(c.text)
 			}
 		}
-		if i == idx && a.col >= s.to {
+		if i == idx && !cursorDrawn {
 			b.WriteString(cursorStyle.Render(" "))
 			cells++
 		}
