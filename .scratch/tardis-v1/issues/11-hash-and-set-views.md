@@ -6,7 +6,7 @@
 
 **Status:** resolved
 
-- [x] `HLEN`/`SCARD` first, then `HSCAN`/`SSCAN` with `COUNT 1000`; never `HGETALL`/`SMEMBERS` (bounded reads; the PRD was changed to match, VIEW-4, VIEW-6). Up to 1,000 elements are read to the cursor's end; a larger one opens a ~1,000-element window and `m` replaces it with the next.
+- [x] `HLEN`/`SCARD` first, then `HSCAN`/`SSCAN` with `COUNT 1000`; never `HGETALL`/`SMEMBERS` (bounded reads; as PRD VIEW-4 and VIEW-6 now say). Up to 1,000 elements are read to the cursor's end; a larger one opens a ~1,000-element window and `m` replaces it with the next.
 - [x] Pane titles show `HLEN n` / `SCARD n` and the TTL.
 - [x] Format detection applies to values and members.
 - [x] Integration test: a 5M-field hash opens and pages with flat memory (AC-10, hash part).

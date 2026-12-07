@@ -66,6 +66,7 @@ func realApp(t *testing.T, db int) (tea.Model, *executor.Redis) {
 	ex := executor.NewRedis(redis.NewClient(&redis.Options{Addr: testkit.Server(t, testkit.EnvRedis), DB: db}))
 	t.Cleanup(func() { ex.Close() })
 	testkit.Guard(t, ex)
+	testkit.GuardValueReads(t, ex) // the hash and string readers never send an unbounded read
 	var m tea.Model = app.New(ex, app.Options{Addr: "test", DB: db, Clock: noTick})
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
 	m, _ = run(t, m, m.Init()())
