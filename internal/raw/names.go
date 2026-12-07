@@ -1,5 +1,7 @@
 package raw
 
+import "strings"
+
 // CommonNames is the command list Tab completes from when COMMAND DOCS is not
 // there (Redis before 7.0, or an error): the commands people type most, in
 // upper case. It is not the server's list and need not be complete.
@@ -34,7 +36,7 @@ var CommonNames = []string{
 func CommandNames(v any) []string {
 	var out []string
 	add := func(k any) {
-		if s, ok := k.(string); ok && s != "" && !containsBar(s) {
+		if s, ok := k.(string); ok && s != "" && !strings.Contains(s, "|") {
 			out = append(out, s)
 		}
 	}
@@ -49,13 +51,4 @@ func CommandNames(v any) []string {
 		}
 	}
 	return out
-}
-
-func containsBar(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] == '|' {
-			return true
-		}
-	}
-	return false
 }

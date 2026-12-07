@@ -2,10 +2,10 @@ package raw
 
 import (
 	"fmt"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/VictorArsjad/tardis/internal/layout"
@@ -22,23 +22,21 @@ const (
 // Rendered is a reply as redis-cli would print it, one entry per line.
 type Rendered struct {
 	Lines     []string
-	Items     int  // how many items were drawn
 	Truncated bool // the reply had more than MaxItems; the caller adds the note
 }
 
-// Render draws a reply, or an error (err wins over v). v is what go-redis
-// returns for a command: nil, string, int64, float64, bool, error, []any and
-// map[any]any (RESP3), with those nested.
-func Render(v any, err error) Rendered {
+// Render draws a reply. v is what go-redis returns for a command: nil, string,
+// int64, float64, bool, *big.Int, error, []any and map[any]any (RESP3), with
+// those nested.
+func Render(v any) Rendered {
 	r := &renderer{left: MaxItems}
-	var lines []string
-	if err != nil {
-		r.take()
-		lines = []string{msg.RawError + layout.EscapeName(err.Error())}
-	} else {
-		lines = r.value(v)
-	}
-	return Rendered{Lines: lines, Items: MaxItems - r.left, Truncated: r.truncated}
+	lines := r.value(v)
+	return Rendered{Lines: lines, Truncated: r.truncated}
+}
+
+// RenderError draws an error reply, given as the text of the error.
+func RenderError(text string) Rendered {
+	return Rendered{Lines: []string{msg.RawError + layout.EscapeName(text)}}
 }
 
 type renderer struct {
@@ -62,12 +60,6 @@ func (r *renderer) value(v any) []string {
 		return r.array(x)
 	case map[any]any:
 		return r.hash(x)
-	case map[string]any:
-		m := make(map[any]any, len(x))
-		for k, e := range x {
-			m[k] = e
-		}
-		return r.hash(m)
 	}
 	if !r.take() {
 		return nil
@@ -77,8 +69,8 @@ func (r *renderer) value(v any) []string {
 		return []string{msg.RawNil}
 	case int64:
 		return []string{msg.RawInteger + strconv.FormatInt(x, 10)}
-	case int:
-		return []string{msg.RawInteger + strconv.Itoa(x)}
+	case *big.Int:
+		return []string{msg.RawBigNumber + x.String()}
 	case float64:
 		return []string{msg.RawDouble + strconv.FormatFloat(x, 'g', -1, 64)}
 	case bool:
@@ -90,8 +82,6 @@ func (r *renderer) value(v any) []string {
 		return []string{msg.RawError + layout.EscapeName(x.Error())}
 	case string:
 		return []string{bulk(x)}
-	case []byte:
-		return []string{bulk(string(x))}
 	}
 	return []string{bulk(fmt.Sprint(v))}
 }
@@ -99,9 +89,9 @@ func (r *renderer) value(v any) []string {
 // bulk is a bulk string with at most MaxBulkBytes of it drawn.
 func bulk(s string) string {
 	if len(s) > MaxBulkBytes {
-		return Quote(s[:MaxBulkBytes]) + msg.RawCut
+		return layout.Quote(layout.CutBytes(s, MaxBulkBytes)) + msg.RawCut
 	}
-	return Quote(s)
+	return layout.Quote(s)
 }
 
 func (r *renderer) array(a []any) []string {
@@ -177,42 +167,4 @@ func nest(out []string, prefix string, sub []string) []string {
 		}
 	}
 	return out
-}
-
-// Quote is s in double quotes with redis-cli's escapes: \" \\ \n \r \t \a \b,
-// and \xNN for every byte that is not part of a printable character. Printable
-// UTF-8 is kept as it is (redis-cli would escape it too; a Redis browser
-// should not make text unreadable).
-func Quote(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for i := 0; i < len(s); {
-		c, size := utf8.DecodeRuneInString(s[i:])
-		switch {
-		case c == utf8.RuneError && size == 1:
-			fmt.Fprintf(&b, `\x%02x`, s[i])
-		case c == '"' || c == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(c)
-		case c == '\n':
-			b.WriteString(`\n`)
-		case c == '\r':
-			b.WriteString(`\r`)
-		case c == '\t':
-			b.WriteString(`\t`)
-		case c == '\a':
-			b.WriteString(`\a`)
-		case c == '\b':
-			b.WriteString(`\b`)
-		case !unicode.IsPrint(c):
-			for j := 0; j < size; j++ {
-				fmt.Fprintf(&b, `\x%02x`, s[i+j])
-			}
-		default:
-			b.WriteString(s[i : i+size])
-		}
-		i += size
-	}
-	b.WriteByte('"')
-	return b.String()
 }

@@ -3,6 +3,7 @@ package raw_test
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"reflect"
 	"strings"
 	"testing"
@@ -48,7 +49,7 @@ func TestRAW3_RenderEveryShape(t *testing.T) {
 		{"array of maps", []any{map[any]any{"k": "v"}}, nil, []string{`1) 1# "k" => "v"`}},
 		{"ten items align", tenItems(), nil, nil}, // checked below
 	} {
-		got := raw.Render(tc.v, tc.err)
+		got := render(tc.v, tc.err)
 		if tc.name == "ten items align" {
 			if got.Lines[0] != ` 1) "0"` || got.Lines[9] != `10) "9"` {
 				t.Errorf("%s: %q", tc.name, got.Lines)
@@ -61,6 +62,26 @@ func TestRAW3_RenderEveryShape(t *testing.T) {
 		if got.Truncated {
 			t.Errorf("%s: truncated", tc.name)
 		}
+	}
+}
+
+// render is Render for a value, or RenderError for an error.
+func render(v any, err error) raw.Rendered {
+	if err != nil {
+		return raw.RenderError(err.Error())
+	}
+	return raw.Render(v)
+}
+
+func TestRAW3_BigNumberAndTheRuneBoundaryOfTheBulkCut(t *testing.T) {
+	n, _ := new(big.Int).SetString("123456789012345678901234567890", 10)
+	if got := raw.Render(n).Lines; !reflect.DeepEqual(got, []string{"(big number) 123456789012345678901234567890"}) {
+		t.Errorf("big number: %q", got)
+	}
+	// 4,096 is not a multiple of 3: a byte cut would split a euro sign.
+	got := raw.Render(strings.Repeat("€", 3000)).Lines[0]
+	if strings.Contains(got, `\x`) || !strings.HasSuffix(got, `…`) {
+		t.Errorf("the cut split a character: …%s", got[len(got)-20:])
 	}
 }
 
@@ -77,9 +98,9 @@ func TestRAW3_TruncatesAtAThousandItemsCountedAcrossNesting(t *testing.T) {
 	for i := range flat {
 		flat[i] = int64(i)
 	}
-	got := raw.Render(flat, nil)
-	if !got.Truncated || len(got.Lines) != 1000 || got.Items != 1000 {
-		t.Fatalf("flat: truncated=%v lines=%d items=%d", got.Truncated, len(got.Lines), got.Items)
+	got := raw.Render(flat)
+	if !got.Truncated || len(got.Lines) != 1000 {
+		t.Fatalf("flat: truncated=%v lines=%d", got.Truncated, len(got.Lines))
 	}
 	if got.Lines[999] != "1000) (integer) 999" {
 		t.Errorf("last line %q", got.Lines[999])
@@ -90,9 +111,9 @@ func TestRAW3_TruncatesAtAThousandItemsCountedAcrossNesting(t *testing.T) {
 	for i := range nested {
 		nested[i] = []any{int64(i), int64(i)}
 	}
-	got = raw.Render(nested, nil)
-	if !got.Truncated || got.Items != 1000 {
-		t.Fatalf("nested: truncated=%v items=%d", got.Truncated, got.Items)
+	got = raw.Render(nested)
+	if !got.Truncated {
+		t.Fatalf("nested: truncated=%v", got.Truncated)
 	}
 	if n := strings.Count(strings.Join(got.Lines, "\n"), "(integer)"); n != 1000 {
 		t.Errorf("nested: %d integers rendered", n)
@@ -102,7 +123,7 @@ func TestRAW3_TruncatesAtAThousandItemsCountedAcrossNesting(t *testing.T) {
 	for i := range exact {
 		exact[i] = "x"
 	}
-	if got = raw.Render(exact, nil); got.Truncated || len(got.Lines) != 1000 {
+	if got = raw.Render(exact); got.Truncated || len(got.Lines) != 1000 {
 		t.Errorf("exactly 1,000 items is not truncated: %v %d", got.Truncated, len(got.Lines))
 	}
 
@@ -110,39 +131,23 @@ func TestRAW3_TruncatesAtAThousandItemsCountedAcrossNesting(t *testing.T) {
 	for i := 0; i < 1200; i++ {
 		m[fmt.Sprintf("k%04d", i)] = "v"
 	}
-	if got = raw.Render(m, nil); !got.Truncated || got.Items != 1000 {
-		t.Errorf("map: truncated=%v items=%d", got.Truncated, got.Items)
+	if got = raw.Render(m); !got.Truncated || strings.Count(strings.Join(got.Lines, "\n"), "=>") != 500 {
+		t.Errorf("map: truncated=%v lines=%d", got.Truncated, len(got.Lines))
 	}
 }
 
 func TestRAW3_OneBulkStringIsBoundedInTheRender(t *testing.T) {
-	got := raw.Render(strings.Repeat("a", 1<<20), nil)
+	got := raw.Render(strings.Repeat("a", 1<<20))
 	if len(got.Lines) != 1 || len(got.Lines[0]) > raw.MaxBulkBytes+16 || !strings.HasSuffix(got.Lines[0], "…") {
 		t.Errorf("%d lines, first %d bytes", len(got.Lines), len(got.Lines[0]))
 	}
-	exact := raw.Render(strings.Repeat("a", raw.MaxBulkBytes), nil)
+	exact := raw.Render(strings.Repeat("a", raw.MaxBulkBytes))
 	if strings.Contains(exact.Lines[0], "…") {
 		t.Errorf("a bulk of exactly the limit is not cut")
 	}
 	// Escapes can be four bytes each: the bound is on the input bytes.
-	bin := raw.Render(strings.Repeat("\x00", 1<<16), nil)
+	bin := raw.Render(strings.Repeat("\x00", 1<<16))
 	if len(bin.Lines[0]) > raw.MaxBulkBytes*4+16 {
 		t.Errorf("binary bulk rendered %d bytes", len(bin.Lines[0]))
-	}
-}
-
-func TestRAW3_QuoteMatchesRedisCLIEscapes(t *testing.T) {
-	for in, want := range map[string]string{
-		"plain":  `"plain"`,
-		"a b":    `"a b"`,
-		"\a\b":   `"\a\b"`,
-		"\xe4":   `"\xe4"`,
-		" x":     `"\xe2\x80\xa8x"`, // invisible separators are escaped bytewise
-		"\x7f":   `"\x7f"`,
-		"snow ☃": `"snow ☃"`,
-	} {
-		if got := raw.Quote(in); got != want {
-			t.Errorf("Quote(%q) = %s, want %s", in, got, want)
-		}
 	}
 }

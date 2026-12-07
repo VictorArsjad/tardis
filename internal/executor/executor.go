@@ -5,11 +5,14 @@ package executor
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
 // DefaultTimeout bounds every call that has no earlier deadline.
@@ -108,37 +111,7 @@ func quoteArg(a string) string {
 	if plain {
 		return a
 	}
-	var b strings.Builder
-	b.WriteByte('"')
-	for i := 0; i < len(a); {
-		c, size := utf8.DecodeRuneInString(a[i:])
-		switch {
-		case c == utf8.RuneError && size == 1:
-			fmt.Fprintf(&b, `\x%02x`, a[i])
-		case c == '"' || c == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(c)
-		case c == '\n':
-			b.WriteString(`\n`)
-		case c == '\r':
-			b.WriteString(`\r`)
-		case c == '\t':
-			b.WriteString(`\t`)
-		case c == '\a':
-			b.WriteString(`\a`)
-		case c == '\b':
-			b.WriteString(`\b`)
-		case !unicode.IsPrint(c):
-			for j := 0; j < size; j++ {
-				fmt.Fprintf(&b, `\x%02x`, a[i+j])
-			}
-		default:
-			b.WriteString(a[i : i+size])
-		}
-		i += size
-	}
-	b.WriteByte('"')
-	return b.String()
+	return layout.Quote(a)
 }
 
 // Display is the command shortened for screens: every argument longer than
@@ -147,11 +120,7 @@ func (r Record) Display() string {
 	parts := make([]string, len(r.args))
 	for i, a := range r.args {
 		if len(a) > maxArgDisplay {
-			cut := maxArgDisplay
-			for cut > 0 && !utf8.RuneStart(a[cut]) {
-				cut--
-			}
-			a = a[:cut] + "…"
+			a = layout.CutBytes(a, maxArgDisplay) + "…"
 		}
 		parts[i] = a
 	}
@@ -343,6 +312,19 @@ func countItems(v any) int {
 var secretConfigs = map[string]bool{
 	"requirepass": true, "masterauth": true, "primaryauth": true,
 	"tls-key-file-pass": true, "tls-client-key-file-pass": true,
+}
+
+// Redacts reports whether Record would hide part of the command because it
+// carries a credential (AUTH's password, ACL SETUSER's rules, a secret CONFIG
+// SET value, ...). The `:` prompt keeps such a line out of its history. It
+// knows the credential rules only, not the session password, which only the
+// executor holds.
+func Redacts(args []string) bool {
+	in := make([]any, len(args))
+	for i, a := range args {
+		in[i] = a
+	}
+	return !slices.Equal(redact(in, ""), args)
 }
 
 // redact renders args as strings with the session secret masked and every
