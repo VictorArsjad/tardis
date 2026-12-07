@@ -90,6 +90,28 @@ func (r *Redis) Pipeline(ctx context.Context, cmds []Cmd) []Result {
 	return out
 }
 
+func (r *Redis) Tx(ctx context.Context, cmds []Cmd) []Result {
+	if len(cmds) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	pipe := r.current().TxPipeline()
+	cs := make([]*redis.Cmd, len(cmds))
+	for i, c := range cmds {
+		cs[i] = pipe.Do(ctx, c.Args...)
+	}
+	start := time.Now()
+	_, _ = pipe.Exec(ctx) // per-command errors are read from each Cmd
+	lat := time.Since(start)
+	reps := make([]Reply, len(cmds))
+	for i := range cmds {
+		v, err := cs[i].Result()
+		reps[i] = normalise(v, err)
+	}
+	return r.recordTx(cmds, reps, lat)
+}
+
 // normalise treats a nil reply (redis.Nil) as success with no value.
 func normalise(v any, err error) Reply {
 	if errors.Is(err, redis.Nil) {

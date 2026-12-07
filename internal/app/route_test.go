@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -56,6 +57,30 @@ var effects = map[keymap.Action]func(t *testing.T, before, after tea.Model, f *e
 			if reverseOn.MatchString(l) && (strings.Contains(l, "key:00002") || strings.Contains(l, "key:00000")) {
 				t.Errorf("G did not move to the last row: %q", l)
 			}
+		}
+	},
+	// The key actions open a dialog or a prompt and send nothing yet (ticket 15).
+	keymap.Delete: func(t *testing.T, _, after tea.Model, f *executor.Fake, n int) {
+		wantDialog(t, after, "UNLINK key:00002 ?  [y/N]", f, n)
+	},
+	keymap.Persist: func(t *testing.T, _, after tea.Model, f *executor.Fake, n int) {
+		wantDialog(t, after, "PERSIST key:00002 ?  [y/N]", f, n)
+	},
+	keymap.SetTTL: func(t *testing.T, _, after tea.Model, _ *executor.Fake, _ int) {
+		if !strings.Contains(screen(after), "TTL seconds for key:00002: █") {
+			t.Errorf("t did not open the TTL prompt:\n%s", screen(after))
+		}
+	},
+	keymap.Rename: func(t *testing.T, _, after tea.Model, _ *executor.Fake, _ int) {
+		if !strings.Contains(screen(after), "rename key:00002 to: █") {
+			t.Errorf("r did not open the rename prompt:\n%s", screen(after))
+		}
+	},
+	keymap.CopyKey: func(t *testing.T, _, after tea.Model, _ *executor.Fake, _ int) {
+		// The flash slot may still hold the filter's "does not exist" note, and
+		// "copied" waits behind it; TestEDIT8 reads the clipboard itself.
+		if s := screen(after); !strings.Contains(s, "copied") && !strings.Contains(s, "does not exist (EXISTS") {
+			t.Errorf("y did not copy:\n%s", screen(after))
 		}
 	},
 	keymap.Open: func(t *testing.T, _, after tea.Model, _ *executor.Fake, _ int) {
@@ -354,3 +379,14 @@ var hundredLines = func() string {
 	}
 	return strings.TrimSuffix(b.String(), "\n")
 }()
+
+// wantDialog checks that the confirm dialog shows line and nothing was sent.
+func wantDialog(t *testing.T, m tea.Model, line string, f *executor.Fake, n int) {
+	t.Helper()
+	if !slices.Contains(dialogLines(m), line) {
+		t.Errorf("no dialog with %q:\n%s", line, screen(m))
+	}
+	if got := cmdsAfter(f, n); len(got) != 0 {
+		t.Errorf("opening the dialog sent %v", got)
+	}
+}

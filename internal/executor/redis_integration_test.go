@@ -347,3 +347,48 @@ func TestCONN6_SelectKeepsAuth(t *testing.T) {
 		t.Errorf("ACL WHOAMI = %v, want %s", res.Value, user)
 	}
 }
+
+// Tx on a real server: the commands run between MULTI and EXEC, a command that
+// fails at EXEC does not undo the others, and the log shows MULTI, the commands
+// and EXEC in one pipeline. DB 0, prefix t15:, cleaned up through a raw client.
+func TestTx_AgainstARealServer(t *testing.T) {
+	ctx := context.Background()
+	addr := testkit.Server(t, testkit.EnvRedis)
+	raw := redis.NewClient(&redis.Options{Addr: addr})
+	defer raw.Close()
+	ex := executor.NewRedis(redis.NewClient(&redis.Options{Addr: addr}))
+	defer ex.Close()
+	testkit.Guard(t, ex)
+	a, str := "t15:tx:a", "t15:tx:str"
+	t.Cleanup(func() { raw.Unlink(ctx, a, str) })
+	if err := raw.Set(ctx, str, "not a number", 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+
+	res := ex.Tx(ctx, []executor.Cmd{
+		{Args: []any{"SET", a, "1"}},
+		{Args: []any{"INCR", str}}, // fails when EXEC runs: no rollback of the SET
+		{Args: []any{"INCR", a}},
+	})
+	if len(res) != 3 || res[0].Err != nil || res[1].Err == nil || res[2].Err != nil || res[2].Value != int64(2) {
+		t.Fatalf("results = %+v", res)
+	}
+	if v, _ := raw.Get(ctx, a).Result(); v != "2" {
+		t.Errorf("GET %s = %q: the commands around the failed one must take effect", a, v)
+	}
+	var shown []string
+	recs := ex.Records()
+	for _, r := range recs {
+		shown = append(shown, r.Display())
+		if r.Pipeline == 0 || r.Pipeline != recs[0].Pipeline {
+			t.Errorf("one pipeline id expected: %+v", r)
+		}
+	}
+	want := []string{"MULTI", "SET " + a + " 1", "INCR " + str, "INCR " + a, "EXEC"}
+	if strings.Join(shown, "|") != strings.Join(want, "|") {
+		t.Errorf("records = %v, want %v", shown, want)
+	}
+	if !recs[0].Auto || !recs[len(recs)-1].Auto || recs[1].Auto {
+		t.Error("MULTI and EXEC are Auto, the commands are not")
+	}
+}

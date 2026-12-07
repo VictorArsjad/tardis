@@ -89,6 +89,23 @@ func (f *Fake) Pipeline(_ context.Context, cmds []Cmd) []Result {
 	return out
 }
 
+// Tx replays the scripted reply of each command, like Pipeline, and records
+// MULTI, the commands and EXEC (see Executor.Tx). Every command is run: a
+// failure in the middle does not stop the rest, as on a real server.
+func (f *Fake) Tx(_ context.Context, cmds []Cmd) []Result {
+	if len(cmds) == 0 {
+		return nil
+	}
+	reps := make([]Reply, len(cmds))
+	var lat time.Duration
+	for i, c := range cmds {
+		var l time.Duration
+		reps[i], l = f.reply(c)
+		lat = max(lat, l)
+	}
+	return f.recordTx(cmds, reps, lat)
+}
+
 // Select records SELECT n and replays the scripted reply for SELECT.
 func (f *Fake) Select(ctx context.Context, db int) Result {
 	return f.Do(ctx, Cmd{Args: []any{"SELECT", db}})

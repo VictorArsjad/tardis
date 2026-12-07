@@ -80,3 +80,25 @@ func TestGolden_CommandPrompt80x24(t *testing.T) {
 	m = press(t, m, ":", "d", "b", " ", "2")
 	testkit.Golden(t, "testdata/prompt_80x24.golden", screen(m)+"\n")
 }
+
+// Golden screens of ticket 15: the confirm dialog over the keys list (EDIT-1,
+// mockup d), the RENAME overwrite dialog (EDIT-7) and the `t` prompt on the
+// hint bar's line (EDIT-6).
+func TestGolden_KeyActions(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	for _, size := range [][2]int{{80, 24}, {120, 40}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			steps := map[string][]string{
+				"confirm":   {"d"},
+				"overwrite": {"r", "s", "e", "s", "s", "i", "o", "n", ":", "9", "enter", "y"},
+				"ttl":       {"t", "9", "0"},
+			}
+			for name, keys := range steps {
+				m, _ := startKeys(t, writeDB())
+				m = resizeTo(t, m, size[0], size[1])
+				m = press(t, m, keys...)
+				testkit.Golden(t, fmt.Sprintf("testdata/%s_%dx%d.golden", name, size[0], size[1]), screen(m)+"\n")
+			}
+		})
+	}
+}

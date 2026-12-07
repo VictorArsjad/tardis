@@ -20,5 +20,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- j/k scroll  f format  m more  Esc back  : command  ? help  :q quit
+ j/k scroll  f format  m more  t ttl  Esc back  : command  ? help  :q quit
  GETRANGE session:9a1f 65536 131071   ✓ 1 item  0.0ms

@@ -62,6 +62,15 @@ func TestMessagesCarryTheirLevelAndText(t *testing.T) {
 		{msg.CopyTooLong(9), flash.Warn, "command too long to copy (9 bytes)"},
 		{msg.Copied(), flash.Info, "copied"},
 		{msg.RefreshFailed(err), flash.Warn, "NOPERM"},
+		{msg.BadTTL(), flash.Error, "TTL must be whole seconds, 1 or more"},
+		{msg.RenameEmpty(), flash.Error, "new name is empty"},
+		{msg.RenameSame(), flash.Error, "new name is the same as the old one"},
+		{msg.KeyDeleted("k"), flash.Info, "deleted k"},
+		{msg.RenameTaken("k"), flash.Info, "k already exists, nothing was renamed"},
+		{msg.UnexpectedReply("RENAMENX", int64(2)), flash.Error, "RENAMENX: unexpected reply 2"},
+		{msg.KeyNameTooLong(9), flash.Warn, "key name too long to copy (9 bytes)"},
+		{msg.WriteFailed(err), flash.Error, "NOPERM"},
+		{msg.WriteFailed(errors.New("READONLY You can't write against a read only replica.")), flash.Error, "READONLY: this is a read-only replica"},
 	} {
 		if c.got.Level != c.level || c.got.Text != c.text {
 			t.Errorf("got {%v %q}, want {%v %q}", c.got.Level, c.got.Text, c.level, c.text)
@@ -87,6 +96,21 @@ func TestStatusTexts(t *testing.T) {
 		msg.Scanning: "scanning…", msg.Loading: "loading…", msg.Empty: "(empty)",
 		msg.UnsupportedLabel: "unsupported type", msg.TTLGone: "(gone)",
 		msg.NoCommands: "(no commands)", msg.Refused: "refused", msg.Auto: "auto",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestWriteTexts(t *testing.T) {
+	long := strings.Repeat("k", 100)
+	for got, want := range map[string]string{
+		msg.ConfirmTitle: "Confirm write", msg.ConfirmQuestion: "?  [y/N]",
+		msg.TTLPrompt("a\x1b"):     `TTL seconds for a\x1b: `,
+		msg.RenamePrompt("user:1"): "rename user:1 to: ",
+		msg.RenamePrompt(long):     "rename " + strings.Repeat("k", 31) + "… to: ",
+		msg.Overwrite("b"):         "b exists and will be overwritten (data loss)",
 	} {
 		if got != want {
 			t.Errorf("got %q, want %q", got, want)

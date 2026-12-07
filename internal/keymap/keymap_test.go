@@ -39,7 +39,7 @@ func TestHELP3_OnlyKeysValidInTheViewAppear(t *testing.T) {
 
 func TestHELP2_HintLineIsGeneratedFromTheTable(t *testing.T) {
 	got := keymap.HintLine(keymap.KeysList, keymap.Ctx{}, 0)
-	want := "j/k move  Enter open  / filter  : command  ? help  :q quit"
+	want := "j/k move  Enter open  / filter  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit"
 	if got != want {
 		t.Errorf("hint line = %q, want %q", got, want)
 	}
@@ -140,4 +140,68 @@ func TestVIEW4_TheValueMoreRowIsTypeNeutral(t *testing.T) {
 		return
 	}
 	t.Error("no m row")
+}
+
+// The write keys of the keys list and the value pane (ticket 15): d t p r
+// change data, y does not; d is not a value pane key (element delete is
+// tickets 16 and 17). In read-only mode (READ-1) the write keys match nothing.
+func TestREAD1_EDIT_KeyActionsAreWriteKeysAndHiddenInReadOnlyMode(t *testing.T) {
+	for _, c := range []struct {
+		view keymap.View
+		key  string
+		want keymap.Action
+		cmd  string
+	}{
+		{keymap.KeysList, "d", keymap.Delete, "UNLINK"},
+		{keymap.KeysList, "t", keymap.SetTTL, "EXPIRE"},
+		{keymap.KeysList, "p", keymap.Persist, "PERSIST"},
+		{keymap.KeysList, "r", keymap.Rename, "RENAMENX"},
+		{keymap.ValuePane, "t", keymap.SetTTL, "EXPIRE"},
+		{keymap.ValuePane, "p", keymap.Persist, "PERSIST"},
+		{keymap.ValuePane, "r", keymap.Rename, "RENAMENX"},
+	} {
+		if a, ok := keymap.Match(c.view, keymap.Ctx{}, c.key); !ok || a != c.want {
+			t.Errorf("%v %s = %v, %v", c.view, c.key, a, ok)
+		}
+		if a, ok := keymap.Match(c.view, keymap.Ctx{ReadOnly: true}, c.key); ok {
+			t.Errorf("%v %s matches %v in read-only mode", c.view, c.key, a)
+		}
+		found := false
+		for _, r := range keymap.For(c.view, keymap.Ctx{}) {
+			if slices.Contains(r.Keys, c.key) && r.Action == c.want {
+				found = true
+				if !r.Write || !strings.Contains(r.Redis, c.cmd) {
+					t.Errorf("%v %s row: Write %v, Redis %q", c.view, c.key, r.Write, r.Redis)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%v %s has no row", c.view, c.key)
+		}
+	}
+	for _, v := range []keymap.View{keymap.KeysList, keymap.ValuePane} {
+		if a, ok := keymap.Match(v, keymap.Ctx{ReadOnly: true}, "y"); !ok || a != keymap.CopyKey {
+			t.Errorf("%v y = %v, %v: copying is not a write", v, a, ok)
+		}
+	}
+	if a, ok := keymap.Match(keymap.ValuePane, keymap.Ctx{}, "d"); ok {
+		t.Errorf("d in the value pane = %v", a)
+	}
+}
+
+// The confirm dialog's table: y confirms; n, Enter and Esc cancel (EDIT-1).
+func TestEDIT1_ConfirmViewKeys(t *testing.T) {
+	for key, want := range map[string]keymap.Action{"y": keymap.ConfirmYes, "n": keymap.ConfirmNo, "enter": keymap.ConfirmNo, "esc": keymap.ConfirmNo} {
+		if a, ok := keymap.Match(keymap.Confirm, keymap.Ctx{}, key); !ok || a != want {
+			t.Errorf("%s = %v, %v", key, a, ok)
+		}
+	}
+	for _, key := range []string{"Y", "j", "d", "q"} {
+		if _, ok := keymap.Match(keymap.Confirm, keymap.Ctx{}, key); ok {
+			t.Errorf("%s matches in the confirm view", key)
+		}
+	}
+	if got := keymap.FooterLine(keymap.Confirm, keymap.Ctx{}); got != "y confirm   n / Esc cancel" {
+		t.Errorf("footer = %q", got)
+	}
 }

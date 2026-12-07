@@ -10,7 +10,8 @@ import (
 
 // Keyspace is a scripted database for tests that list keys. Install makes a
 // Fake answer SCAN (paged over Names, with MATCH and TYPE applied to each page
-// as Redis does), EXISTS, TYPE, TTL and GETRANGE from it. The fields may be
+// as Redis does), EXISTS, TYPE, TTL and GETRANGE from it, and the writes UNLINK,
+// EXPIRE, PERSIST, RENAMENX and RENAME (keyspace_write.go). The fields may be
 // changed after Install: the replies read them on every command.
 type Keyspace struct {
 	Names []string
@@ -115,6 +116,7 @@ func (k *Keyspace) Install(f *executor.Fake) {
 	f.ScriptFunc("STRLEN", func(args []any) executor.Reply {
 		return executor.Reply{Value: int64(len(k.Values[fmt.Sprint(args[1])]))}
 	})
+	k.installWrites(f)
 }
 
 // getRange is GETRANGE's slice: start and end are inclusive, negative ones

@@ -13,6 +13,7 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
@@ -369,11 +370,13 @@ func TestHELP1_JAndKScrollALongList(t *testing.T) {
 	if strings.Contains(screen(m), "ctrl-c") {
 		t.Fatalf("the list should not fit at 12 rows:\n%s", screen(m))
 	}
-	m = press(t, m, "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j", "j")
+	// Enough presses to scroll past every line of the box, whatever the table grows to.
+	scrolls := len(keymap.For(keymap.KeysList, keymap.Ctx{})) + 2
+	m = press(t, m, strings.Split(strings.Repeat("j", scrolls), "")...)
 	if !strings.Contains(screen(m), "ctrl-c") {
 		t.Errorf("j did not scroll to the end:\n%s", screen(m))
 	}
-	m = press(t, m, "k", "k", "k", "k", "k", "k", "k", "k", "k", "k", "k", "k", "k", "k")
+	m = press(t, m, strings.Split(strings.Repeat("k", scrolls), "")...)
 	if strings.Contains(screen(m), "ctrl-c") || !strings.Contains(screen(m), "move selection") {
 		t.Errorf("k did not scroll back:\n%s", screen(m))
 	}
