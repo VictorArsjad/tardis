@@ -160,6 +160,9 @@ func (k *Keyspace) Install(f *executor.Fake) {
 			end, _ := strconv.Atoi(fmt.Sprint(args[3]))
 			return executor.Reply{Value: getRange(v, start, end)}
 		}
+		if k.Types[name] == "none" {
+			return executor.Reply{Value: ""} // a gone key
+		}
 		if k.HLL[name] {
 			return executor.Reply{Value: "HYLL"}
 		}

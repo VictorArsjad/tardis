@@ -53,7 +53,7 @@ func openString(ctx context.Context, exec executor.Executor, key string) (Window
 	}
 	data := bytesOf(r.Value)
 	if len(data) == 0 && size > 0 {
-		return nil, errVanished // it expired or was deleted after STRLEN, or shrank to nothing
+		return nil, ErrGone // it expired or was deleted after STRLEN, or shrank to nothing
 	}
 	return stringWindow{size: size, data: data}, nil
 }
@@ -73,7 +73,7 @@ func (s stringWindow) Next(ctx context.Context, exec executor.Executor, key stri
 	data := bytesOf(r.Value)
 	if len(data) == 0 { // the string shrank: this is the end
 		s.size = start
-		return s, ErrEnd
+		return s, endOrGone(ctx, exec, key)
 	}
 	return stringWindow{size: s.size, start: start, data: data}, nil
 }

@@ -93,12 +93,12 @@ func (sp scanSpec) open(ctx context.Context, exec executor.Executor, key string)
 		return nil, err
 	}
 	if size == 0 {
-		return nil, errVanished
+		return nil, ErrGone
 	}
 	w, err := sp.window(ctx, exec, key, "0", 0, size, scanCount)
 	switch {
 	case errors.Is(err, ErrEnd):
-		return nil, errVanished // the key was there for the size and gone for the scan
+		return nil, ErrGone // the key was there for the size and gone for the scan
 	case err != nil:
 		return nil, err
 	}
@@ -194,6 +194,20 @@ func (sp scanSpec) row(items []any) ([]cell, int) {
 		row[j] = newCell(it)
 	}
 	return row, n
+}
+
+// endOrGone is what a read past the end that found nothing means: ErrGone if
+// the key no longer exists (it was deleted or expired while the user paged),
+// ErrEnd if it is still there and just has nothing more (VIEW-12).
+func endOrGone(ctx context.Context, exec executor.Executor, key string) error {
+	r := exec.Do(ctx, executor.Cmd{Args: []any{"EXISTS", key}})
+	if r.Err != nil {
+		return r.Err
+	}
+	if n, _ := r.Value.(int64); n == 0 {
+		return ErrGone
+	}
+	return ErrEnd
 }
 
 // valueLen is the length of a reply item.
