@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/keymap"
@@ -29,17 +27,7 @@ type valueState struct {
 	win     value.Window // the page shown; nil until read, and for types without a reader yet
 	format  value.Format // the format shown
 	manual  bool         // the user picked the format with f: a new window keeps it
-	lines   []string     // win in the current format, not yet wrapped
-	rows    []string     // lines wrapped to rowsW cells: what View and scrolling slice
-	rowsW   int
-	top     int // first row shown
-
-	// A window that is a value.Table (hash, set, ...) is cells in columns
-	// with a selected row, not lines to wrap: see table.go.
-	table value.Table
-	cells [][]string // the rows' cell texts in the current format
-	colW  []int      // the width of each column but the last, for rowsW
-	sel   int        // selected row
+	pane    pane         // win laid out for the pane: set whenever win is
 }
 
 // valueOpenedMsg is the reply to opening a key.
@@ -107,13 +95,14 @@ func (m Model) opened(rep valueOpenedMsg) (Model, tea.Cmd) {
 	return m.show().caveat()
 }
 
-// caveat tells the user what a table window is not: partial, or empty with
-// more to read. Other windows have nothing to say.
+// caveat tells the user what a window is not: partial, or empty with more to
+// read. A window with nothing to say shows nothing.
 func (m Model) caveat() (Model, tea.Cmd) {
-	if m.val.table == nil || m.val.table.Caveat().Kind == value.CaveatNone {
+	c := m.val.pane.caveat()
+	if c.Kind == value.CaveatNone {
 		return m, nil
 	}
-	return m.Show(msg.WindowCaveat(m.val.table.Caveat()))
+	return m.Show(msg.WindowCaveat(c))
 }
 
 // show renders the window in the format the user chose, or the one it
@@ -123,13 +112,8 @@ func (m Model) show() Model {
 	if !v.manual {
 		v.format = v.win.Detect()
 	}
-	v.top, v.sel = 0, 0
-	if v.table, _ = v.win.(value.Table); v.table != nil {
-		v.cells, _ = v.table.Cells(v.format, v.manual)
-	} else {
-		v.lines, _ = v.win.Lines(v.format)
-	}
-	m.val = v.rewrap(m.layout().valueW)
+	v.pane = newPane(v.win, v.format, v.manual, m.layout().valueW)
+	m.val = v
 	return m
 }
 
@@ -170,13 +154,7 @@ func (m Model) cycleFormat() (Model, tea.Cmd) {
 	}
 	m.val.format, m.val.manual = m.val.format.Next(), true
 	var note value.Note
-	if m.val.table != nil { // the selected row stays where it is
-		m.val.cells, note = m.val.table.Cells(m.val.format, true)
-	} else {
-		m.val.lines, note = m.val.win.Lines(m.val.format)
-		m.val.top = 0
-	}
-	m.val = m.val.rewrap(m.layout().valueW)
+	m.val.pane, note = m.val.pane.reformat(m.val.format, true)
 	if note != value.NoteNone {
 		return m.Show(msg.FormatNote(note))
 	}
@@ -199,58 +177,10 @@ func (m Model) loadMore() (Model, tea.Cmd) {
 // scroll moves the value by one row, or to its top or bottom (j/k/g/G, as in
 // every other list).
 func (m Model) scroll(a keymap.Action) Model {
-	lay := m.layout()
-	if m.val.table != nil {
-		m.val = m.val.moveSel(a, lay.bodyH-1) // the header takes a row
-		return m
+	if m.val.pane != nil {
+		m.val.pane = m.val.pane.scroll(a, m.layout())
 	}
-	last := max(0, len(m.val.rowsFor(lay.valueW))-lay.bodyH)
-	switch a {
-	case keymap.ScrollDown:
-		m.val.top++
-	case keymap.ScrollUp:
-		m.val.top--
-	case keymap.ScrollTop:
-		m.val.top = 0
-	case keymap.ScrollBottom:
-		m.val.top = last
-	}
-	m.val.top = max(0, min(m.val.top, last))
 	return m
-}
-
-// rewrap wraps the lines to a pane w cells wide, with one blank cell on each
-// side. It runs when the window or the format changes and when the width does
-// (resize); drawing and scrolling only slice rows. Hex rows are not wrapped: a
-// half row would not be readable.
-func (v valueState) rewrap(w int) valueState {
-	if v.table != nil {
-		v.colW, v.rowsW = columnWidths(v.table.Header(), v.cells, max(1, w-2)), w
-		return v
-	}
-	inner := max(1, w-2)
-	v.rows = v.rows[:0:0]
-	for _, l := range v.lines {
-		if v.format == value.Hex || l == "" {
-			v.rows = append(v.rows, " "+l)
-			continue
-		}
-		for _, part := range strings.Split(ansi.Hardwrap(l, inner, true), "\n") {
-			v.rows = append(v.rows, " "+part)
-		}
-	}
-	v.rowsW = w
-	return v
-}
-
-// rowsFor is the wrapped rows for a w-wide pane: the cache, which resize keeps
-// current. If it is not (a path that skipped resize), it wraps again rather
-// than draw a wrong width.
-func (v valueState) rowsFor(w int) []string {
-	if v.rowsW != w {
-		return v.rewrap(w).rows
-	}
-	return v.rows
 }
 
 // windowTitle is the value pane's title once a window is read (VIEW-13): the
@@ -265,10 +195,5 @@ func (m Model) windowBody(lay screenLayout) []string {
 	if m.val.win.Empty() {
 		return layout.Block([]string{hintStyle.Render(" " + msg.Empty)}, lay.valueW, lay.bodyH)
 	}
-	if m.val.table != nil {
-		return m.val.tableBody(lay)
-	}
-	rows := m.val.rowsFor(lay.valueW)
-	top := max(0, min(m.val.top, len(rows)-lay.bodyH))
-	return layout.Block(rows[top:], lay.valueW, lay.bodyH)
+	return m.val.pane.body(lay)
 }

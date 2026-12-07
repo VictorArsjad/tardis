@@ -3,9 +3,10 @@
 // page of a large value (VIEW-1, VIEW-2, ADR-0003); the formats are view-only
 // (VIEW-11). It knows nothing of Bubble Tea.
 //
-// The pane talks to a Window, whatever the key's type: a string's window is a
-// range of bytes, a hash's will be a SCAN cursor and its fields. A new type
-// adds one reader to Open's switch and one Window implementation.
+// The pane talks to a Window, whatever the key's type. A window is one of two
+// kinds: TextWindow (a string: lines to wrap) or Table (a hash, a set, a list, a
+// sorted set: rows with columns and a selected row). A new type adds one
+// reader to Open's switch and implements one of the two kinds.
 package value
 
 import (
@@ -43,6 +44,7 @@ func Probe(ctx context.Context, exec executor.Executor, key string) (Info, error
 }
 
 // Window is what the value pane shows of a key: all of its value, or one page.
+// It holds only what TextWindow and Table share; every window is one of the two.
 // A Window is immutable; Next returns the following one.
 type Window interface {
 	// Title is the size part of the pane title: "STRLEN 42", or for a page
@@ -52,15 +54,20 @@ type Window interface {
 	Empty() bool
 	// Detect is the format the window opens in (VIEW-10).
 	Detect() Format
-	// Lines is the window in format f, not yet wrapped; note is set when f
-	// could not be honoured (see Render).
-	Lines(f Format) (lines []string, note Note)
 	// More reports whether a page follows.
 	More() bool
 	// Next reads the following page, which replaces this one: memory stays
 	// flat however long the value is. At the end it returns ErrEnd (with the
 	// window as it now knows it).
 	Next(ctx context.Context, exec executor.Executor, key string) (Window, error)
+}
+
+// TextWindow is a Window of bytes shown as lines the pane wraps: a string.
+type TextWindow interface {
+	Window
+	// Lines is the window in format f, not yet wrapped; note is set when f
+	// could not be honoured (see Render).
+	Lines(f Format) (lines []string, note Note)
 }
 
 // Opened is a key as the value pane opens it.

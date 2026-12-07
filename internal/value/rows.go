@@ -265,17 +265,6 @@ func (w rowWindow) Cells(f Format, manual bool) ([][]string, Note) {
 	return out, NoteNone
 }
 
-// Lines is the rows with their cells two spaces apart, for a caller that
-// wants lines rather than columns. The pane uses Cells.
-func (w rowWindow) Lines(f Format) ([]string, Note) {
-	cells, note := w.Cells(f, true)
-	lines := make([]string, len(cells))
-	for i, row := range cells {
-		lines[i] = strings.Join(row, "  ")
-	}
-	return lines, note
-}
-
 // Next replaces this window with the one after it. At the end it returns
 // ErrEnd with this window as it now knows it: the last.
 func (w rowWindow) Next(ctx context.Context, exec executor.Executor, key string) (Window, error) {

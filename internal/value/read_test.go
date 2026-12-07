@@ -40,7 +40,7 @@ func open(t *testing.T, ctx context.Context, f *executor.Fake, key string) value
 // bytesOf is the window's text-format lines joined: the string's bytes for
 // the ASCII values these tests use.
 func bytesOf(w value.Window) string {
-	lines, _ := w.Lines(value.Text)
+	lines, _ := w.(value.TextWindow).Lines(value.Text)
 	return strings.Join(lines, "\n")
 }
 
@@ -164,7 +164,7 @@ func TestVIEW3_BinaryBytesSurviveTheRead(t *testing.T) {
 	if w.Detect() != value.Hex {
 		t.Errorf("Detect = %v", w.Detect())
 	}
-	lines, _ := w.Lines(value.Hex)
+	lines, _ := w.(value.TextWindow).Lines(value.Hex)
 	if !strings.Contains(lines[0], "00 ff fe 80 61 62 63") {
 		t.Errorf("hex = %q", lines[0])
 	}
