@@ -29,6 +29,10 @@ func TestRAW4_TokenizeLikeRedisCLI(t *testing.T) {
 		{`SET k ""`, []string{"SET", "k", ""}, nil},
 		{`SET k ''`, []string{"SET", "k", ""}, nil},
 		{`"GET" k`, []string{"GET", "k"}, nil},
+		{`a"b c"`, []string{"ab c"}, nil},     // outside quotes only whitespace ends a token
+		{`a"b c"d e`, nil, raw.ErrQuoteSpace}, // after a closing quote: whitespace or the end
+		{`a'b c'`, []string{"ab c"}, nil},
+		{`x "a" 'b'`, []string{"x", "a", "b"}, nil},
 		{"", nil, nil},
 		{"   ", nil, nil},
 		{`SET k "open`, nil, raw.ErrUnbalanced},

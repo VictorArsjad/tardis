@@ -16,76 +16,76 @@ var (
 )
 
 // Tokenize splits a command line like redis-cli (sdssplitargs): arguments are
-// separated by whitespace; a double-quoted argument takes the escapes \" \\
-// \n \r \t \a \b and \xNN (any other \c is c); a single-quoted argument is
-// literal except for \'. An empty line is no arguments, not an error.
+// separated by whitespace; a double-quoted part takes the escapes \" \\
+// \n \r \t \a \b and \xNN (any other \c is c); a single-quoted part is
+// literal except for \'. Quotes may start inside a word (a"b c" is one
+// argument, ab c), and a closing quote must be followed by whitespace or the
+// end of the line. An empty line is no arguments, not an error.
 func Tokenize(line string) ([]string, error) {
 	var args []string
-	for i := 0; i < len(line); {
-		if isSpace(line[i]) {
-			i++
-			continue
+	for p := 0; ; {
+		for p < len(line) && isSpace(line[p]) {
+			p++
+		}
+		if p >= len(line) {
+			return args, nil
 		}
 		var cur []byte
-		switch line[i] {
-		case '"':
-			i++
-			closed := false
-			for i < len(line) && !closed {
-				c := line[i]
+		inq, insq := false, false // inside double quotes, inside single quotes
+		for done := false; !done; {
+			if p >= len(line) {
+				if inq || insq {
+					return nil, ErrUnbalanced
+				}
+				break
+			}
+			c := line[p]
+			switch {
+			case inq:
 				switch {
-				case c == '\\' && i+3 < len(line) && line[i+1] == 'x' && isHex(line[i+2]) && isHex(line[i+3]):
-					cur = append(cur, unhex(line[i+2])<<4|unhex(line[i+3]))
-					i += 4
-				case c == '\\' && i+1 < len(line):
-					cur = append(cur, escape(line[i+1]))
-					i += 2
+				case c == '\\' && p+3 < len(line) && line[p+1] == 'x' && isHex(line[p+2]) && isHex(line[p+3]):
+					cur = append(cur, unhex(line[p+2])<<4|unhex(line[p+3]))
+					p += 3
+				case c == '\\' && p+1 < len(line):
+					p++
+					cur = append(cur, escape(line[p]))
 				case c == '"':
-					closed = true
-					i++
+					if p+1 < len(line) && !isSpace(line[p+1]) {
+						return nil, ErrQuoteSpace
+					}
+					inq, done = false, true
 				default:
 					cur = append(cur, c)
-					i++
 				}
-			}
-			if !closed {
-				return nil, ErrUnbalanced
-			}
-			if i < len(line) && !isSpace(line[i]) {
-				return nil, ErrQuoteSpace
-			}
-		case '\'':
-			i++
-			closed := false
-			for i < len(line) && !closed {
+			case insq:
 				switch {
-				case line[i] == '\\' && i+1 < len(line) && line[i+1] == '\'':
+				case c == '\\' && p+1 < len(line) && line[p+1] == '\'':
+					p++
 					cur = append(cur, '\'')
-					i += 2
-				case line[i] == '\'':
-					closed = true
-					i++
+				case c == '\'':
+					if p+1 < len(line) && !isSpace(line[p+1]) {
+						return nil, ErrQuoteSpace
+					}
+					insq, done = false, true
 				default:
-					cur = append(cur, line[i])
-					i++
+					cur = append(cur, c)
+				}
+			default:
+				switch {
+				case isSpace(c):
+					done = true
+				case c == '"':
+					inq = true
+				case c == '\'':
+					insq = true
+				default:
+					cur = append(cur, c)
 				}
 			}
-			if !closed {
-				return nil, ErrUnbalanced
-			}
-			if i < len(line) && !isSpace(line[i]) {
-				return nil, ErrQuoteSpace
-			}
-		default:
-			start := i
-			for i < len(line) && !isSpace(line[i]) {
-				i++
-			}
-			cur = []byte(line[start:i])
+			p++
 		}
 		args = append(args, string(cur))
 	}
-	return args, nil
 }
 
 func isSpace(c byte) bool { return strings.IndexByte(" \t\n\r\v\f", c) >= 0 }
