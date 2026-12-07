@@ -11,11 +11,8 @@ import (
 	"github.com/VictorArsjad/tardis/internal/value"
 )
 
-// tablePane is how the value pane shows a value.Table (a hash, a set, a list,
-// a sorted set) and draws it as the keys list
-// draws keys: a header row, then the rows with the selected one highlighted
-// across the whole pane. j/k/g/G move the selection; what later tickets do to
-// the selected element is theirs. It is a pane (see pane.go).
+// The table pane's look: the header bold and grey, the selected row reversed
+// across the whole pane, as in the keys list.
 var (
 	tableHead = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("241"))
 	tableSel  = lipgloss.NewStyle().Reverse(true)
@@ -41,6 +38,11 @@ func columnWidths(header []string, rows [][]string, inner int) []int {
 	return widths
 }
 
+// tablePane is how the value pane shows a value.Table (a hash, a set, a list,
+// a sorted set): a header row, then the rows with the selected one highlighted
+// across the whole pane. j/k/g/G move the selection; what later tickets do to
+// the selected element is theirs (selected says which it is). It is a pane
+// (see pane.go).
 type tablePane struct {
 	tab   value.Table
 	cells [][]string // the rows' cell texts in the current format
@@ -51,13 +53,13 @@ type tablePane struct {
 }
 
 // newTablePane lays t out in format f for a w-wide pane, at its first row.
-func newTablePane(t value.Table, f value.Format, manual bool, w int) tablePane {
+func newTablePane(t value.Table, f value.Format, manual bool, w int) pane {
 	p := tablePane{tab: t}
 	p.cells, _ = t.Cells(f, manual)
-	return p.layout(w)
+	return p.resize(w)
 }
 
-func (p tablePane) layout(w int) tablePane {
+func (p tablePane) resize(w int) pane {
 	p.colW, p.w = columnWidths(p.tab.Header(), p.cells, max(1, w-2)), w
 	return p
 }
@@ -65,12 +67,13 @@ func (p tablePane) layout(w int) tablePane {
 func (p tablePane) reformat(f value.Format, manual bool) (pane, value.Note) {
 	var note value.Note
 	p.cells, note = p.tab.Cells(f, manual) // the selected row stays where it is
-	return p.layout(p.w), note
+	return p.resize(p.w), note
 }
 
-func (p tablePane) rewrap(w int) pane    { return p.layout(w) }
-func (p tablePane) width() int           { return p.w }
-func (p tablePane) caveat() value.Caveat { return p.tab.Caveat() }
+func (p tablePane) width() int { return p.w }
+
+func (p tablePane) selected() (int, bool) { return p.sel, len(p.cells) > 0 }
+func (p tablePane) caveat() value.Caveat  { return p.tab.Caveat() }
 
 // tableRow is one row's cells fitted to the columns.
 func (p tablePane) tableRow(cells []string) string {

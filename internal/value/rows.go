@@ -40,6 +40,12 @@ import (
 // Which column names an element, for acting on it: a hash's FIELD, a set's
 // and a sorted set's MEMBER, and a list's INDEX (its Element is the decimal
 // index; the ITEM is the value, which a list edit sends with the index).
+//
+// For a list's element ops (ticket 17): an edit or delete of an item must
+// refuse an incomplete ITEM (Element's complete is false), and must read the
+// item at the index again just before LSET or LREM and refuse if it is not the
+// one the user saw: the list moves under the window (pushes and pops shift the
+// indexes), and LSET/LREM act on what is at the index now.
 type Table interface {
 	Window
 	// Header is the column titles.

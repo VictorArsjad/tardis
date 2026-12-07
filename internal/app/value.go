@@ -27,7 +27,7 @@ type valueState struct {
 	win     value.Window // the page shown; nil until read, and for types without a reader yet
 	format  value.Format // the format shown
 	manual  bool         // the user picked the format with f: a new window keeps it
-	pane    pane         // win laid out for the pane: set whenever win is
+	shown   pane         // win laid out for the pane: set whenever win is, never otherwise
 }
 
 // valueOpenedMsg is the reply to opening a key.
@@ -98,7 +98,7 @@ func (m Model) opened(rep valueOpenedMsg) (Model, tea.Cmd) {
 // caveat tells the user what a window is not: partial, or empty with more to
 // read. A window with nothing to say shows nothing.
 func (m Model) caveat() (Model, tea.Cmd) {
-	c := m.val.pane.caveat()
+	c := m.val.shown.caveat()
 	if c.Kind == value.CaveatNone {
 		return m, nil
 	}
@@ -112,7 +112,7 @@ func (m Model) show() Model {
 	if !v.manual {
 		v.format = v.win.Detect()
 	}
-	v.pane = newPane(v.win, v.format, v.manual, m.layout().valueW)
+	v.shown = newPane(v.win, v.format, v.manual, m.layout().valueW)
 	m.val = v
 	return m
 }
@@ -154,7 +154,7 @@ func (m Model) cycleFormat() (Model, tea.Cmd) {
 	}
 	m.val.format, m.val.manual = m.val.format.Next(), true
 	var note value.Note
-	m.val.pane, note = m.val.pane.reformat(m.val.format, true)
+	m.val.shown, note = m.val.shown.reformat(m.val.format, true)
 	if note != value.NoteNone {
 		return m.Show(msg.FormatNote(note))
 	}
@@ -177,9 +177,10 @@ func (m Model) loadMore() (Model, tea.Cmd) {
 // scroll moves the value by one row, or to its top or bottom (j/k/g/G, as in
 // every other list).
 func (m Model) scroll(a keymap.Action) Model {
-	if m.val.pane != nil {
-		m.val.pane = m.val.pane.scroll(a, m.layout())
+	if m.val.win == nil { // a type with no reader yet: nothing to scroll
+		return m
 	}
+	m.val.shown = m.val.shown.scroll(a, m.layout())
 	return m
 }
 
@@ -195,5 +196,5 @@ func (m Model) windowBody(lay screenLayout) []string {
 	if m.val.win.Empty() {
 		return layout.Block([]string{hintStyle.Render(" " + msg.Empty)}, lay.valueW, lay.bodyH)
 	}
-	return m.val.pane.body(lay)
+	return m.val.shown.body(lay)
 }

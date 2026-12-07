@@ -36,6 +36,25 @@ const (
 // the whole key at once with cursor 0, and a single huge element arrives
 // whole. See Table for what a window is.
 
+// isBig reports whether n elements of total bytes average more than
+// bigElement: the replies that follow ask for lowCount elements.
+func isBig(total, n int) bool { return n > 0 && total/n > bigElement }
+
+// fit is how many of the elements, of the given sizes in bytes, a window
+// keeps: at most maxRows, and within windowBytes (at least one, whatever its
+// size), in order. big reports that they average more than bigElement.
+func fit(sizes []int, maxRows int) (keep int, big bool) {
+	total, kept := 0, 0
+	for _, n := range sizes {
+		total += n
+	}
+	for keep < len(sizes) && keep < maxRows && (keep == 0 || kept+sizes[keep] <= windowBytes) {
+		kept += sizes[keep]
+		keep++
+	}
+	return keep, isBig(total, len(sizes))
+}
+
 // scanSpec is what differs between the types read with a *SCAN command.
 type scanSpec struct {
 	sizeCmd  string // HLEN, SCARD
@@ -128,7 +147,7 @@ func (sp scanSpec) window(ctx context.Context, exec executor.Executor, key, curs
 			rows, sizes = append(rows, row), append(sizes, n)
 		}
 		held += replyBytes
-		if elems > 0 && replyBytes/elems > bigElement {
+		if isBig(replyBytes, elems) {
 			count = lowCount
 		}
 		cursor = next
@@ -145,11 +164,7 @@ func (sp scanSpec) window(ctx context.Context, exec executor.Executor, key, curs
 		w.caveat = Caveat{Kind: CaveatNoRows}
 	}
 	if cursor == "0" && start == "0" && replies == 1 && (len(rows) > scanCount || held > windowBytes) {
-		keep, kept := 0, 0
-		for keep < len(rows) && keep < scanCount && (keep == 0 || kept+sizes[keep] <= windowBytes) {
-			kept += sizes[keep]
-			keep++
-		}
+		keep, _ := fit(sizes, scanCount)
 		w.caveat = Caveat{Kind: CaveatWholeKey, Shown: keep, Total: len(rows)}
 		rows = rows[:keep:keep] // the rest can be freed
 	}

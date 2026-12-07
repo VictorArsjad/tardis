@@ -108,17 +108,6 @@ func TestVIEW5_AListThatShrankUnderThePagerIsEndOfValue(t *testing.T) {
 	}
 }
 
-func TestVIEW5_ANeverReadsTheWholeList(t *testing.T) {
-	m, f := startKeys(t, bigList(2500))
-	m = press(t, m, "enter", "m", "m", "G", "g", "f", "f")
-	_ = m
-	for _, r := range f.Records() {
-		if strings.HasPrefix(r.Display(), "LRANGE") && strings.HasSuffix(r.Display(), "-1") {
-			t.Errorf("unbounded read: %s", r.Display())
-		}
-	}
-}
-
 func TestVIEW10_ListItemsShowEachInTheirOwnFormatAndFCyclesThem(t *testing.T) {
 	m, _, _ := openAt(t, listDB(`{"a": 1}`, "plain", "\x00\xff"), 80, 24)
 	if !hasCells(m, "0", `{"a":1}`) || !hasCells(m, "1", "plain") || !hasCells(m, "2", "00 ff") {
@@ -174,13 +163,15 @@ func TestVIEW7_MReplacesTheZSetWindow(t *testing.T) {
 	}
 }
 
-func TestVIEW7_NeverAnUnboundedRangeOrAScan(t *testing.T) {
+// Order by rank is why ZRANGE and not ZSCAN. (That nothing sends 0 -1 is
+// enforced for every test by GuardValueReads.)
+func TestVIEW7_AZSetIsReadByRankNeverWithZSCAN(t *testing.T) {
 	m, f := startKeys(t, bigZSet(2500))
 	m = press(t, m, "enter", "m", "m", "G")
 	_ = m
 	for _, r := range f.Records() {
 		d := r.Display()
-		if strings.HasPrefix(d, "ZSCAN") || strings.HasPrefix(d, "ZRANGE") && strings.Contains(d, " -1") {
+		if strings.HasPrefix(d, "ZSCAN") {
 			t.Errorf("unexpected read: %s", d)
 		}
 	}
@@ -216,18 +207,21 @@ func TestNFR4_AListWindowHoldsAtMostABoundedNumberOfRows(t *testing.T) {
 }
 
 // LLEN and the read are two commands: a list that grew in between still
-// yields one bounded window.
-func TestVIEW2_AListThatGrewAfterLLENIsStillOneBoundedWindow(t *testing.T) {
-	m, f := startKeys(t, bigList(5000))
+// yields one bounded window, and m pages on what Redis returned, not on the
+// size at the open, so it reaches the grown part.
+func TestVIEW2_AListThatGrewAfterLLENIsBoundedAndMReachesTheRest(t *testing.T) {
+	m, f := startKeys(t, bigList(2500))
 	f.ScriptFunc("LLEN", func([]any) executor.Reply { return executor.Reply{Value: int64(3)} })
 	m = press(t, m, "enter", "G")
 	if !hasCells(m, "999", "job00999") || strings.Contains(screen(m), "job01000") {
-		t.Errorf("window:\n%s", screen(m))
+		t.Errorf("first window:\n%s", screen(m))
 	}
-	for _, r := range f.Records() {
-		if strings.HasPrefix(r.Display(), "LRANGE") && !strings.HasSuffix(r.Display(), "0 999") {
-			t.Errorf("read = %s", r.Display())
-		}
+	m = press(t, m, "m")
+	if top, _ := borders(m); !strings.Contains(top, "rows 1001–2000") {
+		t.Errorf("after m: %q", top)
+	}
+	if !hasCells(m, "1000", "job01000") {
+		t.Errorf("after m:\n%s", screen(m))
 	}
 }
 

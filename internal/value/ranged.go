@@ -2,6 +2,7 @@ package value
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -31,21 +32,33 @@ const rangeCount = 1000
 
 // rangeSpec is what differs between the types read by position.
 type rangeSpec struct {
-	sizeCmd    string // LLEN, ZCARD
-	readCmd    string // LRANGE, ZRANGE
-	withScores bool   // ZRANGE ... WITHSCORES: the reply is member, score, ...
-	header     []string
-	isValue    []bool
-	right      []bool
+	sizeCmd string // LLEN, ZCARD
+	readCmd string // LRANGE, ZRANGE
+	tail    []any  // what follows the range in the read: WITHSCORES for a sorted set
+	header  []string
+	isValue []bool // per column: formats apply
+	right   []bool // per column: lined up on the right
+	// parse splits the reply into elements (each a few reply items); row makes
+	// one element's cells, given its position.
+	parse func(reply any) ([][]any, error)
+	row   func(index int, elem []any) []cell
 }
 
 var (
 	// A list: INDEX is the element's real index in the list (start+i), ITEM
 	// its value. The index is the identity of the element: whole, plain text.
-	listSpec = rangeSpec{"LLEN", "LRANGE", false, []string{"INDEX", "ITEM"}, []bool{false, true}, []bool{true, false}}
+	listSpec = rangeSpec{
+		sizeCmd: "LLEN", readCmd: "LRANGE",
+		header: []string{"INDEX", "ITEM"}, isValue: []bool{false, true}, right: []bool{true, false},
+		parse: parseList, row: listRow,
+	}
 	// A sorted set in rank order: MEMBER is the identity (whole, and shown in
 	// a format), SCORE a plain column.
-	zsetSpec = rangeSpec{"ZCARD", "ZRANGE", true, []string{"MEMBER", "SCORE"}, []bool{true, false}, []bool{false, true}}
+	zsetSpec = rangeSpec{
+		sizeCmd: "ZCARD", readCmd: "ZRANGE", tail: []any{"WITHSCORES"},
+		header: []string{"MEMBER", "SCORE"}, isValue: []bool{true, false}, right: []bool{false, true},
+		parse: parseZSet, row: zsetRow,
+	}
 )
 
 // openList reads LLEN, then the first LRANGE window (VIEW-5). The window's
@@ -70,7 +83,7 @@ func (sp rangeSpec) open(ctx context.Context, exec executor.Executor, key string
 	}
 	w, err := sp.window(ctx, exec, key, 0, size, rangeCount)
 	switch {
-	case err == ErrEnd:
+	case errors.Is(err, ErrEnd):
 		return nil, errVanished // the key was there for the size and gone for the read
 	case err != nil:
 		return nil, err
@@ -80,10 +93,7 @@ func (sp rangeSpec) open(ctx context.Context, exec executor.Executor, key string
 
 // window reads count elements from index start. ErrEnd means there were none.
 func (sp rangeSpec) window(ctx context.Context, exec executor.Executor, key string, start int, size int64, count int) (rowWindow, error) {
-	args := []any{sp.readCmd, key, start, start + count - 1}
-	if sp.withScores {
-		args = append(args, "WITHSCORES")
-	}
+	args := append([]any{sp.readCmd, key, start, start + count - 1}, sp.tail...)
 	r := exec.Do(ctx, executor.Cmd{Args: args})
 	if r.Err != nil {
 		return rowWindow{}, r.Err
@@ -95,21 +105,19 @@ func (sp rangeSpec) window(ctx context.Context, exec executor.Executor, key stri
 	if len(elems) == 0 {
 		return rowWindow{}, ErrEnd
 	}
-	rows := make([][]cell, 0, len(elems))
-	held := 0
+	sizes := make([]int, len(elems))
 	for i, e := range elems {
-		n := valueLen(e[0])
-		if len(e) > 1 {
-			n += valueLen(e[1])
+		for _, it := range e {
+			sizes[i] += valueLen(it)
 		}
-		if len(rows) > 0 && held+n > windowBytes {
-			break // the budget: the rest is for the next window
-		}
-		held += n
-		rows = append(rows, sp.row(start+i, e))
 	}
-	if len(elems) > 0 && held/len(rows) > bigElement {
+	kept, big := fit(sizes, rangeCount)
+	if big {
 		count = lowCount
+	}
+	rows := make([][]cell, kept)
+	for i := range rows {
+		rows[i] = sp.row(start+i, elems[i])
 	}
 	w := rowWindow{
 		label:   fmt.Sprintf("%s %d", sp.sizeCmd, size),
@@ -119,8 +127,10 @@ func (sp rangeSpec) window(ctx context.Context, exec executor.Executor, key stri
 		right:   sp.right,
 		rows:    rows,
 	}
-	kept := len(rows)
-	if kept < len(elems) || (len(elems) >= count && int64(start+kept) < size) {
+	// More follows when the byte budget cut the window, or when it came back
+	// full: what Redis returned decides, not the size at the open, which may
+	// be stale. A list of exactly a window's worth costs one "end of value".
+	if kept < len(elems) || len(elems) >= count {
 		at, low := start+kept, count
 		w.next = func(ctx context.Context, exec executor.Executor, key string) (rowWindow, error) {
 			return sp.window(ctx, exec, key, at, size, low)
@@ -129,30 +139,36 @@ func (sp rangeSpec) window(ctx context.Context, exec executor.Executor, key stri
 	return w, nil
 }
 
-// row is one element's cells. A list's INDEX and a zset's MEMBER are whole;
-// the rest is cut as any value cell is.
-func (sp rangeSpec) row(index int, e []any) []cell {
-	if !sp.withScores {
-		return []cell{{b: strconv.AppendInt(nil, int64(index), 10), complete: true}, newCell(e[0])}
-	}
+// listRow is a list element's cells: its real index and its value (cut as any
+// value cell is).
+func listRow(index int, e []any) []cell {
+	return []cell{{b: strconv.AppendInt(nil, int64(index), 10), complete: true}, newCell(e[0])}
+}
+
+// zsetRow is a member (whole) and its score.
+func zsetRow(_ int, e []any) []cell {
 	return []cell{{b: bytesOf(e[0]), complete: true}, {b: scoreBytes(e[1]), complete: true}}
 }
 
-// parse splits a LRANGE or ZRANGE ... WITHSCORES reply into elements: one
-// item for a list, member and score for a sorted set. Over RESP2 a sorted
-// set's reply is flat (member, score, ...) over RESP2, which is what tardis
-// speaks, and a list of pairs over RESP3.
-func (sp rangeSpec) parse(v any) ([][]any, error) {
+func parseList(v any) ([][]any, error) {
 	items, ok := v.([]any)
 	if !ok {
-		return nil, fmt.Errorf("unexpected %s reply %v", sp.readCmd, v)
+		return nil, fmt.Errorf("unexpected LRANGE reply %v", v)
 	}
-	if !sp.withScores {
-		out := make([][]any, len(items))
-		for i, it := range items {
-			out[i] = []any{it}
-		}
-		return out, nil
+	out := make([][]any, len(items))
+	for i, it := range items {
+		out[i] = []any{it}
+	}
+	return out, nil
+}
+
+// parseZSet splits a ZRANGE ... WITHSCORES reply into member and score. Over
+// RESP2, which tardis speaks, the reply is flat (member, score, ...); over
+// RESP3 it is a list of pairs.
+func parseZSet(v any) ([][]any, error) {
+	items, ok := v.([]any)
+	if !ok {
+		return nil, fmt.Errorf("unexpected ZRANGE reply %v", v)
 	}
 	if len(items) > 0 {
 		if _, nested := items[0].([]any); nested {
@@ -160,7 +176,7 @@ func (sp rangeSpec) parse(v any) ([][]any, error) {
 			for i, it := range items {
 				pair, ok := it.([]any)
 				if !ok || len(pair) != 2 {
-					return nil, fmt.Errorf("unexpected %s element %v", sp.readCmd, it)
+					return nil, fmt.Errorf("unexpected ZRANGE element %v", it)
 				}
 				out[i] = pair
 			}
@@ -168,7 +184,7 @@ func (sp rangeSpec) parse(v any) ([][]any, error) {
 		}
 	}
 	if len(items)%2 != 0 {
-		return nil, fmt.Errorf("unexpected %s reply of %d items", sp.readCmd, len(items))
+		return nil, fmt.Errorf("unexpected ZRANGE reply of %d items", len(items))
 	}
 	out := make([][]any, len(items)/2)
 	for i := range out {

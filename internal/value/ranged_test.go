@@ -287,3 +287,46 @@ func TestVIEW10_ZSetMembersAreDetectedPerMemberAndScoresNever(t *testing.T) {
 }
 
 func posInf() float64 { var z float64; return 1 / z }
+
+// A list of exactly one window's worth cannot be told from a longer one by
+// what came back: m is offered, and finds the end.
+func TestVIEW5_AnExactMultipleListCostsOneEndOfValuePress(t *testing.T) {
+	f, ctx := setup(t, listKS(numberedItems(1000)...))
+	w := open(t, ctx, f, "l").Window
+	if !w.More() {
+		t.Fatal("a full window offers m")
+	}
+	if _, err := w.Next(ctx, f, "l"); !errors.Is(err, value.ErrEnd) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// The byte budget applies to a sorted set too: the window keeps what fits,
+// and the next one starts at the member after the last one kept.
+func TestVIEW7_AZSetWindowOfHugeMembersStopsAtTheBudgetAndMContinuesFromTheRightRank(t *testing.T) {
+	big := strings.Repeat("m", 600<<10)
+	f, ctx := setup(t, zsetKS(
+		testkit.ZMember{Member: "a" + big, Score: "1"}, testkit.ZMember{Member: "b" + big, Score: "2"},
+		testkit.ZMember{Member: "c" + big, Score: "3"}, testkit.ZMember{Member: "tail", Score: "4"}))
+	w := open(t, ctx, f, "z").Window
+	if w.Title() != "ZCARD 4  rows 1–1" || !w.More() {
+		t.Fatalf("first = %q more=%v", w.Title(), w.More())
+	}
+	w2, err := w.Next(ctx, f, "z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := cells(t, table(t, w2))
+	if w2.Title() != "ZCARD 4  rows 2–2" || rows[0][1] != "2" {
+		t.Errorf("second = %q %v", w2.Title(), rows[0][1])
+	}
+	var reads []string
+	for _, c := range sent(f) {
+		if strings.HasPrefix(c, "ZRANGE") {
+			reads = append(reads, c)
+		}
+	}
+	if got := strings.Join(reads, " | "); got != "ZRANGE z 0 999 WITHSCORES | ZRANGE z 1 100 WITHSCORES" {
+		t.Errorf("reads = %s", got)
+	}
+}

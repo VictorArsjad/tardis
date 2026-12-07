@@ -79,8 +79,9 @@ func (k *Keyspace) TypeOf(name string) string {
 }
 
 // Install scripts f's SCAN, EXISTS, TYPE, TTL, GETRANGE, HLEN, HSCAN, SCARD,
-// SSCAN, LLEN, LRANGE, ZCARD and ZRANGE. HGETALL and SMEMBERS are not scripted: a read that sends them
-// gets the fake's "no scripted reply" error, and tests assert they never go.
+// SSCAN, LLEN, LRANGE, ZCARD and ZRANGE. HGETALL and SMEMBERS are not
+// scripted: a read that sends them gets the fake's "no scripted reply" error,
+// and tests assert they never go.
 func (k *Keyspace) Install(f *executor.Fake) {
 	f.ScriptFunc("HLEN", func(args []any) executor.Reply {
 		return executor.Reply{Value: int64(len(k.Hashes[fmt.Sprint(args[1])]))}
