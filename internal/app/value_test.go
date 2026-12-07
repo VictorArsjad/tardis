@@ -309,14 +309,14 @@ func TestVIEW12_AKeyGoneAtOpenFlashesAndGoesBackToTheList(t *testing.T) {
 func TestVIEW12_AKeyThatChangedTypeOpensAsTheNewType(t *testing.T) {
 	d := &db{Names: []string{"k"}, Values: map[string]string{"k": "v"}}
 	m, f := startKeys(t, d)
-	d.Types = map[string]string{"k": "stream"}
+	d.Hashes = map[string][]testkit.Field{"k": {{Name: "f", Value: "v"}}}
 	n := len(f.Records())
 	m = press(t, m, "enter")
-	if got := strings.Join(cmdsAfter(f, n), " | "); got != "TYPE k | TTL k" {
+	if got := strings.Join(cmdsAfter(f, n), " | "); got != "TYPE k | TTL k | HLEN k | HSCAN k 0 COUNT 1000" {
 		t.Errorf("sent %s", got)
 	}
-	if !strings.Contains(screen(m), "TYPE  stream") {
-		t.Errorf("not opened as a stream:\n%s", screen(m))
+	if top, _ := borders(m); !strings.Contains(top, "k  hash  HLEN 1") {
+		t.Errorf("not opened as a hash:\n%s", screen(m))
 	}
 }
 

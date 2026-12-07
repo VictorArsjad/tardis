@@ -1,11 +1,11 @@
  Server:  127.0.0.1:6379 db0    Keys:    1204
  Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3
-╭─ KEYS  db0 ──────────────────────────────────┬─ user:1042  (stream) ─────────────────────────────────────────────────╮
-│ KEY                         TYPE   TTL       │ TYPE  stream                                                          │
-│ alpha                       string -1 (none) │ TTL   7200 (2h)                                                       │
-│ user:1042                   stream 7200 (2h) │                                                                       │
-│ user:1043                   stream -1 (none) │ (the value itself is not shown yet)                                   │
+╭─ KEYS  db0 ──────────────────────────────────┬─ user:1042  hash  HLEN 1  TTL 7200 (2h)  fmt text ────────────────────╮
+│ KEY                         TYPE   TTL       │ FIELD  VALUE                                                          │
+│ alpha                       string -1 (none) │ name   ann                                                            │
+│ user:1042                   hash   7200 (2h) │                                                                       │
+│ user:1043                   hash   -1 (none) │                                                                       │
 │ zeta                        string -1 (none) │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │
@@ -37,4 +37,4 @@
 │                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
  j/k scroll  f format  m more  t ttl  p persist  r rename  y copy  Esc back  : command  ? help  :q quit
- TTL user:1042   ✓ 1 item  0.0ms
+ HSCAN user:1042 0 COUNT 1000   ✓ 2 items  0.0ms

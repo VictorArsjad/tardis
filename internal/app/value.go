@@ -23,8 +23,8 @@ import (
 type valueState struct {
 	gen     int
 	loading bool         // a read is in flight
-	info    value.Info   // TYPE and TTL as of the open; ticket 13 re-reads the TTL
-	win     value.Window // the page shown; nil until read, and for types without a reader yet
+	info    value.Info   // TYPE and TTL as of the open; a TTL write re-reads the TTL
+	win     value.Window // the page shown; nil until read
 	format  value.Format // the format shown
 	manual  bool         // the user picked the format with f: a new window keeps it
 	shown   pane         // win laid out for the pane: set whenever win is, never otherwise
@@ -67,6 +67,24 @@ func moreValue(exec executor.Executor, gen int, key string, w value.Window) tea.
 	}
 }
 
+// reorderValue reads a stream from its start in the other order. Its reply is
+// a window that replaces the one shown, as m's is.
+func reorderValue(exec executor.Executor, gen int, key string, w value.Ordered) tea.Cmd {
+	return func() tea.Msg {
+		next, err := w.Reorder(context.Background(), exec, key)
+		return valueMoreMsg{gen: gen, w: next, err: err}
+	}
+}
+
+// keyGone is what every read of the open key does when it finds the key gone
+// (VIEW-12): back to the keys list, without the row, with the warning.
+func (m Model) keyGone(name string) (Model, tea.Cmd) {
+	m.nav = m.nav.pop()
+	m = m.closeValue()
+	m.keys = m.keys.Remove(name)
+	return m.Show(msg.KeyGone(name))
+}
+
 // closeValue forgets the open key's state; replies still in flight are
 // dropped when they arrive.
 func (m Model) closeValue() Model {
@@ -86,17 +104,13 @@ func (m Model) opened(rep valueOpenedMsg) (Model, tea.Cmd) {
 		m.nav = m.nav.pop()
 		return m.Show(msg.ReadFailed(rep.err))
 	case o.Info.Gone():
-		m.nav = m.nav.pop()
-		return m.Show(msg.KeyGone(rep.key))
+		return m.keyGone(rep.key)
 	case !keys.Supported(o.Info.Type):
 		m.nav = m.nav.pop()
 		return m.Show(msg.Unsupported(rep.key))
 	}
 	m.nav = m.nav.withEntry(keys.Entry{Name: rep.key, Type: o.Info.Type, TTL: o.Info.TTL, TTLKnown: true})
 	m.val.info = o.Info
-	if o.Window == nil { // a type whose reader comes later: the placeholder, with fresh facts
-		return m, nil
-	}
 	m.val.win = o.Window
 	m, fl := m.show().restored() // restored: the read an edit started (edit.go)
 	m, cv := m.caveat()
@@ -132,6 +146,8 @@ func (m Model) moved(rep valueMoreMsg) (Model, tea.Cmd) {
 	}
 	m.val.loading = false
 	switch {
+	case errors.Is(rep.err, value.ErrGone):
+		return m.keyGone(m.nav.top().entry.Name)
 	case errors.Is(rep.err, value.ErrEnd):
 		m.val.win = rep.w // it may know the value is shorter than it thought
 		return m.Show(msg.EndOfValue())
@@ -151,6 +167,8 @@ func (m Model) valueAct(a keymap.Action) (Model, tea.Cmd) {
 		return m.cycleFormat()
 	case keymap.ValueMore:
 		return m.loadMore()
+	case keymap.ToggleOrder:
+		return m.toggleOrder()
 	}
 	return m, nil
 }
@@ -182,10 +200,20 @@ func (m Model) loadMore() (Model, tea.Cmd) {
 	return m, moreValue(m.exec, m.val.gen, m.nav.top().entry.Name, w)
 }
 
+// toggleOrder is o: a stream is read again from its start, in the other order.
+func (m Model) toggleOrder() (Model, tea.Cmd) {
+	w, ok := m.val.win.(value.Ordered)
+	if !ok || m.val.loading {
+		return m, nil
+	}
+	m.val.loading = true
+	return m, reorderValue(m.exec, m.val.gen, m.nav.top().entry.Name, w)
+}
+
 // scroll moves the value by one row, or to its top or bottom (j/k/g/G, as in
 // every other list).
 func (m Model) scroll(a keymap.Action) Model {
-	if m.val.win == nil { // a type with no reader yet: nothing to scroll
+	if m.val.win == nil { // still reading
 		return m
 	}
 	m.val.shown = m.val.shown.scroll(a, m.layout())
@@ -193,10 +221,15 @@ func (m Model) scroll(a keymap.Action) Model {
 }
 
 // windowTitle is the value pane's title once a window is read (VIEW-13): the
-// key, its type, the window's size, the TTL as of the open, and the format.
+// key, its type, the window's size (and a stream's order), the TTL as of the
+// open, and the format.
 func (m Model) windowTitle(name string) string {
 	v := m.val
-	return fmt.Sprintf("%s  %s  %s  TTL %s  fmt %s", name, v.info.Type, v.win.Title(), keys.FormatTTL(v.info.TTL), v.format)
+	size := v.win.Title()
+	if o, ok := v.win.(value.Ordered); ok { // before the TTL: a narrow pane cuts the end of a long title
+		size += "  " + msg.OrderLabel(o.Order())
+	}
+	return fmt.Sprintf("%s  %s  %s  TTL %s  fmt %s", name, v.info.Type, size, keys.FormatTTL(v.info.TTL), v.format)
 }
 
 // windowBody is the window's rows in the pane, scrolled.

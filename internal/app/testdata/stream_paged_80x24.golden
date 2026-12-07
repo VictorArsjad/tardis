@@ -1,0 +1,24 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204
+ Version: Redis 7.4.1           Memory:  1.00M
+ Role:    master                Clients: 3
+╭─ events  stream  XLEN 250  rows 101–200  oldest first  TTL 7200 (2h)  fmt … ─╮
+│ ID      FIELDS                                                               │
+│ 1100-0  n=v00100                                                             │
+│ 1101-0  n=v00101                                                             │
+│ 1102-0  n=v00102                                                             │
+│ 1103-0  n=v00103                                                             │
+│ 1104-0  n=v00104                                                             │
+│ 1105-0  n=v00105                                                             │
+│ 1106-0  n=v00106                                                             │
+│ 1107-0  n=v00107                                                             │
+│ 1108-0  n=v00108                                                             │
+│ 1109-0  n=v00109                                                             │
+│ 1110-0  n=v00110                                                             │
+│ 1111-0  n=v00111                                                             │
+│ 1112-0  n=v00112                                                             │
+│ 1113-0  n=v00113                                                             │
+│ 1114-0  n=v00114                                                             │
+│ 1115-0  n=v00115                                                             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ j/k scroll  f format  m more  o order  Esc back  : command  ? help  :q quit
+ XRANGE events 1099-1 + COUNT 100   ✓ 100 items  0.0ms

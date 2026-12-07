@@ -1,0 +1,40 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204
+ Version: Redis 7.4.1           Memory:  1.00M
+ Role:    master                Clients: 3
+╭─ KEYS  db0 ──────────────────────────────────┬─ events  stream  XLEN 3  newest first  TTL 7200 (2h)  fmt text ───────╮
+│ KEY                         TYPE   TTL       │ ID               FIELDS                                               │
+│ events                      stream 7200 (2h) │ 1700000002500-0  user=ann  note=two↵lines                             │
+│                                              │ 1700000001000-0  user=bob  payload={"amount":12,"items":["a","b"]}    │
+│                                              │ 1700000000000-0  user=ann  action=login                               │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
+ j/k scroll  f format  m more  o order  t ttl  p persist  r rename  y copy  Esc back  : command  ? help  :q quit
+ XREVRANGE events + - COUNT 100   ✓ 3 items  0.0ms

@@ -210,6 +210,13 @@ func (m Model) ttlRead(r ttlReadMsg) (Model, tea.Cmd) {
 	if r.err != nil {
 		return m.Show(msg.ReadFailed(r.err))
 	}
+	if r.ttl == -2 { // the key is gone: it expired right after the write (VIEW-12)
+		if m.nav.deep() && m.nav.top().entry.Name == r.name {
+			return m.keyGone(r.name)
+		}
+		m.keys = m.keys.Remove(r.name)
+		return m, nil
+	}
 	m.keys = m.keys.SetTTL(r.name, r.ttl)
 	if e := m.nav.top().entry; m.nav.deep() && e.Name == r.name {
 		e.TTL, e.TTLKnown = r.ttl, true
@@ -226,6 +233,13 @@ func (m Model) renameRead(r renamedMsg) (Model, tea.Cmd) {
 	}
 	if r.err != nil {
 		return m.Show(msg.ReadFailed(r.err))
+	}
+	if r.typ == "none" { // the renamed key is gone already (VIEW-12)
+		if m.nav.deep() && m.nav.top().entry.Name == r.old {
+			return m.keyGone(r.old)
+		}
+		m.keys = m.keys.Remove(r.old)
+		return m, nil
 	}
 	m.keys = m.keys.Rename(r.old, r.to, r.typ, r.ttl)
 	if e := m.nav.top().entry; m.nav.deep() && e.Name == r.old {

@@ -90,7 +90,7 @@ Priority: all requirements are v1 unless marked otherwise.
 - **VIEW-5** **List:** index and item, read with `LRANGE key 0 999` windows (then `1000 1999`, …), never `0 -1`.
 - **VIEW-6** **Set:** members, read with `SSCAN key cursor COUNT 1000`, never `SMEMBERS`. A small set (about 1,000 members or fewer per `SCARD`) is scanned to the end, stopping at 1,000 members; a larger one pages with `m`.
 - **VIEW-7** **Sorted set:** columns MEMBER, SCORE, read with `ZRANGE key 0 999 WITHSCORES` windows (then `1000 1999`, …), never `0 -1`; or `ZSCAN`.
-- **VIEW-8** **Stream (view-only):** `XLEN` first, then `XRANGE` (oldest first) or `XREVRANGE` (newest first) with `COUNT`, paged with `m`. Edit shortcuts are hidden for streams.
+- **VIEW-8** **Stream (view-only):** `XLEN` first, then `XRANGE` (oldest first) or `XREVRANGE` (newest first) with `COUNT`, paged with `m`. `o` toggles the order (oldest first is the default) and reads again from the start. Edit shortcuts are hidden for streams.
 - **VIEW-9** **Unsupported type:** never opened (see KEYS-7).
 - **VIEW-10** Format auto-detection: valid JSON is pretty-printed, binary or non-UTF-8 is shown as hex + ASCII, anything else is text. `f` cycles text → JSON → hex. The value pane header shows the current format.
 - **VIEW-11** Formats are view-only. tardis never re-encodes a value on save: edits send the bytes the user typed, and unchanged values are never rewritten.
@@ -208,7 +208,8 @@ Fixed in v1 (not remappable). Keys are consistent across views: the same letter 
 | `r` | keys list, value view | Rename | `RENAMENX old new` (`RENAME` only after overwrite confirmation) |
 | `y` | keys list, value view, log | Copy key name / command (OSC52) | none |
 | `f` | value view | Cycle format: text → JSON → hex | none |
-| `m` | keys list, value view | Load more (next SCAN page or range) | `SCAN`, `HSCAN`, `SSCAN`, `ZSCAN`, `LRANGE`, `GETRANGE`, `XRANGE` |
+| `o` | value view (streams) | Toggle order: oldest / newest first | `XRANGE` / `XREVRANGE` |
+| `m` | keys list, value view | Load more (next SCAN page or range) | `SCAN`, `HSCAN`, `SSCAN`, `ZSCAN`, `LRANGE`, `GETRANGE`, `XRANGE`, `XREVRANGE` |
 | `L` | any | Open command log | none |
 | `z` | keys list, value view | Toggle minimal mode (zen) | none |
 | ctrl-r | any | Refresh (restart SCAN / re-read value) | `SCAN 0 …` / read command |

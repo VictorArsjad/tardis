@@ -203,7 +203,7 @@ func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
 		return m.keyAction(a)
 	case keymap.EditValue, keymap.AddElem, keymap.DeleteElem:
 		return m.editAct(a)
-	case keymap.ScrollDown, keymap.ScrollUp, keymap.ScrollTop, keymap.ScrollBottom, keymap.CycleFormat, keymap.ValueMore:
+	case keymap.ScrollDown, keymap.ScrollUp, keymap.ScrollTop, keymap.ScrollBottom, keymap.CycleFormat, keymap.ValueMore, keymap.ToggleOrder:
 		return m.valueAct(a)
 	default: // the keys list's own actions
 		var cmd tea.Cmd
