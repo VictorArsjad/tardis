@@ -49,6 +49,7 @@ func scriptServer(f *executor.Fake) {
 func startKeys(t *testing.T, d *db) (tea.Model, *executor.Fake) {
 	t.Helper()
 	f := executor.NewFake(t)
+	testkit.GuardValueReads(t, f) // value readers never send an unbounded read (VIEW-2)
 	installDB(f, d)
 	m := start(t, f)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})

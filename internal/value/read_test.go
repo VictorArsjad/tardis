@@ -3,6 +3,7 @@ package value_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 func setup(t *testing.T, ks *testkit.Keyspace) (*executor.Fake, context.Context) {
 	t.Helper()
 	f := executor.NewFake(t)
+	testkit.GuardValueReads(t, f) // no read of a value is ever unbounded, even after STRLEN says small
 	ks.Install(f)
 	return f, context.Background()
 }
@@ -46,7 +48,7 @@ func TestVIEW1_OpenAsksTypeTTLAndSizeBeforeReadingAnything(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": "hello"}, TTLs: map[string]int64{"k": 60}}
 	f, ctx := setup(t, ks)
 	o := open(t, ctx, f, "k")
-	if got := strings.Join(sent(f), " | "); got != "TYPE k | TTL k | STRLEN k | GET k" {
+	if got := strings.Join(sent(f), " | "); got != "TYPE k | TTL k | STRLEN k | GETRANGE k 0 65535" {
 		t.Errorf("sent %s", got)
 	}
 	if o.Info != (value.Info{Type: "string", TTL: 60}) || o.Info.Gone() {
@@ -101,11 +103,11 @@ func TestVIEW3_AStringOverTheThresholdIsPreviewedWithGETRANGENeverGET(t *testing
 	}
 }
 
-func TestVIEW3_AStringOfExactlyTheThresholdIsReadWholeWithGET(t *testing.T) {
+func TestVIEW3_AStringOfExactlyTheThresholdIsReadWholeWithOneGETRANGE(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": strings.Repeat("x", value.PageSize)}}
 	f, ctx := setup(t, ks)
 	w := open(t, ctx, f, "k").Window
-	if got := sent(f); got[len(got)-1] != "GET k" {
+	if got := sent(f); got[len(got)-1] != "GETRANGE k 0 65535" {
 		t.Errorf("sent %v", got)
 	}
 	if w.More() || !strings.HasPrefix(w.Title(), "STRLEN ") {
@@ -191,7 +193,7 @@ func TestVIEW12_AKeyThatIsGoneIsReportedNotRead(t *testing.T) {
 func TestVIEW12_AKeyThatExpiresBetweenSizeAndReadIsGone(t *testing.T) {
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": "v"}}
 	f, ctx := setup(t, ks)
-	f.ScriptFunc("GET", func([]any) executor.Reply { return executor.Reply{} }) // nil bulk reply
+	f.ScriptFunc("GETRANGE", func([]any) executor.Reply { return executor.Reply{Value: ""} }) // GETRANGE of a missing key is ""
 	if o := open(t, ctx, f, "k"); !o.Info.Gone() || o.Window != nil {
 		t.Errorf("opened = %+v", o)
 	}
@@ -218,25 +220,26 @@ func TestVIEW3_AFailedReadIsAnError(t *testing.T) {
 	}
 }
 
-// STRLEN said small, then the string grew before GET: the reply may be far
-// over PageSize. Only the first PageSize bytes are kept, shown as a window of
-// the real length, and m continues with GETRANGE.
-func TestVIEW2_AStringThatGrewAfterSTRLENIsCutToOneWindow(t *testing.T) {
-	grown := strings.Repeat("x", value.PageSize+4000)
+// STRLEN said small, then the string grew before the read. Redis answers
+// GETRANGE key 0 65535 with at most PageSize bytes whatever the key grew to,
+// so the window is one page and tardis never holds more. (The window is sized
+// by STRLEN's answer: the grown tail pages in only after a fresh look.)
+func TestVIEW2_AStringThatGrewAfterSTRLENIsStillReadAsOneBoundedWindow(t *testing.T) {
+	grown := strings.Repeat("x", 3*value.PageSize)
 	ks := &testkit.Keyspace{Names: []string{"k"}, Values: map[string]string{"k": "tiny"}}
 	f, ctx := setup(t, ks)
-	f.ScriptFunc("GET", func([]any) executor.Reply { return executor.Reply{Value: grown} })
 	f.ScriptFunc("GETRANGE", func(args []any) executor.Reply {
-		return executor.Reply{Value: grown[value.PageSize:]}
+		var start, end int
+		fmt.Sscan(fmt.Sprint(args[2]), &start)
+		fmt.Sscan(fmt.Sprint(args[3]), &end)
+		return executor.Reply{Value: grown[start : end+1]} // Redis semantics: bounded by the range
 	})
 	w := open(t, ctx, f, "k").Window
-	if len(bytesOf(w)) != value.PageSize || w.Title() != "GETRANGE 0-65535 of 69536" || !w.More() {
-		t.Fatalf("window: %s, %d bytes, more %v", w.Title(), len(bytesOf(w)), w.More())
+	if len(bytesOf(w)) > value.PageSize {
+		t.Fatalf("a window of %d bytes, over one page", len(bytesOf(w)))
 	}
-	n := len(f.Records())
-	next, err := w.Next(ctx, f, "k")
-	if err != nil || strings.Join(sent(f)[n:], "") != "GETRANGE k 65536 131071" || next.Title() != "GETRANGE 65536-69535 of 69536" {
-		t.Errorf("next: %v %v", err, sent(f)[n:])
+	if got := strings.Join(sent(f), " | "); got != "TYPE k | TTL k | STRLEN k | GETRANGE k 0 65535" {
+		t.Errorf("sent %s", got)
 	}
 }
 

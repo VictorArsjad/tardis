@@ -51,7 +51,7 @@ func hasLine(m tea.Model, want string) bool {
 
 func TestVIEW1_EnterOnAStringAsksTypeTTLAndSizeThenReadsIt(t *testing.T) {
 	m, _, sent := openAt(t, stringDB("hello"), 80, 24)
-	if got := strings.Join(sent, " | "); got != "TYPE k | TTL k | STRLEN k | GET k" {
+	if got := strings.Join(sent, " | "); got != "TYPE k | TTL k | STRLEN k | GETRANGE k 0 65535" {
 		t.Errorf("Enter sent %s", got)
 	}
 	if !hasLine(m, "hello") {
@@ -300,7 +300,7 @@ func TestVIEW12_AKeyGoneAtOpenFlashesAndGoesBackToTheList(t *testing.T) {
 		t.Errorf("the keys list is not back:\n%s", screen(m))
 	}
 	for _, c := range cmdsAfter(f, 0) {
-		if strings.HasPrefix(c, "STRLEN") || strings.HasPrefix(c, "GET ") {
+		if strings.HasPrefix(c, "STRLEN") || strings.HasSuffix(c, " 0 65535") {
 			t.Errorf("read a gone key: %s", c)
 		}
 	}
@@ -427,7 +427,7 @@ func TestVIEW13_HintBarOffersFormatAndMore(t *testing.T) {
 func TestVIEW1_HelpListsTheCommandsTheKeysSend(t *testing.T) {
 	m, _ := startKeys(t, stringDB("v"))
 	m = press(t, m, "?")
-	if row := rowWith(screen(m), "open key"); !strings.Contains(row, "TYPE, TTL, STRLEN, GET/GETRANGE") {
+	if row := rowWith(screen(m), "open key"); !strings.Contains(row, "TYPE, TTL, STRLEN, GETRANGE") {
 		t.Errorf("Enter row = %q", row)
 	}
 	m = press(t, m, "esc", "enter", "?")
