@@ -87,7 +87,7 @@ func (p textPane) placed(at position) pane {
 	p.top = max(0, min(at.top, max(0, len(p.rows)-1)))
 	return p
 }
-func (p textPane) caveat() value.Caveat  { return value.Caveat{} }
+func (p textPane) caveat() value.Caveat { return value.Caveat{} }
 
 // wrap wraps the lines to a pane w cells wide, with one blank cell on each
 // side. It runs when the window or the format changes and when the width does

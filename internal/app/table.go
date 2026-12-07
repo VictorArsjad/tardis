@@ -81,7 +81,7 @@ func (p tablePane) placed(at position) pane {
 	return p
 }
 
-func (p tablePane) caveat() value.Caveat  { return p.tab.Caveat() }
+func (p tablePane) caveat() value.Caveat { return p.tab.Caveat() }
 
 // tableRow is one row's cells fitted to the columns.
 func (p tablePane) tableRow(cells []string) string {
