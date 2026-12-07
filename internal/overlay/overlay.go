@@ -150,6 +150,16 @@ func (b Box) Scroll(n int) Box {
 	return b
 }
 
+// ScrollTo puts content row i at the top, as far as the content allows: the
+// last rows stay at the bottom of the box rather than leaving it half empty.
+func (b Box) ScrollTo(i int) Box {
+	b.scroll = i
+	return b.Scroll(0)
+}
+
+// Page moves the content by dir (-1 or 1) boxes of rows.
+func (b Box) Page(dir int) Box { return b.Scroll(dir * b.visible()) }
+
 func lineWidth(lines []string) int {
 	w := 0
 	for _, l := range lines {

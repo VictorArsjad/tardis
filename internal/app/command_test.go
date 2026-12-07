@@ -261,8 +261,8 @@ func TestRAW4_CtrlCQuitsWhileThePromptIsOpen(t *testing.T) {
 	}
 }
 
-// `:q` takes no arguments: `:q extra` is not an internal command, so it falls
-// to the raw-command path (ticket 18), which says so for now.
+// `:q` takes no arguments: `:q extra` is not an internal command, so it is a
+// raw command (RAW-4): refused until the guards land, never a quit.
 func TestRAW4_QWithArgumentsIsNotQuit(t *testing.T) {
 	m, _ := startKeys(t, &db{Names: numbered(3)})
 	m = press(t, m, ":", "q", " ", "x")
@@ -270,8 +270,8 @@ func TestRAW4_QWithArgumentsIsNotQuit(t *testing.T) {
 	if quit {
 		t.Error(":q extra must not quit")
 	}
-	if b := topBorder(m); !strings.Contains(b, "ℹ not implemented yet") {
-		t.Errorf("border = %q", b)
+	if out := screen(m); !strings.Contains(out, ": q x") || !strings.Contains(out, "✗ not available yet") {
+		t.Errorf("screen:\n%s", out)
 	}
 }
 
@@ -328,12 +328,12 @@ func TestCONN6_StaleHeaderRefreshIsDroppedAfterDbSwitch(t *testing.T) {
 	}
 }
 
-func TestRAW4_OtherInputIsNotImplementedYet(t *testing.T) {
+func TestRAW4_OtherInputIsARawCommand(t *testing.T) {
 	m, f := startKeys(t, &db{Names: numbered(3)})
 	n := len(f.Records())
 	m = press(t, m, ":", "g", "e", "t", " ", "f", "o", "o", "enter")
-	if b := topBorder(m); !strings.Contains(b, "ℹ not implemented yet") {
-		t.Errorf("border = %q", b)
+	if out := screen(m); !strings.Contains(out, ": get foo") || !strings.Contains(out, "✗ not available yet") { // GET is not on the allowlist
+		t.Errorf("screen:\n%s", out)
 	}
 	if got := cmdsAfter(f, n); len(got) != 0 {
 		t.Errorf("sent %v", got)

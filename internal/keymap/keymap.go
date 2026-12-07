@@ -25,6 +25,8 @@ const (
 	// Editor is the text editor overlay's view (EDIT-9): its own table, for the
 	// keys that are not typing.
 	Editor
+	// RawPane is the raw command reply pane's view (raw.go has its table).
+	RawPane
 )
 
 func (v View) String() string {
@@ -37,6 +39,8 @@ func (v View) String() string {
 		return "confirm"
 	case Editor:
 		return "editor"
+	case RawPane:
+		return "raw command"
 	}
 	return "keys list"
 }
@@ -87,6 +91,10 @@ const (
 	DeleteElem // d: delete the selected hash field
 	EditSave   // ctrl-s in the editor
 	EditCancel // Esc in the editor
+	// The raw command pane's own actions (raw.go has its table).
+	PageDown
+	PageUp
+	CloseRaw
 )
 
 // Ctx is the mode and the session facts a binding may depend on (HELP-3).
@@ -233,6 +241,9 @@ func table(v View) []Binding {
 		return confirmTable
 	case Editor:
 		return editorTable
+	}
+	if v == RawPane {
+		return rawTable
 	}
 	own := keysList
 	if v == ValuePane {

@@ -54,7 +54,6 @@ func TestMessagesCarryTheirLevelAndText(t *testing.T) {
 		{msg.ReadFailed(err), flash.Error, "NOPERM"},
 		{msg.FormatNote(value.NoteNotJSON), flash.Info, "not valid JSON"},
 		{msg.FormatNote(value.NoteTooBig), flash.Info, "JSON too deep/large to pretty-print"},
-		{msg.NotImplemented(), flash.Info, "not implemented yet"},
 		{msg.DBUsage(), flash.Error, "usage: :db <n>"},
 		{msg.NotADatabase("x"), flash.Error, `"x" is not a database number`},
 		{msg.SelectInProgress(), flash.Info, "SELECT in progress"},
@@ -71,6 +70,7 @@ func TestMessagesCarryTheirLevelAndText(t *testing.T) {
 		{msg.KeyNameTooLong(9), flash.Warn, "key name too long to copy (9 bytes)"},
 		{msg.WriteFailed(err), flash.Error, "NOPERM"},
 		{msg.WriteFailed(errors.New("READONLY You can't write against a read only replica.")), flash.Error, "READONLY: this is a read-only replica"},
+		{msg.RawParseFailed(errors.New("unbalanced quotes in the command")), flash.Error, "cannot parse the command: unbalanced quotes in the command"},
 	} {
 		if c.got.Level != c.level || c.got.Text != c.text {
 			t.Errorf("got {%v %q}, want {%v %q}", c.got.Level, c.got.Text, c.level, c.text)
@@ -95,6 +95,8 @@ func TestStatusTexts(t *testing.T) {
 	for got, want := range map[string]string{
 		msg.Scanning: "scanning…", msg.Loading: "loading…", msg.Empty: "(empty)",
 		msg.UnsupportedLabel: "unsupported type", msg.TTLGone: "(gone)",
+		msg.RawTruncated: "… truncated at 1,000 items", msg.RawNotYet: "not available yet: raw commands are limited to read-only ones until guards land",
+		msg.RawTitle: "raw command", msg.RawNil: "(nil)", msg.RawEmptyList: "(empty array)", msg.RawInteger: "(integer) ", msg.RawError: "(error) ",
 		msg.NoCommands: "(no commands)", msg.Refused: "refused", msg.Auto: "auto",
 	} {
 		if got != want {
