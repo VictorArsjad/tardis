@@ -68,6 +68,8 @@ type Table interface {
 	// name is in the window (a hash field being added). It finds only what
 	// this window holds; ok is false for a cell that was cut.
 	Index(col int, raw []byte) (row int, ok bool)
+	// Offset is how many rows lie before this window: 0 for the first page.
+	Offset() int
 	// Caveat is what the user should be told when the window arrives, or
 	// CaveatNone.
 	Caveat() Caveat
@@ -335,5 +337,7 @@ func (w rowWindow) Index(col int, raw []byte) (int, bool) {
 	}
 	return 0, false
 }
+
+func (w rowWindow) Offset() int { return w.offset }
 
 func (w rowWindow) Caveat() Caveat { return w.caveat }

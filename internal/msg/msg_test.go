@@ -143,3 +143,9 @@ func TestEDIT_EditorMessagesAreTheOnesTheTicketFixes(t *testing.T) {
 		t.Error("wrong levels")
 	}
 }
+
+func TestEDIT11_BackOnFirstPageIsAnInfo(t *testing.T) {
+	if f := msg.BackOnFirstPage(); f.Text != "view is back at the first page" || f.Level != flash.Info {
+		t.Errorf("%+v", f)
+	}
+}

@@ -101,7 +101,7 @@ Priority: all requirements are v1 unless marked otherwise.
 
 All writes are hidden in read-only mode (READ-1) and use a confirmation (EDIT-1) unless noted.
 
-- **EDIT-1** Every write shows a confirmation dialog with the exact command, for example `UNLINK user:1042 ? [y/N]`. Default is No. `y` confirms; `n`, Enter or Esc cancels.
+- **EDIT-1** Every write shows a confirmation dialog with the exact command, for example `UNLINK user:1042 ? [y/N]`. Default is No. `y` confirms; `n`, Enter or Esc cancels. One exception to "the exact command": a value argument of an edit write (`SET`, `HSET`) longer than 200 runes is shown cut, followed by `…(N bytes)`; the command sent always carries the full value.
 - **EDIT-2** **Delete a key** (`d` in keys list): `UNLINK key`.
 - **EDIT-3** **Delete an element** (`d` in value view): `HDEL`, `LREM`, `SREM`, `ZREM`. For a list, the exact selected index is removed with two commands shown together in one dialog: `LSET key <idx> <tombstone>` then `LREM key 1 <tombstone>`, where the tombstone is a unique random value. (A plain `LREM key 1 value` would remove the first match, not necessarily the selected item.)
 - **EDIT-4** **Edit** (`e`): string → `SET key value KEEPTTL`; hash field → `HSET`; list item → `LSET`; sorted-set score → `ZADD key XX`; set member is removed and added, shown as two commands in one dialog.
@@ -109,7 +109,7 @@ All writes are hidden in read-only mode (READ-1) and use a confirmation (EDIT-1)
 - **EDIT-6** **TTL** (`t`): prompt for seconds and send `EXPIRE key n`; an empty or `-1` input sends `PERSIST key` (remove TTL). `p` is a direct shortcut for `PERSIST`.
 - **EDIT-7** **Rename** (`r`): `RENAMENX old new`. If the new name exists, tell the user, and offer `RENAME` with an overwrite confirmation that states data will be lost.
 - **EDIT-8** **Copy key name** (`y`): copy to the clipboard with OSC52 and flash "copied".
-- **EDIT-9** Multi-line values are edited in a built-in text area (no `$EDITOR` in v1). `ctrl-s` saves, Esc cancels.
+- **EDIT-9** Multi-line values are edited in a built-in text area (no `$EDITOR` in v1). `ctrl-s` saves, Esc cancels. The saved bytes are the typed bytes; a pasted lone CR is stored as LF (CRLF is kept), for terminals that send CR for a line break.
 - **EDIT-10** An edit of a JSON-formatted value validates JSON before the dialog and warns (not blocks) if invalid.
 - **EDIT-11** After a successful write, refresh the affected key and the header key count.
 
@@ -441,7 +441,7 @@ Reasoning: no border, no hint bar, no command bar, no version or counters. What 
 - [ ] AC-9 A HyperLogLog or module-type key is listed as "unsupported type" and does not open (KEYS-7).
 - [ ] AC-10 A 100 MB string and a 5M-element hash open without RSS growing above the NFR-3 limit (VIEW-2, NFR-4).
 - [ ] AC-11 JSON auto-detects and pretty-prints; binary shows hex + ASCII; `f` cycles; a saved value is byte-identical to the typed input (VIEW-10, VIEW-11).
-- [ ] AC-12 Every write shows a confirmation dialog containing the exact command and cancels by default (EDIT-1).
+- [ ] AC-12 Every write shows a confirmation dialog containing the exact command (a value argument over 200 runes is shown cut with its size, and sent whole) and cancels by default (EDIT-1).
 - [ ] AC-13 `:KEYS *` is refused, `:DEL k` runs `UNLINK k` as shown, `:FLUSHDB` needs the database name typed (RAW-5).
 - [ ] AC-14 Admin commands in the excluded list are refused (RAW-5).
 - [ ] AC-15 With `--readonly`, the padlock shows, write shortcuts are hidden, and `:SET a b` is refused (READ-1..3).

@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/msg"
 	"github.com/VictorArsjad/tardis/internal/value"
@@ -15,46 +16,86 @@ import (
 // string or the selected hash field's value, `a` adds a hash field, `d` deletes
 // one. Text goes through the editor (editor.go), then the confirm dialog
 // (confirm.go); the write is sent only after y. After it the open value is read
-// again (EDIT-11). Tickets 17 and 19 add their own types to editAct.
+// again (EDIT-11).
 //
 // Rules every edit keeps:
 //   - the text is UTF-8 and was read whole: a binary value, a string larger
 //     than one page and a hash value the window holds a prefix of are refused
 //     with a message, and nothing is sent;
-//   - the argument sent is exactly the text in the editor.
+//   - the argument sent is exactly the text in the editor;
+//   - the write is last-write-wins: nothing checks that the value is still
+//     what the pane showed when it was read.
 
-// restored puts the view back where it was before the re-read.
-func (m Model) restored() Model {
-	if p := m.val.restore; p != nil {
-		m.val.restore = nil
-		m.val.shown = m.val.shown.placed(*p)
-	}
-	return m
+// elemOp is one element action of one key type: it gets the open key's name.
+type elemOp func(m Model, key string) (Model, tea.Cmd)
+
+// elemOps is what e, a and d do for one key type; a nil op does nothing.
+type elemOps struct{ edit, add, del elemOp }
+
+// elemTable is the per-type table behind editAct. Its keys and the actions
+// each type has are the keymap's (keymap.ElemTypes, keymap.ElemActions), which
+// shows the rows and hints; edit_internal_test.go checks they agree. Ticket 17
+// adds list, set and zset entries.
+var elemTable = map[string]elemOps{
+	"string": {edit: Model.editString},
+	"hash":   {edit: Model.editHashValue, add: Model.addHashField, del: Model.deleteHashField},
 }
 
-// editAct routes e, a and d of the value pane.
+// editAct routes e, a and d of the value pane through elemTable.
 func (m Model) editAct(a keymap.Action) (Model, tea.Cmd) {
 	if m.writing || m.val.loading || m.val.win == nil || !m.nav.deep() {
 		return m, nil
 	}
-	key := m.nav.top().entry.Name
-	switch m.val.info.Type {
-	case "string":
-		if a == keymap.EditValue {
-			return m.editString(key)
-		}
-	case "hash":
-		switch a {
-		case keymap.EditValue:
-			return m.editHashValue(key)
-		case keymap.AddElem:
-			m.ask = askState{NewPrompt(msg.FieldPrompt).Open(), a, key}
-			return m, nil
-		case keymap.DeleteElem:
-			return m.deleteHashField(key)
-		}
+	ops := elemTable[m.val.info.Type]
+	var op elemOp
+	switch a {
+	case keymap.EditValue:
+		op = ops.edit
+	case keymap.AddElem:
+		op = ops.add
+	case keymap.DeleteElem:
+		op = ops.del
 	}
-	return m, nil
+	if op == nil {
+		return m, nil
+	}
+	return op(m, m.nav.top().entry.Name)
+}
+
+// refuse shows why an element cannot be acted on; a nil why is "nothing is
+// selected", which does nothing.
+func (m Model) refuse(why *flash.Message) (Model, tea.Cmd) {
+	if why == nil {
+		return m, nil
+	}
+	return m.Show(*why)
+}
+
+// selectedElement is the whole bytes of column col of the selected row. ok is
+// false when it cannot be acted on: why says so, or is nil when no row is
+// selected. A cell the window holds only a prefix of is refused, never sent.
+func (m Model) selectedElement(col int) (raw []byte, ok bool, why *flash.Message) {
+	t, isTable := m.val.win.(value.Table)
+	row, sel := m.val.shown.selected()
+	if !isTable || !sel {
+		return nil, false, nil
+	}
+	raw, complete := t.Element(row, col)
+	if !complete {
+		w := msg.PartialNoEdit()
+		return nil, false, &w
+	}
+	return raw, true, nil
+}
+
+// editableText is the text of a value for the editor, or the message that
+// says it cannot be edited as text.
+func editableText(raw []byte) *flash.Message {
+	if utf8.Valid(raw) {
+		return nil
+	}
+	w := msg.BinaryNoEdit()
+	return &w
 }
 
 // editString is `e` on a string: SET key value KEEPTTL (EDIT-4).
@@ -65,73 +106,73 @@ func (m Model) editString(key string) (Model, tea.Cmd) {
 		return m, nil
 	case !whole:
 		return m.Show(msg.TooLargeToEdit(size))
-	case !utf8.Valid(data):
-		return m.Show(msg.BinaryNoEdit())
 	}
-	e := newEditor(m, msg.EditTitle(key, "string"), data, false, func(m Model, text []byte) confirmContent {
-		return confirmContent{
-			cmds:   []executor.Cmd{{Args: []any{"SET", key, string(text), "KEEPTTL"}}},
-			abbrev: true,
-			done:   written(key),
-		}
-	})
-	return m.showOverlay(e), nil
+	if why := editableText(data); why != nil {
+		return m.refuse(why)
+	}
+	return m.showOverlay(newEditor(m, editSpec{
+		Title: msg.EditTitle(key, "string"),
+		Text:  data,
+		Write: func(m Model, text []byte) confirmContent {
+			return confirmContent{
+				cmds:      []executor.Cmd{{Args: []any{"SET", key, string(text), "KEEPTTL"}}},
+				abbrevArg: 2, // SET key value
+				done:      written(key, nil),
+			}
+		},
+	})), nil
 }
 
-// selectedField is the hash field and value under the selection, whole, or
-// the message that says why they cannot be acted on (nil with a nil field:
-// nothing is selected).
-func (m Model) selectedField() (field, val []byte, refuse func(Model) (Model, tea.Cmd)) {
-	t, isTable := m.val.win.(value.Table)
-	row, ok := m.val.shown.selected()
-	if !isTable || !ok {
-		return nil, nil, func(m Model) (Model, tea.Cmd) { return m, nil }
+// hashWrite is the HSET of one field of a hash.
+type hashWrite struct {
+	key   string
+	field []byte
+	add   bool // the field is being added: warn if the window shows it already
+}
+
+// dialog is the confirm dialog of HSET key field text (EDIT-3). The overwrite
+// warning for an added field is best effort: it knows only the fields of the
+// window on screen, so a field on another page of a large hash is overwritten
+// without the note.
+func (w hashWrite) dialog(m Model, text []byte) confirmContent {
+	c := confirmContent{
+		cmds:      []executor.Cmd{{Args: []any{"HSET", w.key, string(w.field), string(text)}}},
+		abbrevArg: 3, // HSET key field value
+		done:      written(w.key, w.field),
 	}
-	field, fieldOK := t.Element(row, 0)
-	val, valOK := t.Element(row, 1)
-	if !fieldOK || !valOK { // a prefix is never sent as if it were the value
-		return nil, nil, func(m Model) (Model, tea.Cmd) { return m.Show(msg.PartialNoEdit()) }
+	if t, ok := m.val.win.(value.Table); ok && w.add {
+		if _, found := t.Index(0, w.field); found {
+			c.note = msg.Overwrite(string(w.field))
+		}
 	}
-	return field, val, nil
+	return c
 }
 
 // editHashValue is `e` on a hash row: HSET key field value (EDIT-3).
 func (m Model) editHashValue(key string) (Model, tea.Cmd) {
-	field, val, refuse := m.selectedField()
-	switch {
-	case refuse != nil:
-		return refuse(m)
-	case !utf8.Valid(val):
-		return m.Show(msg.BinaryNoEdit())
-	}
-	e := newEditor(m, msg.EditFieldTitle(key, string(field)), val, false, hsetWrite(key, field, false))
-	return m.showOverlay(e), nil
-}
-
-// hsetWrite builds the dialog of HSET key field text; for an added field that
-// is already in the window it warns that it overwrites (EDIT-3).
-func hsetWrite(key string, field []byte, add bool) func(Model, []byte) confirmContent {
-	return func(m Model, text []byte) confirmContent {
-		c := confirmContent{
-			cmds:   []executor.Cmd{{Args: []any{"HSET", key, string(field), string(text)}}},
-			abbrev: true,
-			done:   written(key),
-		}
-		if add && m.hasField(field) {
-			c.note = msg.Overwrite(string(field))
-		}
-		return c
-	}
-}
-
-// hasField reports whether the window shows the hash field.
-func (m Model) hasField(field []byte) bool {
-	t, ok := m.val.win.(value.Table)
+	field, ok, why := m.selectedElement(0)
 	if !ok {
-		return false
+		return m.refuse(why)
 	}
-	_, found := t.Index(0, field)
-	return found
+	val, ok, why := m.selectedElement(1)
+	if !ok {
+		return m.refuse(why)
+	}
+	if why := editableText(val); why != nil {
+		return m.refuse(why)
+	}
+	return m.showOverlay(newEditor(m, editSpec{
+		Title: msg.EditFieldTitle(key, string(field)),
+		Text:  val,
+		Write: hashWrite{key: key, field: field}.dialog,
+	})), nil
+}
+
+// addHashField is `a` on a hash: the field name is asked on the bottom line,
+// then the value in the editor (submitFieldName).
+func (m Model) addHashField(key string) (Model, tea.Cmd) {
+	m.ask = askState{NewPrompt(msg.FieldPrompt).Open(), keymap.AddElem, key}
+	return m, nil
 }
 
 // submitFieldName is the answer of the `a` prompt: the editor for the new
@@ -140,34 +181,74 @@ func (m Model) submitFieldName(key, name string) (Model, tea.Cmd) {
 	if name == "" {
 		return m.Show(msg.FieldEmpty())
 	}
-	e := newEditor(m, msg.EditFieldTitle(key, name), nil, true, hsetWrite(key, []byte(name), true))
-	return m.showOverlay(e), nil
+	return m.showOverlay(newEditor(m, editSpec{
+		Title: msg.EditFieldTitle(key, name),
+		Fresh: true,
+		Write: hashWrite{key: key, field: []byte(name), add: true}.dialog,
+	})), nil
 }
 
 // deleteHashField is `d` on a hash row: HDEL key field (EDIT-5).
 func (m Model) deleteHashField(key string) (Model, tea.Cmd) {
-	field, _, refuse := m.selectedField()
-	if refuse != nil {
-		return refuse(m)
+	field, ok, why := m.selectedElement(0)
+	if !ok {
+		return m.refuse(why)
 	}
 	return m.showOverlay(confirmContent{
 		cmds: []executor.Cmd{{Args: []any{"HDEL", key, string(field)}}},
-		done: written(key),
+		done: written(key, nil),
 	}), nil
 }
 
+// restore is what the re-read after a write puts back: the view's position,
+// the field to select again (nil: the position), and whether the view was on a
+// later page of a large value.
+type restore struct {
+	pos   position
+	field []byte
+	later bool
+}
+
 // written is what follows an accepted edit (EDIT-11): the header refreshes and
-// the open value is read again, with the view where it was. If the key is no
-// longer the open one, only the header refreshes.
-func written(key string) writeDone {
+// the open value is read again, with the view where it was. field is the one
+// that was written (nil for a delete or a string): if the re-read window has it
+// the selection goes to it, whatever row it is on now. A re-read starts at the
+// first page, so when the view was on a later page and the field is not there,
+// the user is told. If the key is no longer the open one, only the header
+// refreshes.
+func written(key string, field []byte) writeDone {
 	return func(m Model, _ []executor.Result) (Model, tea.Cmd) {
 		if !m.nav.deep() || m.nav.top().entry.Name != key {
 			return m, m.refresh()
 		}
 		m.val.gen++ // replies of the read before are dropped
 		m.val.loading = true
-		p := m.val.shown.place()
-		m.val.restore = &p
+		r := restore{pos: m.val.shown.place(), field: field}
+		if t, ok := m.val.win.(value.Table); ok {
+			r.later = t.Offset() > 0
+		}
+		m.val.restore = &r
 		return m, tea.Batch(m.refresh(), openValue(m.exec, m.val.gen, key))
 	}
+}
+
+// restored puts the view back after the re-read: where it was, or on the field
+// that was written when the window has it.
+func (m Model) restored() (Model, tea.Cmd) {
+	r := m.val.restore
+	if r == nil {
+		return m, nil
+	}
+	m.val.restore = nil
+	m.val.shown = m.val.shown.placed(r.pos)
+	if t, ok := m.val.win.(value.Table); ok && r.field != nil {
+		if row, found := t.Index(0, r.field); found {
+			m.val.shown = m.val.shown.placed(position{sel: row, top: r.pos.top})
+			return m, nil
+		}
+	}
+	if r.later {
+		return m.Show(msg.BackOnFirstPage())
+	}
+	return m, nil
 }

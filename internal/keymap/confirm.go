@@ -5,5 +5,6 @@ package keymap
 // cancels, and any key not listed does nothing.
 var confirmTable = []Binding{
 	{Key: "y", Label: "send the command", Redis: "the command shown", Hint: "confirm", Keys: []string{"y"}, Action: ConfirmYes},
-	{Key: "n / Esc", Label: "cancel", Redis: "none", Hint: "cancel", Keys: []string{"n", "esc", "enter"}, Action: ConfirmNo},
+	{Key: "n / Esc", Label: "cancel", Redis: "none", Hint: "cancel", Keys: []string{"n", "esc", "enter"}, Action: ConfirmNo, When: func(c Ctx) bool { return !c.BackToEditor }},
+	{Key: "n / Esc", Label: "back to the editor", Redis: "none", Hint: "back to editor", Keys: []string{"n", "esc", "enter"}, Action: ConfirmNo, When: func(c Ctx) bool { return c.BackToEditor }},
 }

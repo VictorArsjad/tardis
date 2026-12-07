@@ -50,3 +50,9 @@ func JSONInvalid(line int) string {
 // Abbrev ends a shortened argument in the confirm dialog: how many bytes it
 // really is.
 func Abbrev(n int) string { return fmt.Sprintf("…(%d bytes)", n) }
+
+// BackOnFirstPage is for a write on a later page of a large hash: the value is
+// read again from its first page and the edited field is not in it.
+func BackOnFirstPage() flash.Message {
+	return info("view is back at the first page")
+}

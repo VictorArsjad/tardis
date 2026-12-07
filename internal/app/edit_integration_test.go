@@ -34,6 +34,7 @@ func TestAC7_EditAStringKeepsItsTTLAndTheBytes(t *testing.T) {
 	typed := " \r\n\ttab é日本  "
 	m = paste(t, m, typed)
 	m = ctrlS(t, m)
+	time.Sleep(350 * time.Millisecond) // the real clock: the dialog ignores y for its first 300 ms
 	if v, _ := c.Get(ctx, key).Result(); v != "hello" {
 		t.Fatalf("the value changed before y: %q", v)
 	}
@@ -63,6 +64,7 @@ func TestAC7_EditAddAndDeleteAHashFieldAgainstARealServer(t *testing.T) {
 	// edit: the first row is name
 	m = press(t, m, "e", "!")
 	m = ctrlS(t, m)
+	time.Sleep(350 * time.Millisecond) // the real clock: the dialog ignores y for its first 300 ms
 	m = press(t, m, "y")
 	if v, _ := c.HGet(ctx, key, "name").Result(); v != "Ada!" {
 		t.Errorf("HGET name = %q", v)
@@ -71,6 +73,7 @@ func TestAC7_EditAddAndDeleteAHashFieldAgainstARealServer(t *testing.T) {
 	// add
 	m = press(t, m, "a", "c", "i", "t", "y", "enter", "P", "a", "r", "i", "s")
 	m = ctrlS(t, m)
+	time.Sleep(350 * time.Millisecond) // the real clock: the dialog ignores y for its first 300 ms
 	m = press(t, m, "y")
 	if v, _ := c.HGet(ctx, key, "city").Result(); v != "Paris" {
 		t.Errorf("HGET city = %q", v)
@@ -82,12 +85,12 @@ func TestAC7_EditAddAndDeleteAHashFieldAgainstARealServer(t *testing.T) {
 		t.Errorf("the title does not show the new count:\n%s", screen(m))
 	}
 
-	// delete the selected row (the selection stayed on name)
+	// delete the selected row (the selection followed the added field)
 	m = press(t, m, "d", "y")
 	if n, _ := c.HLen(ctx, key).Result(); n != 2 {
 		t.Errorf("HLEN = %d after HDEL, want 2", n)
 	}
-	if ok, _ := c.HExists(ctx, key, "name").Result(); ok {
+	if ok, _ := c.HExists(ctx, key, "city").Result(); ok {
 		t.Error("the field is still there")
 	}
 }

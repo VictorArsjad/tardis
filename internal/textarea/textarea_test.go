@@ -175,7 +175,7 @@ func TestEDIT9_UpOnAWrappedLineMovesToTheRowAbove(t *testing.T) {
 // Width and movement are by grapheme cluster: a family emoji is one cell of
 // 2 columns, one step of the cursor and, I chose, one backspace.
 func TestEDIT9_AGraphemeClusterIsOneStepAndTwoCells(t *testing.T) {
-	family := "👨‍👩‍👧"
+	family := "\U0001F468\u200d\U0001F469\u200d\U0001F467" // man, woman, girl joined by ZWJ
 	a := textarea.New("a"+family+"b", 6, 3) // 5 cells of text per row: all on one row
 	if rows := a.View(); !strings.Contains(ansi.Strip(rows[0]), "a"+family+"b") || len(rows) != 3 {
 		t.Errorf("view = %q", rows)
@@ -198,7 +198,7 @@ func TestEDIT9_AGraphemeClusterIsOneStepAndTwoCells(t *testing.T) {
 	// Wrapping never cuts a cluster: a 3-cell row holds "a" and then the emoji does not fit with it.
 	b := textarea.New("a"+family+family, 4, 6) // 3 cells per row
 	for _, r := range b.View() {
-		if s := ansi.Strip(r); strings.ContainsAny(s, "‍") && !strings.Contains(s, family) {
+		if s := ansi.Strip(r); strings.ContainsRune(s, 0x200d) && !strings.Contains(s, family) {
 			t.Errorf("a cluster was cut: %q", s)
 		}
 	}

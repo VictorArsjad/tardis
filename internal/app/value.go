@@ -28,7 +28,7 @@ type valueState struct {
 	format  value.Format // the format shown
 	manual  bool         // the user picked the format with f: a new window keeps it
 	shown   pane         // win laid out for the pane: set whenever win is, never otherwise
-	restore *position    // where to put the view after the re-read an edit started (edit.go)
+	restore *restore     // where to put the view after the re-read an edit started (edit.go)
 }
 
 // position is where the value pane's view was: the selected row (a table) and
@@ -98,7 +98,9 @@ func (m Model) opened(rep valueOpenedMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	m.val.win = o.Window
-	return m.show().restored().caveat() // restored: the read an edit started (edit.go)
+	m, fl := m.show().restored() // restored: the read an edit started (edit.go)
+	m, cv := m.caveat()
+	return m, tea.Batch(fl, cv)
 }
 
 // caveat tells the user what a window is not: partial, or empty with more to
