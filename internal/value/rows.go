@@ -14,9 +14,9 @@ import (
 )
 
 // Table is a Window of elements shown as rows with columns: a hash's fields
-// and values, a set's members (ticket 12's lists and sorted sets reuse it).
-// The pane draws the cells in columns and moves a selected row over them; it
-// never wraps them, so a cell is one line.
+// and values, a set's members, a list's indexes and items, a sorted set's
+// members and scores. The pane draws the cells in columns and moves a
+// selected row over them; it never wraps them, so a cell is one line.
 //
 // What a window is, honestly:
 //   - It holds one stretch of the key, never the whole of it. What tardis
@@ -24,12 +24,22 @@ import (
 //     brings is not: Redis ignores COUNT for small encodings (listpack,
 //     intset) and sends the whole key, and a single huge element arrives
 //     whole (a known limit, tickets 21/23).
-//   - The size in the title (HLEN, SCARD) is as of the open; m does not read
-//     it again.
-//   - Paging is by *SCAN cursor, which guarantees an element is returned at
-//     least once. Duplicates are dropped within a window only, so an element
-//     can show in two windows. "rows a–b" counts the rows this window shows,
-//     not positions in the key.
+//   - The size in the title (HLEN, SCARD, LLEN, ZCARD) is as of the open; m
+//     does not read it again.
+//   - A hash or set pages by *SCAN cursor, which guarantees an element is
+//     returned at least once. Duplicates are dropped within a window only, so
+//     an element can show in two windows. "rows a–b" counts the rows this
+//     window shows, not positions in the key.
+//   - A list or sorted set pages by position (LRANGE, ZRANGE over
+//     [start, start+999]): "rows a–b" are positions, and a list's INDEX is the
+//     real index. A window may end early at the byte budget; m continues
+//     from the next element. Elements pushed or removed while paging can move
+//     a row between windows (shown twice, or missed): the positions are as of
+//     each read.
+//
+// Which column names an element, for acting on it: a hash's FIELD, a set's
+// and a sorted set's MEMBER, and a list's INDEX (its Element is the decimal
+// index; the ITEM is the value, which a list edit sends with the index).
 type Table interface {
 	Window
 	// Header is the column titles.
@@ -41,8 +51,8 @@ type Table interface {
 	// Cells are for the eye: do not act on them.
 	Cells(f Format, manual bool) (rows [][]string, note Note)
 	// Element is the bytes of one cell as read, for acting on it (tickets
-	// 15 and 16). The identity column (a hash field, a set member) is always
-	// whole and complete is true. Any other column keeps at most a bounded
+	// 15 and 16). The identity column (a hash field, a member, a list's
+	// index) is always whole and complete is true. Any other column keeps at most a bounded
 	// prefix of the value: complete is false when it was cut, and then
 	// raw is only a prefix. An action must refuse an element that is not
 	// complete and never send a prefix as if it were the value.
@@ -90,7 +100,7 @@ const (
 )
 
 // cell is one element as a window keeps it. An identity cell (a hash field,
-// a set member) holds all of it; any other holds at most maxCellBytes.
+// a member, a list index) holds all of it; any other holds at most maxCellBytes.
 type cell struct {
 	b        []byte
 	complete bool // b is all of the element
@@ -196,6 +206,7 @@ type rowWindow struct {
 	offset  int      // rows before this window
 	header  []string // column titles
 	isValue []bool   // per column: formats apply (false: shown as text)
+	right   []bool   // per column: padded on the left to line up (nil: none)
 	rows    [][]cell
 	caveat  Caveat
 	// next reads the window after this one; nil when this is the last.
@@ -259,10 +270,28 @@ func (w rowWindow) Cells(f Format, manual bool) ([][]string, Note) {
 			asJSON = asJSON || (shown == JSON && isJSONContainer(c.b)) // a bare 42 is valid JSON but no reason to say so
 		}
 	}
+	w.alignRight(out)
 	if manual && f == JSON && !asJSON && len(w.rows) > 0 {
 		return out, NoteNotJSON
 	}
 	return out, NoteNone
+}
+
+// alignRight pads the cells of a right-aligned column with spaces on the left
+// to the widest one (numbers: an index, a score). They stay one line each.
+func (w rowWindow) alignRight(out [][]string) {
+	for i, r := range w.right {
+		if !r {
+			continue
+		}
+		width := 0
+		for _, row := range out {
+			width = max(width, utf8.RuneCountInString(row[i]))
+		}
+		for _, row := range out {
+			row[i] = strings.Repeat(" ", width-utf8.RuneCountInString(row[i])) + row[i]
+		}
+	}
 }
 
 // Next replaces this window with the one after it. At the end it returns

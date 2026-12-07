@@ -20,7 +20,7 @@ import (
 func navDB() *db {
 	return &db{
 		Names: []string{"alpha", "user:1042", "user:1043", "zeta"},
-		Types: map[string]string{"user:1042": "list", "user:1043": "list"},
+		Types: map[string]string{"user:1042": "stream", "user:1043": "stream"},
 		TTLs:  map[string]int64{"user:1042": 7200},
 	}
 }
@@ -73,12 +73,12 @@ func TestAC19_NarrowEnterReplacesTheListWithTheValuePaneAndEscComesBack(t *testi
 	if strings.Contains(out, "KEY ") || strings.Contains(out, "alpha") {
 		t.Errorf("the keys list is still showing:\n%s", out)
 	}
-	for _, want := range []string{"list", "7200 (2h)"} {
+	for _, want := range []string{"stream", "7200 (2h)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("placeholder lacks %q:\n%s", want, out)
 		}
 	}
-	if top, _ := borders(m); !strings.HasPrefix(top, "╭─ user:1042  (list) ") {
+	if top, _ := borders(m); !strings.HasPrefix(top, "╭─ user:1042  (stream) ") {
 		t.Errorf("value title = %q", top)
 	}
 	m = press(t, m, "esc")
@@ -121,7 +121,7 @@ func TestAC19_WideEnterOpensInTheRightPaneAndEscMovesFocusBack(t *testing.T) {
 	if rowWith(out, "alpha") == "" {
 		t.Errorf("the list must stay on screen:\n%s", out)
 	}
-	if top, _ := borders(m); !strings.Contains(top, "┬─ user:1042  (list)") || !strings.Contains(top, "KEYS  db0") {
+	if top, _ := borders(m); !strings.Contains(top, "┬─ user:1042  (stream)") || !strings.Contains(top, "KEYS  db0") {
 		t.Errorf("border = %q", top)
 	}
 	if row := bodyRow(m, "user:1042"); !reverseOn.MatchString(row) || !faintOn.MatchString(row) {
@@ -524,14 +524,14 @@ func TestAC19_ResizeAcrossTheBoundaryWithTheValuePaneOpenKeepsFocusAndStack(t *t
 	m := startAt(t, navDB(), 120, 30)
 	m = press(t, m, "j", "enter")
 	m = resizeTo(t, m, 99, 30) // narrow: the value pane alone
-	if out := screen(m); rowWith(out, "alpha") != "" || !strings.Contains(out, "TYPE  list") {
+	if out := screen(m); rowWith(out, "alpha") != "" || !strings.Contains(out, "TYPE  stream") {
 		t.Errorf("narrow after resize:\n%s", out)
 	}
 	if hint, _ := bars(m); !strings.Contains(hint, "Esc back") {
 		t.Errorf("hint = %q", hint)
 	}
 	m = resizeTo(t, m, 100, 30) // wide again: both panes, focus still on the value
-	if out := screen(m); rowWith(out, "alpha") == "" || !strings.Contains(out, "TYPE  list") {
+	if out := screen(m); rowWith(out, "alpha") == "" || !strings.Contains(out, "TYPE  stream") {
 		t.Errorf("wide after resize:\n%s", out)
 	}
 	if row := bodyRow(m, "user:1042"); !faintOn.MatchString(row) {

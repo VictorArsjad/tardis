@@ -309,14 +309,14 @@ func TestVIEW12_AKeyGoneAtOpenFlashesAndGoesBackToTheList(t *testing.T) {
 func TestVIEW12_AKeyThatChangedTypeOpensAsTheNewType(t *testing.T) {
 	d := &db{Names: []string{"k"}, Values: map[string]string{"k": "v"}}
 	m, f := startKeys(t, d)
-	d.Types = map[string]string{"k": "list"}
+	d.Types = map[string]string{"k": "stream"}
 	n := len(f.Records())
 	m = press(t, m, "enter")
 	if got := strings.Join(cmdsAfter(f, n), " | "); got != "TYPE k | TTL k" {
 		t.Errorf("sent %s", got)
 	}
-	if !strings.Contains(screen(m), "TYPE  list") {
-		t.Errorf("not opened as a list:\n%s", screen(m))
+	if !strings.Contains(screen(m), "TYPE  stream") {
+		t.Errorf("not opened as a stream:\n%s", screen(m))
 	}
 }
 

@@ -200,10 +200,10 @@ func TestVIEW12_AKeyThatExpiresBetweenSizeAndReadIsGone(t *testing.T) {
 }
 
 func TestVIEW9_OtherTypesAreReportedWithoutReadingTheValue(t *testing.T) {
-	ks := &testkit.Keyspace{Names: []string{"h"}, Types: map[string]string{"h": "list"}, TTLs: map[string]int64{"h": 30}}
+	ks := &testkit.Keyspace{Names: []string{"h"}, Types: map[string]string{"h": "stream"}, TTLs: map[string]int64{"h": 30}}
 	f, ctx := setup(t, ks)
 	o := open(t, ctx, f, "h")
-	if o.Info != (value.Info{Type: "list", TTL: 30}) || o.Window != nil {
+	if o.Info != (value.Info{Type: "stream", TTL: 30}) || o.Window != nil {
 		t.Errorf("opened = %+v", o)
 	}
 	if got := strings.Join(sent(f), " | "); got != "TYPE h | TTL h" {

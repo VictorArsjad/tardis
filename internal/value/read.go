@@ -93,6 +93,10 @@ func Open(ctx context.Context, exec executor.Executor, key string) (Opened, erro
 		w, err = openHash(ctx, exec, key)
 	case "set":
 		w, err = openSet(ctx, exec, key)
+	case "list":
+		w, err = openList(ctx, exec, key)
+	case "zset":
+		w, err = openZSet(ctx, exec, key)
 	default:
 		return Opened{Info: info}, nil
 	}

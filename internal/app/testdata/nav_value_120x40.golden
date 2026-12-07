@@ -1,11 +1,11 @@
  Server:  127.0.0.1:6379 db0    Keys:    1204
  Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3
-╭─ KEYS  db0 ──────────────────────────────────┬─ user:1042  (list) ───────────────────────────────────────────────────╮
-│ KEY                         TYPE   TTL       │ TYPE  list                                                            │
+╭─ KEYS  db0 ──────────────────────────────────┬─ user:1042  (stream) ─────────────────────────────────────────────────╮
+│ KEY                         TYPE   TTL       │ TYPE  stream                                                          │
 │ alpha                       string -1 (none) │ TTL   7200 (2h)                                                       │
-│ user:1042                   list   7200 (2h) │                                                                       │
-│ user:1043                   list   -1 (none) │ (the value itself is not shown yet)                                   │
+│ user:1042                   stream 7200 (2h) │                                                                       │
+│ user:1043                   stream -1 (none) │ (the value itself is not shown yet)                                   │
 │ zeta                        string -1 (none) │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │
