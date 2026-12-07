@@ -237,3 +237,22 @@ func TestVIEW2_AnUnexpectedSTRLENReplyIsAReadErrorNotAGoneKey(t *testing.T) {
 		t.Errorf("opened = %+v, err = %v", o, err)
 	}
 }
+
+// Index finds the row of an element by its cell (ticket 16's re-find after a
+// write, ticket 17's member lookups).
+func TestEDIT11_IndexFindsTheRowOfAnElement(t *testing.T) {
+	f, ctx := setup(t, hashKS(testkit.Field{Name: "a", Value: "1"}, testkit.Field{Name: "b\xff", Value: "2"}))
+	tb := table(t, open(t, ctx, f, "h").Window)
+	if row, ok := tb.Index(0, []byte("b\xff")); !ok || row != 1 {
+		t.Errorf("Index b = %d, %v", row, ok)
+	}
+	if row, ok := tb.Index(1, []byte("1")); !ok || row != 0 {
+		t.Errorf("Index by value = %d, %v", row, ok)
+	}
+	if _, ok := tb.Index(0, []byte("zz")); ok {
+		t.Error("found an element that is not there")
+	}
+	if _, ok := tb.Index(0, nil); ok {
+		t.Error("found nothing")
+	}
+}

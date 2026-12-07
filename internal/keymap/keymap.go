@@ -19,6 +19,9 @@ const (
 	Log
 	// Confirm is the confirm dialog's view (EDIT-1): only its own table applies.
 	Confirm
+	// Editor is the text editor overlay's view (EDIT-9): its own table, for the
+	// keys that are not typing.
+	Editor
 )
 
 func (v View) String() string {
@@ -29,6 +32,8 @@ func (v View) String() string {
 		return "command log"
 	case Confirm:
 		return "confirm"
+	case Editor:
+		return "editor"
 	}
 	return "keys list"
 }
@@ -72,6 +77,12 @@ const (
 	// The confirm dialog's actions (confirm.go in package app has its table).
 	ConfirmYes
 	ConfirmNo
+	// The element edits of ticket 16 in the value pane, and the editor's own keys.
+	EditValue  // e: edit the string, or the selected hash field's value
+	AddElem    // a: add a hash field
+	DeleteElem // d: delete the selected hash field
+	EditSave   // ctrl-s in the editor
+	EditCancel // Esc in the editor
 )
 
 // Ctx is the mode and the session facts a binding may depend on (HELP-3).
@@ -79,6 +90,9 @@ type Ctx struct {
 	Filter   bool // a filter is active on the keys list
 	ReadOnly bool // read-only mode: write bindings are hidden (READ-1)
 	HideAuto bool // the command log hides auto commands (CMD-3)
+	// ValueType is the type of the key open in the value pane ("" in the keys
+	// list and until it is read): the element edits apply to some types only.
+	ValueType string
 	// Caps maps a capability the server lacks to the reason (CAP-1): bindings
 	// that need it are left off the hint bar and marked unavailable in help (CAP-4).
 	Caps map[string]string
@@ -125,6 +139,10 @@ func (r Row) RedisText() string {
 
 func filterActive(c Ctx) bool { return c.Filter }
 
+// The types whose elements the value pane can edit.
+func editable(c Ctx) bool { return c.ValueType == "string" || c.ValueType == "hash" }
+func isHash(c Ctx) bool   { return c.ValueType == "hash" }
+
 // keysList is the keys list view's table, in hint-bar order.
 var keysList = []Binding{
 	{Key: "j/k", Label: "move selection", Redis: "none", Hint: "move", Keys: []string{"j", "down"}, Action: MoveDown},
@@ -157,6 +175,9 @@ var valuePane = []Binding{
 	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"G"}, Action: ScrollBottom, Unlisted: true},
 	{Key: "f", Label: "cycle format (text, json, hex)", Redis: "none", Hint: "format", Keys: []string{"f"}, Action: CycleFormat},
 	{Key: "m", Label: "load more", Redis: "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000 / LRANGE|ZRANGE key <start> <end>", Hint: "more", Keys: []string{"m"}, Action: ValueMore},
+	{Key: "e", Label: "edit value", Redis: "SET key value KEEPTTL / HSET key field value", Hint: "edit", HintLow: true, Keys: []string{"e"}, Action: EditValue, Write: true, When: editable},
+	{Key: "a", Label: "add field", Redis: "HSET key field value", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddElem, Write: true, When: isHash},
+	{Key: "d", Label: "delete field", Redis: "HDEL key field", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: DeleteElem, Write: true, When: isHash},
 	keyTTL, keyPersist, keyRename, keyCopy,
 	{Key: "Esc", Label: "back to the keys list", Redis: "none", Hint: "back", Keys: []string{"esc"}, Action: Back},
 }
@@ -177,6 +198,8 @@ func table(v View) []Binding {
 		return logTable
 	case Confirm:
 		return confirmTable
+	case Editor:
+		return editorTable
 	}
 	own := keysList
 	if v == ValuePane {

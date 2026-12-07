@@ -53,6 +53,11 @@ type confirmContent struct {
 	// the screen shows what the first ones changed (EDIT-11). Nil: only the
 	// header refreshes. The error is flashed either way.
 	partial writeDone
+	// back is the overlay n returns to (the editor, with its text), nil to just close.
+	back overlayContent
+	// abbrev shortens long arguments in the dialog (the edit writes, whose
+	// value can be 64 KB). It is display only: the slice sent is cmds, whole.
+	abbrev bool
 	// notBefore is the time before which y is ignored; zero for a dialog the
 	// user asked for with a key (see replyGrace).
 	notBefore time.Time
@@ -93,6 +98,27 @@ func dialogArg(a string) string {
 	return e
 }
 
+// maxDialogArg is how many runes of one argument an abbreviating dialog shows.
+const maxDialogArg = 200
+
+// cmdTextShort is cmdText with every argument longer than maxDialogArg runes
+// cut to that many and followed by its real size in bytes. This is the one
+// place the dialog does not show the whole command: a text a person typed
+// into the editor can be 64 KB, and a dialog of that size cannot be read. The
+// command that is sent is never shortened.
+func cmdTextShort(c executor.Cmd) string {
+	parts := make([]string, len(c.Args))
+	for i, a := range c.Args {
+		s := fmt.Sprint(a)
+		if r := []rune(s); len(r) > maxDialogArg {
+			parts[i] = dialogArg(string(r[:maxDialogArg])) + msg.Abbrev(len(s))
+			continue
+		}
+		parts[i] = dialogArg(s)
+	}
+	return strings.Join(parts, " ")
+}
+
 const confirmIndent = "  "
 
 // Rebuild is the dialog: the warning, if any, then each command, the last one
@@ -112,6 +138,9 @@ func (c confirmContent) Rebuild(m Model) overlay.Box {
 	}
 	for i, cmd := range c.cmds {
 		text := cmdText(cmd)
+		if c.abbrev {
+			text = cmdTextShort(cmd)
+		}
 		if i == len(c.cmds)-1 {
 			text += " " + msg.ConfirmQuestion
 		}
@@ -132,6 +161,9 @@ func (c confirmContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.writing = true
 		return m.closeOverlay(), c.send(m.exec, m.db)
 	case keymap.ConfirmNo:
+		if c.back != nil {
+			return m.closeOverlay().showOverlay(c.back), nil
+		}
 		return m.closeOverlay(), nil
 	}
 	return m, nil

@@ -158,9 +158,9 @@ func TestEDIT2_DeletingTheLastRowMovesTheSelectionUp(t *testing.T) {
 
 func TestEDIT2_DIsNotBoundInTheValuePane(t *testing.T) {
 	m, _ := startKeys(t, writeDB())
-	m = press(t, m, "enter", "d")
+	m = press(t, m, "j", "enter", "d") // session:9, a string: d is element delete (hash, ticket 16), which a string has none of
 	if hasDialog(m) {
-		t.Errorf("d opened a dialog in the value pane (it is element delete, tickets 16/17):\n%s", screen(m))
+		t.Errorf("d opened a dialog in the value pane of a string:\n%s", screen(m))
 	}
 }
 
@@ -493,7 +493,8 @@ func TestEDIT1_TheDialogEscapesTheKeyNameAndKeepsTheLongCommandVisible(t *testin
 }
 
 // t p r y act on the open key in the hash and set panes too (ticket 11's
-// table panes), and d stays free there for element delete.
+// table panes). d is element delete there: HDEL on a hash (ticket 16), and
+// still free on a set (ticket 17).
 func TestEDIT_TheKeyActionsActInTheHashAndSetPanes(t *testing.T) {
 	d := &db{
 		Names:  []string{"h", "s"},
@@ -505,9 +506,10 @@ func TestEDIT_TheKeyActionsActInTheHashAndSetPanes(t *testing.T) {
 		if key == "s" {
 			m = press(t, m, "j")
 		}
-		m = press(t, m, "enter", "d")
-		if hasDialog(m) {
-			t.Errorf("%s: d opened a dialog in the table pane", key)
+		m = press(t, m, "enter")
+		dialog := dialogLines(press(t, m, "d"))
+		if key == "h" && !slices.Contains(dialog, "HDEL h f ?  [y/N]") || key == "s" && dialog != nil {
+			t.Errorf("%s: d gave the dialog %q", key, dialog)
 		}
 		for act, want := range map[string]string{"p": "PERSIST " + key, "t": "", "r": ""} {
 			mm := press(t, m, act)

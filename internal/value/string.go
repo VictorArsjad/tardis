@@ -89,3 +89,14 @@ func bytesOf(v any) []byte {
 	}
 	return []byte(fmt.Sprint(v))
 }
+
+// StringText is the whole string a window holds, for editing: ok is false when
+// w is not a string window. whole is false when the window holds only a page
+// of a larger string; size is then the string's length, for the message.
+func StringText(w Window) (data []byte, whole bool, size int64, ok bool) {
+	s, isStr := w.(stringWindow)
+	if !isStr {
+		return nil, false, 0, false
+	}
+	return s.data, !s.paged(), s.size, true
+}

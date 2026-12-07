@@ -110,6 +110,8 @@ func TestVIEW5_KeyspaceRangesFollowRedisSemantics(t *testing.T) {
 	r := f.Do(context.Background(), executor.Cmd{Args: []any{"ZRANGE", "z", 0, 5, "WITHSCORES"}})
 	if got := fmt.Sprint(r.Value); got != "[x 1 y 2]" {
 		t.Errorf("ZRANGE WITHSCORES = %s", got)
+	}
+}
 
 // SET, HSET and HDEL (ticket 16) answer with Redis's semantics.
 func TestKeyspaceSetHsetHdel(t *testing.T) {
