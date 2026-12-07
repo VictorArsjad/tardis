@@ -20,5 +20,5 @@
 │ f01014  v01014                                                               │
 │ f01015  v01015                                                               │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- j/k scroll  f format  m more  Esc back  : command  ? help  :q quit
+ j/k scroll  f format  m more  t ttl  Esc back  : command  ? help  :q quit
  HSCAN user:1042 1000 COUNT 1000   ✓ 2 items  0.0ms

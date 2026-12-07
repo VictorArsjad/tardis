@@ -10,14 +10,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/testkit"
 )
 
 // writeDB is three keys: user:1042 (a hash with a TTL), session:9 and queue.
 func writeDB() *db {
 	return &db{
-		Names: []string{"user:1042", "session:9", "queue"},
-		Types: map[string]string{"user:1042": "hash"},
-		TTLs:  map[string]int64{"user:1042": 45},
+		Names:  []string{"user:1042", "session:9", "queue"},
+		Hashes: map[string][]testkit.Field{"user:1042": {{Name: "name", Value: "ada"}, {Name: "plan", Value: "pro"}}},
+		TTLs:   map[string]int64{"user:1042": 45},
 	}
 }
 
@@ -393,8 +394,8 @@ func TestEDIT_TheKeysActInTheValuePaneOnTheOpenKey(t *testing.T) {
 	if got := cmdsAfter(f, n); len(got) == 0 || got[0] != "PERSIST user:1042" {
 		t.Errorf("sent %v", got)
 	}
-	if !strings.Contains(screen(m), "TTL   -1 (none)") { // a hash has no reader yet: the placeholder shows the TTL
-		t.Errorf("the value pane keeps the old TTL:\n%s", screen(m))
+	if !strings.Contains(screen(m), "hash  HLEN 2  TTL -1 (none)") { // the hash pane title
+		t.Errorf("the value pane title keeps the old TTL:\n%s", screen(m))
 	}
 	m = press(t, m, "t", "7", "enter")
 	if lines := dialogLines(m); !slices.Contains(lines, "EXPIRE user:1042 7 ?  [y/N]") {
@@ -413,7 +414,7 @@ func TestEDIT2_UnlinkFromTheValuePaneIsNotPossibleButRenameRetitlesIt(t *testing
 	m = press(t, m, "enter", "r")
 	m = press(t, m, strings.Split("renamed", "")...)
 	m = press(t, m, "enter", "y")
-	if s := screen(m); !strings.Contains(s, "renamed  (hash)") || strings.Contains(s, "user:1042  (hash)") {
+	if s := screen(m); !strings.Contains(s, "renamed  hash  HLEN 2") || strings.Contains(s, "user:1042  hash") {
 		t.Errorf("the value pane title is not updated:\n%s", s)
 	}
 }
@@ -488,5 +489,39 @@ func TestEDIT1_TheDialogEscapesTheKeyNameAndKeepsTheLongCommandVisible(t *testin
 	press(t, m, "y")
 	if got := writesAfter(f, n); len(got) != 1 || !strings.HasSuffix(got[0], strings.Repeat("x", 100)) {
 		t.Errorf("sent %v", got)
+	}
+}
+
+// t p r y act on the open key in the hash and set panes too (ticket 11's
+// table panes), and d stays free there for element delete.
+func TestEDIT_TheKeyActionsActInTheHashAndSetPanes(t *testing.T) {
+	d := &db{
+		Names:  []string{"h", "s"},
+		Hashes: map[string][]testkit.Field{"h": {{Name: "f", Value: "v"}}},
+		Sets:   map[string][]string{"s": {"a", "b"}},
+	}
+	for _, key := range []string{"h", "s"} {
+		m, f := startKeys(t, d)
+		if key == "s" {
+			m = press(t, m, "j")
+		}
+		m = press(t, m, "enter", "d")
+		if hasDialog(m) {
+			t.Errorf("%s: d opened a dialog in the table pane", key)
+		}
+		for act, want := range map[string]string{"p": "PERSIST " + key, "t": "", "r": ""} {
+			mm := press(t, m, act)
+			if act == "p" && !slices.Contains(dialogLines(mm), want+" ?  [y/N]") {
+				t.Errorf("%s: p dialog = %q", key, dialogLines(mm))
+			}
+			if act == "t" && !strings.Contains(screen(mm), "TTL seconds for "+key+": █") || act == "r" && !strings.Contains(screen(mm), "rename "+key+" to: █") {
+				t.Errorf("%s: %s prompt missing:\n%s", key, act, screen(mm))
+			}
+		}
+		_, cmd := pressCmd(m, "y")
+		if got, ok := clipboardOf(t, cmd); !ok || got != key {
+			t.Errorf("%s: y copied %q (%v)", key, got, ok)
+		}
+		_ = f
 	}
 }
