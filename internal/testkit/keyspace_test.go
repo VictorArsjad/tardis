@@ -55,6 +55,37 @@ func TestKeyspaceWrites(t *testing.T) {
 	}
 }
 
+// UNLINK and RENAME of a list or a sorted set leave nothing behind and take
+// the elements along.
+func TestKeyspaceWritesListsAndSortedSets(t *testing.T) {
+	f := executor.NewFake(t)
+	k := &testkit.Keyspace{
+		Names: []string{"l", "z", "other"},
+		Lists: map[string][]string{"l": {"a", "b"}},
+		ZSets: map[string][]testkit.ZMember{"z": {{Member: "x", Score: "1"}}},
+	}
+	k.Install(f)
+	if r := do(f, "RENAME", "l", "l2"); r.Err != nil || k.TypeOf("l2") != "list" || len(k.Lists["l"]) != 0 || len(k.Lists["l2"]) != 2 {
+		t.Errorf("RENAME l l2 = %+v, lists %v", r, k.Lists)
+	}
+	if r := do(f, "LLEN", "l2"); r.Value != int64(2) {
+		t.Errorf("LLEN l2 = %v", r.Value)
+	}
+	if r := do(f, "RENAME", "z", "z2"); r.Err != nil || k.TypeOf("z2") != "zset" || len(k.ZSets["z"]) != 0 || do(f, "ZCARD", "z2").Value != int64(1) {
+		t.Errorf("RENAME z z2 = %+v, zsets %v", r, k.ZSets)
+	}
+	if r := do(f, "RENAME", "other", "l2"); r.Err != nil || len(k.Lists["l2"]) != 0 {
+		t.Errorf("RENAME onto a list left its elements: %v", k.Lists)
+	}
+	if r := do(f, "UNLINK", "z2"); r.Value != int64(1) || len(k.ZSets) != 0 || k.TypeOf("z2") != "none" {
+		t.Errorf("UNLINK z2 = %v, zsets %v", r.Value, k.ZSets)
+	}
+	k.Lists["l3"], k.Names = []string{"q"}, append(k.Names, "l3")
+	if r := do(f, "UNLINK", "l3"); r.Value != int64(1) || len(k.Lists["l3"]) != 0 || k.TypeOf("l3") != "none" {
+		t.Errorf("UNLINK l3 = %v, lists %v", r.Value, k.Lists)
+	}
+}
+
 // The fake's LRANGE and ZRANGE follow Redis: both ends inclusive, negative
 // indexes from the end, out-of-range ends clamped, start past the end empty.
 func TestVIEW5_KeyspaceRangesFollowRedisSemantics(t *testing.T) {

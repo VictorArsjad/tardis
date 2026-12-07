@@ -88,6 +88,8 @@ func (k *Keyspace) forget(name string) {
 	delete(k.HLL, name)
 	delete(k.Hashes, name)
 	delete(k.Sets, name)
+	delete(k.Lists, name)
+	delete(k.ZSets, name)
 }
 
 func (k *Keyspace) setType(name, typ string) {
@@ -114,6 +116,8 @@ func (k *Keyspace) move(from, to string) {
 	hll := k.HLL[from]
 	hash, hasHash := k.Hashes[from]
 	set, hasSet := k.Sets[from]
+	list, hasList := k.Lists[from]
+	zset, hasZSet := k.ZSets[from]
 	existed := k.has(to)
 	k.remove(from)
 	k.forget(to)
@@ -140,5 +144,11 @@ func (k *Keyspace) move(from, to string) {
 	}
 	if hasSet {
 		k.Sets[to] = set
+	}
+	if hasList {
+		k.Lists[to] = list
+	}
+	if hasZSet {
+		k.ZSets[to] = zset
 	}
 }

@@ -36,5 +36,5 @@
 │                                              │                                                                       │
 │                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
- j/k scroll  f format  m more  Esc back  : command  ? help  :q quit
+ j/k scroll  f format  m more  t ttl  p persist  r rename  y copy  Esc back  : command  ? help  :q quit
  LRANGE jobs 0 999   ✓ 4 items  0.0ms
