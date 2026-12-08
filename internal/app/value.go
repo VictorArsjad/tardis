@@ -76,6 +76,13 @@ func reorderValue(exec executor.Executor, gen int, key string, w value.Ordered) 
 	}
 }
 
+// keyRemoved is keyGone for a key the value pane does not show: its row goes
+// and the user is told (VIEW-12).
+func (m Model) keyRemoved(name string) (Model, tea.Cmd) {
+	m.keys = m.keys.Remove(name)
+	return m.Show(msg.KeyGone(name))
+}
+
 // keyGone is what every read of the open key does when it finds the key gone
 // (VIEW-12): back to the keys list, without the row, with the warning.
 func (m Model) keyGone(name string) (Model, tea.Cmd) {

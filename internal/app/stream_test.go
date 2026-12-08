@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/testkit"
 )
@@ -160,7 +162,7 @@ func TestVIEW8_OReadsFromTheStartInTheOtherOrder(t *testing.T) {
 }
 
 func TestVIEW8_TheSelectionMovesOverEntriesAndKeyActionsStillApply(t *testing.T) {
-	m, f, _ := openAt(t, streamDB(orders()...), 80, 24)
+	m, _, _ := openAt(t, streamDB(orders()...), 80, 24)
 	if row := bodyRow(m, "1700000000000-0"); !reverseOn.MatchString(row) {
 		t.Errorf("first row not selected: %q", row)
 	}
@@ -169,10 +171,9 @@ func TestVIEW8_TheSelectionMovesOverEntriesAndKeyActionsStillApply(t *testing.T)
 		t.Errorf("j did not move: %q", row)
 	}
 	m = press(t, m, "t") // the key actions of ticket 15 still act on the key
-	if hint, _ := bars(m); !strings.Contains(hint, "TTL") && !strings.Contains(hint, "ttl") {
-		t.Errorf("t opened no prompt: %q", hint)
+	if hint, _ := bars(m); !strings.HasPrefix(strings.TrimSpace(hint), "TTL") {
+		t.Errorf("t opened no TTL prompt: %q", hint)
 	}
-	_ = f
 }
 
 // ---- VIEW-12: a key deleted while open ------------------------------------------------
@@ -294,5 +295,103 @@ func TestNFR4_PagingAHugeStreamSendsOnlyBoundedReadsAndHoldsOneWindow(t *testing
 	}
 	if top, _ := borders(m); !strings.Contains(top, "rows 3001–3100  newest first") {
 		t.Errorf("title = %q", top)
+	}
+}
+
+// A stream with no entries exists: it opens as an empty window and o works on it.
+func TestVIEW8_AnEmptyStreamShowsEmptyAndOStillToggles(t *testing.T) {
+	d := streamDB()
+	m, f, sent := openAt(t, d, 80, 24)
+	if got := strings.Join(sent, " | "); got != "TYPE events | TTL events | XLEN events | XRANGE events - + COUNT 100 | EXISTS events" {
+		t.Errorf("Enter sent %s", got)
+	}
+	if top, _ := borders(m); !strings.HasPrefix(top, "╭─ events  stream  XLEN 0  oldest first  TTL 7200 (2h)  fmt text ") {
+		t.Errorf("title = %q", top)
+	}
+	if !hasLine(m, "(empty)") {
+		t.Errorf("not shown as empty:\n%s", screen(m))
+	}
+	n := len(f.Records())
+	m = press(t, m, "o")
+	if got := sentIn(f, n); got != "XLEN events | XREVRANGE events + - COUNT 100 | EXISTS events" {
+		t.Errorf("o sent %s", got)
+	}
+	if top, _ := borders(m); !strings.Contains(top, "XLEN 0  newest first") || !hasLine(m, "(empty)") {
+		t.Errorf("after o:\n%s", screen(m))
+	}
+	m = press(t, m, "m", "j", "k")
+	if strings.Contains(screen(m), "no longer exists") {
+		t.Errorf("an empty stream is not gone:\n%s", screen(m))
+	}
+}
+
+// EXISTS is sent only when a read finds nothing, never while paging normally.
+func TestVIEW12_PagingSendsNoEXISTSOnlyAnEmptyReadDoes(t *testing.T) {
+	exists := func(f *executor.Fake, n int) int {
+		c := 0
+		for _, x := range cmdsAfter(f, n) {
+			if strings.HasPrefix(x, "EXISTS") {
+				c++
+			}
+		}
+		return c
+	}
+	m, f, _ := openAt(t, bigStream(250), 80, 24)
+	n := len(f.Records())
+	m = press(t, m, "m", "m", "m", "o", "m")
+	if got := exists(f, n); got != 0 {
+		t.Errorf("paging sent %d EXISTS", got)
+	}
+	// A list of exactly one window: m reads once, finds nothing, and asks.
+	m, f, _ = openAt(t, bigList(1000), 80, 24)
+	n = len(f.Records())
+	m = press(t, m, "m")
+	if got := exists(f, n); got != 1 {
+		t.Errorf("the empty read sent %d EXISTS, want 1", got)
+	}
+	if top, _ := borders(m); !strings.Contains(top, "end of value") {
+		t.Errorf("title = %q", top)
+	}
+}
+
+// ---- a TTL or rename re-read that finds the key gone, with no value pane ---------------
+
+func TestVIEW12_AKeyGoneAtTheTTLReReadLeavesTheListWithAFlashWhenNotOpen(t *testing.T) {
+	d := streamDB(orders()...)
+	d.Names = []string{"events", "z"}
+	m, f := startKeys(t, d)
+	f.ScriptFunc("TTL", func([]any) executor.Reply { return executor.Reply{Value: int64(-2)} })
+	m = press(t, m, "t", "1", "enter", "y")
+	top, _ := borders(m)
+	if !strings.Contains(top, "key events no longer exists") {
+		t.Errorf("no flash: %q", top)
+	}
+	if out := screen(m); strings.Contains(out, "│ events ") || rowWith(out, "z") == "" {
+		t.Errorf("row not removed:\n%s", out)
+	}
+}
+
+// A TTL re-read that arrives after the user switched database says nothing
+// about the key of the other database.
+func TestVIEW12_ATTLReReadFromBeforeADBSwitchIsDropped(t *testing.T) {
+	d := streamDB(orders()...)
+	d.Names = []string{"events", "z"}
+	m, f := startKeys(t, d)
+	f.Script("SELECT", executor.Reply{Value: "OK"}, 0)
+	f.ScriptFunc("TTL", func([]any) executor.Reply { return executor.Reply{Value: int64(-2)} })
+	m = press(t, m, "t", "1", "enter")
+	m, cmd := pressCmd(m, "y")
+	var stale []tea.Msg
+	for _, wrote := range msgsOf(cmd) { // the write's outcome, which starts the TTL re-read
+		var c tea.Cmd
+		m, c = m.Update(wrote)
+		stale = append(stale, msgsOf(c)...)
+	}
+	m = press(t, m, ":", "d", "b", " ", "1", "enter")
+	for _, s := range stale {
+		m, _ = m.Update(s)
+	}
+	if strings.Contains(screen(m), "no longer exists") {
+		t.Errorf("a reply for db0 acted in db1:\n%s", screen(m))
 	}
 }

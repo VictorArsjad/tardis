@@ -214,8 +214,7 @@ func (m Model) ttlRead(r ttlReadMsg) (Model, tea.Cmd) {
 		if m.nav.deep() && m.nav.top().entry.Name == r.name {
 			return m.keyGone(r.name)
 		}
-		m.keys = m.keys.Remove(r.name)
-		return m, nil
+		return m.keyRemoved(r.name)
 	}
 	m.keys = m.keys.SetTTL(r.name, r.ttl)
 	if e := m.nav.top().entry; m.nav.deep() && e.Name == r.name {
@@ -238,8 +237,7 @@ func (m Model) renameRead(r renamedMsg) (Model, tea.Cmd) {
 		if m.nav.deep() && m.nav.top().entry.Name == r.old {
 			return m.keyGone(r.old)
 		}
-		m.keys = m.keys.Remove(r.old)
-		return m, nil
+		return m.keyRemoved(r.old)
 	}
 	m.keys = m.keys.Rename(r.old, r.to, r.typ, r.ttl)
 	if e := m.nav.top().entry; m.nav.deep() && e.Name == r.old {
