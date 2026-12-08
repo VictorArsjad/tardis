@@ -338,7 +338,7 @@ func TestVIEW12_PagingSendsNoEXISTSOnlyAnEmptyReadDoes(t *testing.T) {
 	}
 	m, f, _ := openAt(t, bigStream(250), 80, 24)
 	n := len(f.Records())
-	m = press(t, m, "m", "m", "m", "o", "m")
+	press(t, m, "m", "m", "m", "o", "m")
 	if got := exists(f, n); got != 0 {
 		t.Errorf("paging sent %d EXISTS", got)
 	}
