@@ -31,6 +31,8 @@ func valueKey(t *testing.T, test, suffix string) string {
 		prefix = "t11:"
 	case strings.HasPrefix(test, "T12"):
 		prefix = "t12:"
+	case strings.HasPrefix(test, "T13"):
+		prefix = "t13:"
 	}
 	key := prefix + test + ":" + suffix
 	c := rawClient(t, 0)
