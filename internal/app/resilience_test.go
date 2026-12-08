@@ -1,0 +1,251 @@
+package app_test
+
+import (
+	"context"
+	"io"
+	"net"
+	"os"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/VictorArsjad/tardis/internal/executor"
+)
+
+func refused() error {
+	return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+}
+
+// topLine is the frame's top border, where the flash is shown.
+func topLine(m tea.Model) string {
+	top, _ := borders(m)
+	return top
+}
+
+// sends lists the commands the executor was sent after record n.
+func sentAfter(f *executor.Fake, n int) []string {
+	var out []string
+	for _, r := range f.Records()[n:] {
+		out = append(out, r.Display())
+	}
+	return out
+}
+
+// A command past the timeout flashes which command it was (NFR-15).
+func TestNFR15_ACommandPastTheTimeoutFlashesTimedOut(t *testing.T) {
+	m, f, _ := startKeysClock(t, keysDB())
+	f.Script("SCAN", executor.Reply{Err: context.DeadlineExceeded}, 0)
+	m = press(t, m, "ctrl+r")
+	top := topLine(m)
+	if !strings.Contains(top, "SCAN timed out after 5s") {
+		t.Errorf("top border = %q", top)
+	}
+	if strings.Contains(screen(m), "deadline exceeded") {
+		t.Errorf("a timeout is flashed once, in our words:\n%s", screen(m))
+	}
+}
+
+// The UI never blocks on a command in flight: Update returns at once, and the
+// model handles keys while the slow call is running in its goroutine (NFR-15).
+func TestNFR15_KeysAreHandledWhileACommandIsInFlight(t *testing.T) {
+	m, f, _ := startKeysClock(t, keysDB())
+	release, entered := make(chan struct{}), make(chan struct{}, 1)
+	f.ScriptFunc("SCAN", func([]any) executor.Reply {
+		entered <- struct{}{}
+		<-release
+		return executor.Reply{Value: []any{"0", []any{}}}
+	})
+	m, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}) // restarts the SCAN: a slow command
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }() // what Bubble Tea does with a command
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the slow command never started")
+	}
+
+	keyed := make(chan tea.Model, 1)
+	go func() {
+		m2, _ := m.Update(tea.KeyPressMsg{Code: '?', Text: "?"})
+		keyed <- m2
+	}()
+	select {
+	case m2 := <-keyed:
+		if !strings.Contains(screen(m2), "Help") {
+			t.Errorf("help did not open while the command was in flight:\n%s", screen(m2))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a key press blocked behind a slow command")
+	}
+	close(release)
+	<-done
+}
+
+type linkRig struct {
+	m tea.Model
+	f *executor.Fake
+	c *clock
+	d *db
+}
+
+func startLink(t *testing.T) *linkRig {
+	t.Helper()
+	d := keysDB()
+	m, f, c := startKeysClock(t, d)
+	return &linkRig{m, f, c, d}
+}
+
+// down makes every command fail like a server that is gone.
+func (r *linkRig) down() {
+	for _, name := range []string{"PING", "INFO", "DBSIZE", "SCAN"} {
+		r.f.Script(name, executor.Reply{Err: refused()}, 0)
+	}
+}
+
+func (r *linkRig) up() { installDB(r.f, r.d) }
+
+// retryWaits are the retry ticks pending: every pending tick but the flash
+// repaint (6 s for an error) and the header refresh (5 s).
+func (r *linkRig) retryWaits() []time.Duration {
+	var out []time.Duration
+	for _, w := range r.c.waits {
+		if w != flashRepaintWait && w != 5*time.Second {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+const flashRepaintWait = 6 * time.Second
+
+func (r *linkRig) press(t *testing.T, keys ...string) { r.m = press(t, r.m, keys...) }
+
+func TestNFR17_ConnectionLossFlashesMarksStaleAndBacksOff(t *testing.T) {
+	r := startLink(t)
+	if strings.Contains(headerLine(r.m), "(stale)") {
+		t.Fatal("stale before the loss")
+	}
+	r.down()
+	r.press(t, "ctrl+r") // a read fails: the connection is gone
+	if top := topLine(r.m); !strings.Contains(top, "connection lost, retrying…") {
+		t.Errorf("top border = %q", top)
+	}
+	if !strings.Contains(headerLine(r.m), "(stale)") {
+		t.Errorf("header not stale:\n%s", headerLine(r.m))
+	}
+	// Retries wait 1 s, 2 s, 4 s ... capped at 30 s, each a PING (Auto).
+	n := len(r.f.Records())
+	for _, d := range ms(1, 2, 4, 8, 16, 30, 30) {
+		if got := r.retryWaits(); !slices.Equal(got, []time.Duration{d}) {
+			t.Fatalf("pending retry = %v, want exactly [%v]", got, d)
+		}
+		r.m = r.c.fireWait(t, r.m, d)
+	}
+	pings := 0
+	for _, rec := range r.f.Records()[n:] {
+		if rec.Display() == "PING" {
+			pings++
+			if !rec.Auto {
+				t.Error("a retry PING is Auto: the user did not send it")
+			}
+		}
+	}
+	if pings != 7 {
+		t.Errorf("PINGs = %d, want 7", pings)
+	}
+}
+
+func ms(secs ...int) []time.Duration {
+	out := make([]time.Duration, len(secs))
+	for i, s := range secs {
+		out[i] = time.Duration(s) * time.Second
+	}
+	return out
+}
+
+func TestNFR17_OneReconnectLoopAtATime(t *testing.T) {
+	r := startLink(t)
+	r.down()
+	r.press(t, "ctrl+r")
+	r.press(t, "ctrl+r") // more failing reads, same loss
+	r.press(t, "ctrl+r")
+	if got := r.retryWaits(); !slices.Equal(got, ms(1)) {
+		t.Errorf("retry ticks = %v, want exactly one pending", got)
+	}
+}
+
+func TestNFR17_ReconnectingFlashesRefreshesTheHeaderAndRestartsAFailedScan(t *testing.T) {
+	r := startLink(t)
+	r.down()
+	r.press(t, "ctrl+r")
+	r.m = r.c.fireWait(t, r.m, time.Second) // still down
+	r.up()
+	n := len(r.f.Records())
+	r.m = r.c.fireWait(t, r.m, 2*time.Second)
+	if top := topLine(r.m); !strings.Contains(top, "reconnected") {
+		t.Errorf("top border = %q", top)
+	}
+	got := sentAfter(r.f, n)
+	for _, want := range []string{"PING", "INFO", "DBSIZE", "SCAN 0 COUNT 200"} {
+		if !slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, want) }) {
+			t.Errorf("after reconnecting want %q sent, got %v", want, got)
+		}
+	}
+	if strings.Contains(headerLine(r.m), "(stale)") {
+		t.Errorf("still stale:\n%s", headerLine(r.m))
+	}
+	if !strings.Contains(screen(r.m), "session:1042") {
+		t.Errorf("keys not reloaded:\n%s", screen(r.m))
+	}
+	if w := r.retryWaits(); len(w) != 0 {
+		t.Errorf("the loop is over, yet retries are pending: %v", w)
+	}
+}
+
+func TestNFR17_ReconnectDoesNotRescanWhenTheListLoaded(t *testing.T) {
+	r := startLink(t)
+	f := r.f
+	f.Script("INFO", executor.Reply{Err: io.EOF}, 0) // only the header sees the loss
+	f.Script("DBSIZE", executor.Reply{Err: io.EOF}, 0)
+	r.m = r.c.fireWait(t, r.m, 5*time.Second) // the header refresh tick
+	if top := topLine(r.m); !strings.Contains(top, "connection lost, retrying…") {
+		t.Fatalf("top border = %q", top)
+	}
+	r.up()
+	n := len(f.Records())
+	r.m = r.c.fireWait(t, r.m, time.Second)
+	for _, s := range sentAfter(f, n) {
+		if strings.HasPrefix(s, "SCAN") {
+			t.Errorf("the keys list was fine, yet %q was sent", s)
+		}
+	}
+	if !strings.Contains(topLine(r.m), "reconnected") {
+		t.Errorf("top border = %q", topLine(r.m))
+	}
+}
+
+func TestNFR17_TheUIStaysUsableWhileTheConnectionIsLost(t *testing.T) {
+	r := startLink(t)
+	r.down()
+	r.press(t, "ctrl+r")
+	r.press(t, "j") // navigation
+	r.press(t, "?")
+	if !strings.Contains(screen(r.m), "Help") {
+		t.Errorf("help does not open while lost:\n%s", screen(r.m))
+	}
+	r.press(t, "esc", "L")
+	if !strings.Contains(screen(r.m), "Command log") {
+		t.Errorf("the log does not open while lost:\n%s", screen(r.m))
+	}
+	r.press(t, "esc", "enter") // a read fails: a flash, not a crash
+	if strings.TrimSpace(screen(r.m)) == "" {
+		t.Error("blank screen")
+	}
+	if top := topLine(r.m); !strings.Contains(top, "connection lost, retrying…") {
+		t.Errorf("a read that fails while lost says so; top border = %q", top)
+	}
+}
