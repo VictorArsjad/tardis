@@ -54,7 +54,11 @@ func streamBound(arg any, seqDefault uint64) (streamID, error) {
 
 func (k *Keyspace) installStreams(f *executor.Fake) {
 	f.ScriptFunc("XLEN", func(args []any) executor.Reply {
-		return executor.Reply{Value: int64(len(k.Streams[fmt.Sprint(args[1])]))}
+		name := fmt.Sprint(args[1])
+		if k.Types[name] == "none" {
+			return executor.Reply{Value: int64(0)} // a gone key
+		}
+		return executor.Reply{Value: int64(len(k.Streams[name]))}
 	})
 	f.ScriptFunc("XRANGE", func(args []any) executor.Reply { return k.xrange(args, false) })
 	f.ScriptFunc("XREVRANGE", func(args []any) executor.Reply { return k.xrange(args, true) })

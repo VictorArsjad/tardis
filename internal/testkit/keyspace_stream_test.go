@@ -65,3 +65,11 @@ func TestVIEW8_KeyspaceStreamRanges(t *testing.T) {
 		t.Errorf("a bad ID was accepted: %v", r.Value)
 	}
 }
+
+func TestVIEW12_KeyspaceXLENOfAGoneKeyIsZero(t *testing.T) {
+	k, f := streamKS()
+	k.Types = map[string]string{"s": "none"}
+	if got := do(f, "XLEN", "s").Value; got != int64(0) {
+		t.Errorf("XLEN of a gone key = %v", got)
+	}
+}

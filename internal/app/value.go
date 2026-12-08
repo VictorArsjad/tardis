@@ -241,7 +241,7 @@ func (m Model) scroll(a keymap.Action) Model {
 // open, and the format.
 func (m Model) windowTitle(name string) string {
 	v := m.val
-	size := v.win.Title()
+	size := v.win.Title()                   // not the stream's order: see streamWindow.Title for why it is added here
 	if o, ok := v.win.(value.Ordered); ok { // before the TTL: a narrow pane cuts the end of a long title
 		size += "  " + msg.OrderLabel(o.Order())
 	}

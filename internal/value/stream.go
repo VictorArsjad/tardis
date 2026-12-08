@@ -42,8 +42,10 @@ const (
 // newest first, XREVRANGE key + - COUNT n then XREVRANGE key <ID before the last
 // one shown> - COUNT n). The exclusive form "(id" is Redis 6.2+; computing the
 // next ID ourselves works on every version. The size in the title (XLEN) is as
-// of the open. Entries added while the user pages are seen when they are in
-// the stretch not read yet; deleted ones are simply not there. A stream with no
+// of the open. Entries added while the user pages are seen when a window
+// reaches them (at the end of an oldest-first walk, after the full windows
+// before it); one added behind what was already shown is seen only when o or
+// reopening reads from the start again. Deleted entries are simply not there. A stream with no
 // entries can exist (XDEL of all of them), and opens as an empty window.
 //
 // Streams are view-only (VIEW-8): a stream window offers no element to act on
@@ -122,13 +124,17 @@ func openStream(ctx context.Context, exec executor.Executor, key string, order O
 	if err != nil {
 		return nil, err
 	}
-	w, err := streamRead(ctx, exec, key, order, "", 0, size, streamCount)
+	w, err := streamRead(ctx, exec, streamQuery{key: key, order: order, size: size, count: streamCount})
 	switch {
 	case errors.Is(err, ErrEnd):
 		// Nothing in the first window. A stream can legitimately be empty, so
 		// only a key that is not there is gone.
-		if err := endOrGone(ctx, exec, key); !errors.Is(err, ErrEnd) {
+		gone, err := isGone(ctx, exec, key)
+		switch {
+		case err != nil:
 			return nil, err
+		case gone:
+			return nil, ErrGone
 		}
 		return streamWindow{order: order, size: size}, nil
 	case err != nil:
@@ -137,21 +143,27 @@ func openStream(ctx context.Context, exec executor.Executor, key string, order O
 	return w, nil
 }
 
-// streamRead reads count entries: the first window of order when from is "",
-// otherwise those from ID from on (towards the newest for Oldest, towards the
-// oldest for Newest, from included). ErrEnd means there were none.
-func streamRead(ctx context.Context, exec executor.Executor, key string, order Order, from string, offset int, size int64, count int) (streamWindow, error) {
+// streamQuery is one window to read.
+type streamQuery struct {
+	key    string
+	order  Order
+	from   string // "": the first window of order; else the first ID to read (included)
+	offset int    // rows the windows before it showed
+	size   int64  // XLEN as of the open
+	count  int
+}
+
+// streamRead reads q.count entries from q.from on, towards the newest for
+// Oldest and towards the oldest for Newest. ErrEnd means there were none.
+func streamRead(ctx context.Context, exec executor.Executor, q streamQuery) (streamWindow, error) {
 	cmd, start, end := "XRANGE", "-", "+"
-	if from != "" {
-		start = from
-	}
-	if order == Newest {
+	if q.order == Newest {
 		cmd, start, end = "XREVRANGE", "+", "-"
-		if from != "" {
-			start = from
-		}
 	}
-	r := exec.Do(ctx, executor.Cmd{Args: []any{cmd, key, start, end, "COUNT", count}})
+	if q.from != "" {
+		start = q.from
+	}
+	r := exec.Do(ctx, executor.Cmd{Args: []any{cmd, q.key, start, end, "COUNT", q.count}})
 	if r.Err != nil {
 		return streamWindow{}, r.Err
 	}
@@ -173,22 +185,23 @@ func streamRead(ctx context.Context, exec executor.Executor, key string, order O
 	}
 	kept, big := fit(sizes, streamCount)
 	if big {
-		count = streamLowCount
+		q.count = streamLowCount
 	}
-	w := streamWindow{order: order, size: size, offset: offset, entries: slices.Clone(entries[:kept])}
+	w := streamWindow{order: q.order, size: q.size, offset: q.offset, entries: slices.Clone(entries[:kept])}
 	// More follows when the byte budget cut the window, or when it came back
 	// full (what Redis returned decides, not XLEN, which may be stale), unless
 	// the last ID kept is the end of the ID space.
-	if kept < len(items) || len(items) >= count {
+	if kept < len(items) || len(items) >= q.count {
 		last := string(entries[kept-1].id)
 		after, ok := IDAfter(last)
-		if order == Newest {
+		if q.order == Newest {
 			after, ok = IDBefore(last)
 		}
 		if ok {
-			shown := offset + kept
+			q.from, q.offset = after, q.offset+kept
 			w.next = func(ctx context.Context, exec executor.Executor, key string) (streamWindow, error) {
-				return streamRead(ctx, exec, key, order, after, shown, size, count)
+				q.key = key
+				return streamRead(ctx, exec, q)
 			}
 		}
 	}
@@ -217,6 +230,9 @@ func parseStreamEntry(v any) (streamEntry, int, error) {
 
 func (w streamWindow) paged() bool { return w.offset > 0 || w.next != nil }
 
+// Title is the size and the rows. The order is not in it on purpose: the value
+// pane's title puts it before the TTL (see windowTitle), because a narrow pane
+// cuts the end of a long title and the order must survive that.
 func (w streamWindow) Title() string {
 	label := fmt.Sprintf("XLEN %d", w.size)
 	switch {
