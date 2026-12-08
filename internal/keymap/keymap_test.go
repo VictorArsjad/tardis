@@ -278,3 +278,14 @@ func TestVIEW8_OnlyAStreamHasTheOrderKeyAndNoEditKeys(t *testing.T) {
 		t.Error("d (delete element) is bound in the value pane of a stream; the key itself is deleted from the keys list")
 	}
 }
+
+// o belongs to streams only, by the type of the open key (the same Ctx.Type
+// every type-specific row keys on).
+func TestVIEW8_OIsBoundByTheTypeOfTheOpenKey(t *testing.T) {
+	for typ, want := range map[string]bool{"stream": true, "list": false, "hash": false, "": false} {
+		_, got := keymap.Match(keymap.ValuePane, keymap.Ctx{ValueType: typ}, "o")
+		if got != want {
+			t.Errorf("o with type %q routes = %v, want %v", typ, got, want)
+		}
+	}
+}

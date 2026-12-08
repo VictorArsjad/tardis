@@ -105,7 +105,7 @@ func (m Model) opened(rep valueOpenedMsg) (Model, tea.Cmd) {
 		return m.Show(msg.ReadFailed(rep.err))
 	case o.Info.Gone():
 		return m.keyGone(rep.key)
-	case !keys.Supported(o.Info.Type):
+	case !keys.Supported(o.Info.Type), o.Window == nil: // no reader: never panic on a nil window
 		m.nav = m.nav.pop()
 		return m.Show(msg.Unsupported(rep.key))
 	}
@@ -200,10 +200,19 @@ func (m Model) loadMore() (Model, tea.Cmd) {
 	return m, moreValue(m.exec, m.val.gen, m.nav.top().entry.Name, w)
 }
 
+// openType is the type of the key the value pane shows, "" when none is open:
+// the one place the keymap's Ctx.Type comes from.
+func (m Model) openType() string {
+	if !m.nav.deep() {
+		return ""
+	}
+	return m.val.info.Type
+}
+
 // toggleOrder is o: a stream is read again from its start, in the other order.
 func (m Model) toggleOrder() (Model, tea.Cmd) {
 	w, ok := m.val.win.(value.Ordered)
-	if !ok || m.val.loading {
+	if !ok || m.val.loading || m.openType() != "stream" {
 		return m, nil
 	}
 	m.val.loading = true

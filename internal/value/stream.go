@@ -1,10 +1,12 @@
 package value
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -173,7 +175,7 @@ func streamRead(ctx context.Context, exec executor.Executor, key string, order O
 	if big {
 		count = streamLowCount
 	}
-	w := streamWindow{order: order, size: size, offset: offset, entries: entries[:kept:kept]}
+	w := streamWindow{order: order, size: size, offset: offset, entries: slices.Clone(entries[:kept])}
 	// More follows when the byte budget cut the window, or when it came back
 	// full (what Redis returned decides, not XLEN, which may be stale), unless
 	// the last ID kept is the end of the ID space.
@@ -285,6 +287,21 @@ func (w streamWindow) Element(row, col int) ([]byte, bool) {
 	}
 	return w.entries[row].id, true
 }
+
+// Index finds an entry by its ID (column 0); the FIELDS column is not an element.
+func (w streamWindow) Index(col int, raw []byte) (int, bool) {
+	if col != 0 {
+		return 0, false
+	}
+	for i, e := range w.entries {
+		if bytes.Equal(e.id, raw) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func (w streamWindow) Offset() int { return w.offset }
 
 func (w streamWindow) Next(ctx context.Context, exec executor.Executor, key string) (Window, error) {
 	if w.next == nil {
