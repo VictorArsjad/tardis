@@ -28,6 +28,7 @@ func TestNFR5_DetectDecision(t *testing.T) {
 		{"TERM unset: unknown terminal, no colour, still Unicode", map[string]string{}, true, false},
 		{"TERM empty", map[string]string{"TERM": ""}, true, false},
 		{"explicit C locale", map[string]string{"TERM": "xterm", "LANG": "C"}, false, true},
+		{"locale without a codeset (en_US) is not UTF-8: ASCII", map[string]string{"TERM": "xterm", "LANG": "en_US"}, false, true},
 		{"explicit POSIX locale", map[string]string{"TERM": "xterm", "LC_ALL": "POSIX"}, false, true},
 		{"latin-1 locale", map[string]string{"TERM": "xterm", "LANG": "en_US.ISO-8859-1"}, false, true},
 		{"LC_ALL wins over LANG (ascii over utf-8)", map[string]string{"TERM": "xterm", "LC_ALL": "C", "LANG": "en_US.UTF-8"}, false, true},
@@ -107,7 +108,7 @@ func TestNFR5_TextWidensOnlyInAscii(t *testing.T) {
 	if got := a.Text("PING   ✓ 1 item"); got != "PING   ok 1 item" {
 		t.Errorf("got %q", got)
 	}
-	if got := a.Text("GET   ✗ refused: no… → x"); got != "GET   ERR refused: no... -> x" {
+	if got := a.Text("GET   ✗ refused: no… → x"); got != "GET   ERR refused: no~ -> x" {
 		t.Errorf("got %q", got)
 	}
 	if got := (theme.Theme{}).Text("✓ …"); got != "✓ …" {

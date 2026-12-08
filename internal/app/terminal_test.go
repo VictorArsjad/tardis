@@ -147,10 +147,33 @@ func TestAC20_SplitViewFocusedAndUnfocusedSelectionsDiffer(t *testing.T) {
 	}
 }
 
+// allScreens drives every kind of screen there is to ASCII-only fixtures: the
+// keys list, the value pane of each type this build opens (string, hash,
+// set), help, the log (with auto hidden), the confirm and overwrite dialogs,
+// the prompts, and flashes of every level, including a lost connection.
+func allScreens(t *testing.T, th theme.Theme, w, h int) map[string]tea.Model {
+	t.Helper()
+	out := screens(t, th, w, h)
+	k, _ := startThemed(t, keysDB(), th, w, h)
+	out["string"] = press(t, k, "enter")
+	s, _ := startThemed(t, setDB("red", "green", "blue"), th, w, h)
+	out["set"] = press(t, s, "enter")
+	out["log-auto-hidden"] = press(t, k, "L", "a")
+	out["prompt"] = press(t, k, ":", "d", "b")
+	out["filter"] = press(t, k, "/", "u", "s")
+	out["ttl-prompt"] = press(t, k, "t", "9")
+	out["error-flash"] = press(t, k, ":", "d", "b", " ", "x", "enter")
+	w2, f := startThemed(t, writeDB(), th, w, h)
+	out["overwrite"] = press(t, w2, "r", "s", "e", "s", "s", "i", "o", "n", ":", "9", "enter", "y")
+	f.Script("SCAN", executor.Reply{Err: refused()}, 0)
+	out["lost"] = press(t, w2, "ctrl+r")
+	return out
+}
+
 func TestNFR5_AsciiModeDrawsOnlyAscii(t *testing.T) {
 	th := theme.Theme{NoColor: true, ASCII: true}
 	for _, size := range [][2]int{{80, 24}, {120, 40}} {
-		for name, m := range screens(t, th, size[0], size[1]) {
+		for name, m := range allScreens(t, th, size[0], size[1]) {
 			for i, l := range strings.Split(screen(m), "\n") {
 				for _, r := range l {
 					if r > 127 {

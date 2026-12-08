@@ -114,6 +114,13 @@ func TestCONN10_VersionWorksWithBrokenREDIS_URL(t *testing.T) {
 	}
 }
 
+func TestNFR16_UnsetTERMMeansNoColourButUnicode(t *testing.T) {
+	o := uiOptions("h:1", 0, map[string]string{})
+	if !o.Theme.NoColor || o.Theme.ASCII {
+		t.Errorf("TERM unset: %+v", o.Theme)
+	}
+}
+
 func TestNFR16_UIOptionsDecideTheThemeOnce(t *testing.T) {
 	if o := uiOptions("h:1", 2, map[string]string{"TERM": "xterm", "NO_COLOR": "1"}); !o.Theme.NoColor || o.Addr != "h:1" || o.DB != 2 {
 		t.Errorf("%+v", o)

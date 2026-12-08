@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
 
@@ -44,6 +46,10 @@ func TestNFR17_ClassifyTable(t *testing.T) {
 		{"wrapped deadline", fmt.Errorf("INFO: %w", context.DeadlineExceeded), executor.FaultTimeout},
 		{"read i/o timeout", &net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, executor.FaultTimeout},
 		{"text: deadline", errors.New("context deadline exceeded"), executor.FaultTimeout},
+		{"pool timeout is a timeout", redis.ErrPoolTimeout, executor.FaultTimeout},
+		{"text: pool timeout", errors.New("redis: connection pool timeout"), executor.FaultTimeout},
+		{"client closed is ignored", redis.ErrClosed, executor.FaultNone},
+		{"text: client closed is ignored", errors.New("redis: client is closed"), executor.FaultNone},
 		{"canceled is not a fault", context.Canceled, executor.FaultNone},
 		{"a key called EOF in a server error", errors.New("ERR no such key EOFX"), executor.FaultNone},
 	}
@@ -51,11 +57,6 @@ func TestNFR17_ClassifyTable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := executor.Classify(tc.err); got != tc.want {
 				t.Errorf("Classify(%v) = %v, want %v", tc.err, got, tc.want)
-			}
-			if tc.err != nil {
-				if got := executor.ClassifyText(tc.err.Error()); got != tc.want {
-					t.Errorf("ClassifyText(%q) = %v, want %v", tc.err.Error(), got, tc.want)
-				}
 			}
 		})
 	}

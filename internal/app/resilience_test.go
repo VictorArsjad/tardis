@@ -13,7 +13,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/theme"
 )
 
 func refused() error {
@@ -113,17 +116,12 @@ func (r *linkRig) up() { installDB(r.f, r.d) }
 func (r *linkRig) retryWaits() []time.Duration {
 	var out []time.Duration
 	for _, w := range r.c.waits {
-		if w != flashRepaintWait && w != infoRepaintWait && w != 5*time.Second {
+		if w != flash.ErrorFor && w != flash.InfoFor && w != app.RefreshEvery {
 			out = append(out, w)
 		}
 	}
 	return out
 }
-
-const (
-	flashRepaintWait = 6 * time.Second // an error flash
-	infoRepaintWait  = 3 * time.Second // an info flash
-)
 
 func (r *linkRig) press(t *testing.T, keys ...string) { r.m = press(t, r.m, keys...) }
 
@@ -214,7 +212,7 @@ func TestNFR17_ReconnectDoesNotRescanWhenTheListLoaded(t *testing.T) {
 	f := r.f
 	f.Script("INFO", executor.Reply{Err: io.EOF}, 0) // only the header sees the loss
 	f.Script("DBSIZE", executor.Reply{Err: io.EOF}, 0)
-	r.m = r.c.fireWait(t, r.m, 5*time.Second) // the header refresh tick
+	r.m = r.c.fireWait(t, r.m, app.RefreshEvery) // the header refresh tick
 	if top := topLine(r.m); !strings.Contains(top, "connection lost, retrying…") {
 		t.Fatalf("top border = %q", top)
 	}
@@ -250,5 +248,86 @@ func TestNFR17_TheUIStaysUsableWhileTheConnectionIsLost(t *testing.T) {
 	}
 	if top := topLine(r.m); !strings.Contains(top, "connection lost, retrying…") {
 		t.Errorf("a read that fails while lost says so; top border = %q", top)
+	}
+}
+
+// A flash is never dropped because its text happens to read like a network
+// error: a key can be called anything.
+func TestNFR17_AFlashThatMentionsAConnectionErrorIsShown(t *testing.T) {
+	d := &db{Names: []string{"connection reset"}, Types: map[string]string{"connection reset": "ReJSON-RL"}}
+	m, _ := startThemed(t, d, theme.Theme{}, 80, 24)
+	m = press(t, m, "enter") // unsupported type: a flash that names the key
+	if top := topLine(m); !strings.Contains(top, "connection reset has an unsupported type") {
+		t.Errorf("top border = %q", top)
+	}
+}
+
+// One pipeline that times out is one flash, not one per command (NFR-15).
+func TestNFR15_ATimedOutPipelineFlashesOnce(t *testing.T) {
+	r := startLink(t)
+	r.f.Script("INFO", executor.Reply{Err: context.DeadlineExceeded}, 0)
+	r.f.Script("DBSIZE", executor.Reply{Err: context.DeadlineExceeded}, 0)
+	r.m = r.c.fireWait(t, r.m, app.RefreshEvery) // the header refresh: INFO and DBSIZE, one pipeline
+	if top := topLine(r.m); !strings.Contains(top, "INFO timed out after 5s") {
+		t.Fatalf("top border = %q", top)
+	}
+	r.m = r.c.fireWait(t, r.m, flash.ErrorFor) // the first flash expires
+	if top := topLine(r.m); strings.Contains(top, "timed out") {
+		t.Errorf("a second flash was queued for the same pipeline: %q", top)
+	}
+}
+
+// A write that hit a fault says it may or may not have happened (EDIT).
+func TestNFR15_AWriteThatTimedOutSaysItMayNotHaveApplied(t *testing.T) {
+	m, f := startKeys(t, writeDB())
+	f.Script("UNLINK", executor.Reply{Err: context.DeadlineExceeded}, 0)
+	m = press(t, m, "d", "y")
+	if top := topLine(m); !strings.Contains(top, "UNLINK may not have applied (timed out)") {
+		t.Errorf("top border = %q", top)
+	}
+}
+
+func TestNFR17_AWriteOnALostConnectionSaysItMayNotHaveApplied(t *testing.T) {
+	m, f := startKeys(t, writeDB())
+	f.Script("UNLINK", executor.Reply{Err: refused()}, 0)
+	m = press(t, m, "d", "y")
+	if top := topLine(m); !strings.Contains(top, "UNLINK may not have applied (connection lost)") {
+		t.Errorf("top border = %q", top)
+	}
+}
+
+// While the connection is lost the probe is the only traffic: the header does
+// not refresh (NFR-17).
+func TestNFR17_TheHeaderDoesNotRefreshWhileLost(t *testing.T) {
+	r := startLink(t)
+	r.down()
+	r.press(t, "ctrl+r")
+	n := len(r.f.Records())
+	r.m = r.c.fireWait(t, r.m, app.RefreshEvery)
+	for _, s := range sentAfter(r.f, n) {
+		if s == "INFO" || s == "DBSIZE" {
+			t.Errorf("the header refreshed while lost: %q sent", s)
+		}
+	}
+	if len(r.retryWaits()) != 1 || len(r.c.waits) == 0 {
+		t.Errorf("pending ticks = %v", r.c.waits)
+	}
+}
+
+// A good probe clears (stale) at once, before the refresh it starts answers.
+func TestNFR17_AGoodProbeClearsTheStaleMark(t *testing.T) {
+	r := startLink(t)
+	r.down()
+	r.press(t, "ctrl+r")
+	if !strings.Contains(headerLine(r.m), "(stale)") {
+		t.Fatal("not stale after the loss")
+	}
+	r.up()
+	i := slices.Index(r.c.waits, app.Backoff(0))
+	fn := r.c.fns[i]
+	m, cmd := r.m.Update(fn(r.c.now)) // the retry tick: starts the PING
+	m, _ = m.Update(cmd())            // the probe's reply
+	if strings.Contains(headerLine(m), "(stale)") {
+		t.Errorf("still stale after a good probe:\n%s", headerLine(m))
 	}
 }
