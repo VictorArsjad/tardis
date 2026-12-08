@@ -44,8 +44,8 @@ func TestNFR15_ACommandPastTheTimeoutFlashesTimedOut(t *testing.T) {
 	if !strings.Contains(top, "SCAN timed out after 5s") {
 		t.Errorf("top border = %q", top)
 	}
-	if strings.Contains(screen(m), "deadline exceeded") {
-		t.Errorf("a timeout is flashed once, in our words:\n%s", screen(m))
+	if strings.Contains(top, "deadline exceeded") { // the command bar still shows the raw reply
+		t.Errorf("a timeout is flashed in our words, not Go's: %q", top)
 	}
 }
 
@@ -109,18 +109,21 @@ func (r *linkRig) down() {
 func (r *linkRig) up() { installDB(r.f, r.d) }
 
 // retryWaits are the retry ticks pending: every pending tick but the flash
-// repaint (6 s for an error) and the header refresh (5 s).
+// repaint (6 s for an error, 3 s for info) and the header refresh (5 s).
 func (r *linkRig) retryWaits() []time.Duration {
 	var out []time.Duration
 	for _, w := range r.c.waits {
-		if w != flashRepaintWait && w != 5*time.Second {
+		if w != flashRepaintWait && w != infoRepaintWait && w != 5*time.Second {
 			out = append(out, w)
 		}
 	}
 	return out
 }
 
-const flashRepaintWait = 6 * time.Second
+const (
+	flashRepaintWait = 6 * time.Second // an error flash
+	infoRepaintWait  = 3 * time.Second // an info flash
+)
 
 func (r *linkRig) press(t *testing.T, keys ...string) { r.m = press(t, r.m, keys...) }
 

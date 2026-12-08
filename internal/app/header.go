@@ -62,7 +62,14 @@ func (m Model) nextRefresh() tea.Cmd {
 
 // Show returns the model with f queued for the frame's top border. It is the
 // only way in: the messages come from package msg, which fixes their level.
-func (m Model) Show(f flash.Message) (Model, tea.Cmd) { return m.push(f.Level, f.Text) }
+// A flash that only repeats a timeout or a lost connection in Go's words is
+// dropped: syncFaults already says it once, in ours (NFR-15, NFR-17).
+func (m Model) Show(f flash.Message) (Model, tea.Cmd) {
+	if executor.ClassifyText(f.Text) != executor.FaultNone {
+		return m, nil
+	}
+	return m.push(f.Level, f.Text)
+}
 
 // push returns the model with a message queued for the frame's top border
 // (HELP-5). The command is the repaint tick, and only when the queue was empty:

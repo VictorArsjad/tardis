@@ -72,6 +72,7 @@ type Model struct {
 	lg        logState         // the command log's hide-auto choice and selection (log.go)
 	val       valueState       // what the value pane shows of the open key (value.go)
 	raw       rawState         // the raw command pane's exchanges and Tab names (raw.go)
+	link      linkState        // the connection: timeouts, loss and the retry loop (resilience.go)
 }
 
 // New builds the root model around an executor.
@@ -110,7 +111,8 @@ func (m Model) Init() tea.Cmd {
 
 func (m Model) Update(ev tea.Msg) (tea.Model, tea.Cmd) {
 	m2, cmd := m.update(ev)
-	return m2.syncBar().fitOverlay(), cmd
+	m2, fc := m2.syncBar().syncFaults()
+	return m2.fitOverlay(), tea.Batch(cmd, fc)
 }
 
 // syncBar points the command bar at the executor's last user-caused command,
@@ -130,7 +132,14 @@ func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
 	switch ev := in.(type) {
 	case tea.WindowSizeMsg:
 		return m.resize(ev.Width, ev.Height), nil
+	case retryTickMsg:
+		return m, m.probe()
+	case probedMsg:
+		return m.probed(ev)
 	case pingedMsg:
+		if !ev.ok {
+			m.link.needKeys = true // the first load never ran: do it on reconnect
+		}
 		if ev.ok { // the connection works: load the keys
 			m.keys, cmd = m.keys.Start()
 		}
