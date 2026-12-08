@@ -33,15 +33,15 @@ func (m Model) View(focused bool) string {
 	line := func(name, typ, ttl string) string {
 		return " " + layout.Fit(name, kw) + " " + layout.Fit(typ, m.typeW) + " " + layout.Fit(ttl, m.ttlW)
 	}
-	lines := []string{m.sty.TableHead.Render(layout.Fit(line("KEY", "TYPE", "TTL"), m.w))}
+	lines := []string{m.styles().TableHead.Render(layout.Fit(line("KEY", "TYPE", "TTL"), m.w))}
 	for i := m.top; i < min(len(m.items), m.top+m.rows()); i++ {
 		it := m.items[i]
 		row := layout.Fit(line(layout.EscapeName(it.name), it.typeText(), it.ttlText()), m.w)
 		if i == m.sel {
 			if focused {
-				row = m.sty.Sel.Render(row)
+				row = m.styles().Sel.Render(row)
 			} else {
-				row = m.sty.DimSel.Render(row)
+				row = m.styles().DimSel.Render(row)
 			}
 		}
 		lines = append(lines, row)

@@ -19,10 +19,7 @@ const (
 
 // backoff is the wait before probe number attempt (0 is the first).
 func backoff(attempt int) time.Duration {
-	if attempt >= 5 { // 1<<5 s = 32 s is already over the cap
-		return retryMax
-	}
-	return min(retryFirst<<attempt, retryMax)
+	return min(retryFirst<<min(attempt, 5), retryMax) // the shift is bounded: 1<<5 s is already over the cap
 }
 
 type (
@@ -51,7 +48,19 @@ func (m Model) syncFaults() (Model, tea.Cmd) {
 	m.link.seen = recs[len(recs)-1].Seq
 	var cmds []tea.Cmd
 	add := func(c tea.Cmd) { cmds = append(cmds, c) }
+	type said struct {
+		pipe  int
+		fault executor.Fault
+	}
+	done := map[said]bool{}
 	for _, r := range recs {
+		// The commands of one pipeline or transaction fail together: say it once.
+		if k := (said{r.Pipeline, r.Fault()}); r.Pipeline != 0 {
+			if done[k] {
+				continue
+			}
+			done[k] = true
+		}
 		switch r.Fault() {
 		case executor.FaultNetwork:
 			wasLost := m.link.lost
@@ -103,6 +112,7 @@ func (m Model) probed(p probedMsg) (Model, tea.Cmd) {
 		return m, m.nextRetry()
 	}
 	m.link.lost, m.link.attempt = false, 0
+	m.hdr.state.Stale = false   // the refresh below sets it again if INFO still fails
 	m.hdr.flash = flash.Queue{} // "connection lost" is over: "reconnected" replaces it, it does not queue behind it
 	m, fl := m.pushMsg(msg.Reconnected())
 	cmds := []tea.Cmd{fl, m.refresh()}

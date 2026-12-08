@@ -13,6 +13,10 @@
 //   - Text is for free text whose glyphs may change width in ASCII mode
 //     (✓ → ok): flashes, the command bar and the log.
 //
+// One ellipsis story: in ASCII mode the ellipsis is "~" everywhere. "..." would
+// be three cells wide and every truncation (Fit, TopBorder, JoinBlocks) cuts to
+// a width in cells, so a wider tail would move columns.
+//
 // Import graph: theme is a leaf (it imports lipgloss only).
 package theme
 
@@ -105,6 +109,12 @@ func (t Theme) Styles() Styles {
 }
 
 // Finish is the final pass over a drawn screen (see the package comment).
+//
+// In ASCII mode it rewrites box, ellipsis and arrow glyphs wherever they are on
+// the screen, inside data (a key called "a→b") as much as in the chrome. That
+// is a deliberate trade-off: a terminal that cannot show UTF-8 would show
+// garbage for them anyway, and a screen-wide pass cannot miss a glyph a later
+// ticket adds. (Follow-up: theme.Glyphs at the source; see ticket 23.)
 func (t Theme) Finish(screen string) string {
 	if t.NoColor {
 		screen = stripColour(screen)
@@ -120,12 +130,12 @@ var asciiRunes = strings.NewReplacer(
 	"─", "-", "│", "|", "━", "-", "┃", "|", "═", "-", "║", "|",
 	"╭", "+", "╮", "+", "╰", "+", "╯", "+", "┌", "+", "┐", "+", "└", "+", "┘", "+",
 	"┬", "+", "┴", "+", "├", "+", "┤", "+", "┼", "+",
-	"…", "~", "›", ">", "→", ">", "↵", "$", "█", "_", "▌", "|", "▲", "^", "▼", "v", "●", "*",
+	"…", "~", "·", "-", "›", ">", "→", ">", "↵", "$", "█", "_", "▌", "|", "▲", "^", "▼", "v", "●", "*",
 	"✓", "+", "✗", "x", "⚠", "!", "ℹ", "i",
 )
 
 // asciiText maps the glyphs that may be wider in ASCII.
-var asciiText = strings.NewReplacer("✓", "ok", "✗", "ERR", "⚠", "!", "ℹ", "i", "…", "...", "→", "->", "↵", "$")
+var asciiText = strings.NewReplacer("✓", "ok", "✗", "ERR", "⚠", "!", "ℹ", "i", "…", "~", "·", "-", "→", "->", "↵", "$")
 
 // Text is s with its symbols spelled out in ASCII mode (✓ → ok, … → ...). It
 // changes widths, so call it on text before it is measured or fitted.

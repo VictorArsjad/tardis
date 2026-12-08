@@ -14,3 +14,12 @@
 - [x] `make check` passes.
 
 **Note:** do not reuse ticket 03's rule "no locale variables = ASCII-only" (`internal/version`) for borders. Pods often have no `LANG` set, but `kubectl exec` handles UTF-8, so a missing locale must not force ASCII borders. Choose ASCII borders only for `TERM=dumb`, an explicit non-UTF-8 locale, or similar positive signs, and test a run with no locale variables set.
+
+## Follow-up (not done in this ticket)
+
+ASCII mode is a screen-wide pass today: `theme.Finish` rewrites box, ellipsis and
+arrow glyphs after drawing (also inside data, a documented trade-off). Later:
+**`theme.Glyphs` at the source** (layout, overlay, msg and the views draw with
+the theme's glyphs) and **`Finish` only strips colour and asserts ASCII**, so a
+glyph can never be rewritten inside user data and a stray non-ASCII rune is a
+test failure, not a silent substitution. Pick it up with ticket 23 or after v1.

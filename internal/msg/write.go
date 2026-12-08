@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/layout"
 )
@@ -77,4 +78,19 @@ func RenameTaken(name string) flash.Message {
 // UnexpectedReply is for a reply that is not what the command can answer.
 func UnexpectedReply(cmd string, v any) flash.Message {
 	return fail(fmt.Sprintf("%s: unexpected reply %v", cmd, layout.EscapeName(fmt.Sprint(v))))
+}
+
+// WriteUncertain is for a write that hit a timeout or a lost connection: the
+// command may have reached Redis, so the user is told it may have applied or
+// not, and checks (NFR-15, NFR-17).
+func WriteUncertain(display string, why executor.Fault) flash.Message {
+	name := "command"
+	if f := strings.Fields(display); len(f) > 0 {
+		name = strings.ToUpper(layout.EscapeName(f[0]))
+	}
+	reason := "timed out"
+	if why == executor.FaultNetwork {
+		reason = "connection lost"
+	}
+	return fail(fmt.Sprintf("%s may not have applied (%s)", name, reason))
 }

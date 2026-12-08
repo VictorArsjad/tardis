@@ -80,7 +80,8 @@ func New(exec executor.Executor, opts Options) Model {
 	if opts.Clock == nil {
 		opts.Clock = realClock{}
 	}
-	m := Model{exec: exec, opts: opts, sty: opts.Theme.Styles(), w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec).WithTheme(opts.Theme), db: opts.DB, cmd: NewPrompt(":"), flt: NewPrompt("/"), nav: newNav()}
+	sty := opts.Theme.Styles()
+	m := Model{exec: exec, opts: opts, sty: sty, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec).WithStyles(sty), db: opts.DB, cmd: NewPrompt(":"), flt: NewPrompt("/"), nav: newNav()}
 	return m.resize(defaultWidth, defaultHeight)
 }
 
@@ -137,11 +138,10 @@ func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
 	case probedMsg:
 		return m.probed(ev)
 	case pingedMsg:
-		if !ev.ok {
-			m.link.needKeys = true // the first load never ran: do it on reconnect
-		}
 		if ev.ok { // the connection works: load the keys
 			m.keys, cmd = m.keys.Start()
+		} else {
+			m.link.needKeys = true // the first load never ran: do it on reconnect
 		}
 		return m, cmd
 	case flash.Message:

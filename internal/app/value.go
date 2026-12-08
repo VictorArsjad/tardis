@@ -109,7 +109,7 @@ func (m Model) opened(rep valueOpenedMsg) (Model, tea.Cmd) {
 	switch {
 	case rep.err != nil:
 		m.nav = m.nav.pop()
-		return m.Show(msg.ReadFailed(rep.err))
+		return m.showFailure(rep.err, msg.ReadFailed)
 	case o.Info.Gone():
 		return m.keyGone(rep.key)
 	case !keys.Supported(o.Info.Type), o.Window == nil: // no reader: never panic on a nil window
@@ -159,7 +159,7 @@ func (m Model) moved(rep valueMoreMsg) (Model, tea.Cmd) {
 		m.val.win = rep.w // it may know the value is shorter than it thought
 		return m.Show(msg.EndOfValue())
 	case rep.err != nil:
-		return m.Show(msg.ReadFailed(rep.err))
+		return m.showFailure(rep.err, msg.ReadFailed)
 	}
 	m.val.win = rep.w
 	return m.show().caveat()

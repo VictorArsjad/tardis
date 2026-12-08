@@ -8,6 +8,8 @@ import (
 	"os"
 	"strings"
 	"syscall"
+
+	"github.com/redis/go-redis/v9"
 )
 
 // Fault is a way a call can fail that the UI reacts to, other than by
@@ -45,6 +47,12 @@ func Classify(err error) Fault {
 	if errors.As(err, &re) {
 		return FaultNone
 	}
+	if errors.Is(err, redis.ErrClosed) { // our own Close (a retired client, a quit): not a fault
+		return FaultNone
+	}
+	if errors.Is(err, redis.ErrPoolTimeout) { // every pooled connection busy for too long
+		return FaultTimeout
+	}
 	var op *net.OpError
 	isOp := errors.As(err, &op)
 	switch {
@@ -62,12 +70,13 @@ func Classify(err error) Fault {
 	if errors.As(err, &ne) && ne.Timeout() {
 		return FaultTimeout
 	}
-	return ClassifyText(err.Error())
+	return classifyText(err.Error())
 }
 
-// ClassifyText is Classify for an error known only by its text (a wrapped
-// message in a flash, a scripted fake error).
-func ClassifyText(s string) Fault {
+// classifyText is the last resort of Classify, for an error that carries only
+// its text (a scripted fake error, an error wrapped as a string). It is never
+// used to filter what the user reads: a key can be called "connection reset".
+func classifyText(s string) Fault {
 	switch {
 	case s == "EOF", strings.HasSuffix(s, ": EOF"), strings.HasSuffix(s, "unexpected EOF"),
 		strings.Contains(s, "connection refused"), strings.Contains(s, "connection reset"),
@@ -76,7 +85,7 @@ func ClassifyText(s string) Fault {
 		strings.Contains(s, "connection aborted"),
 		strings.Contains(s, "dial ") && strings.Contains(s, "i/o timeout"):
 		return FaultNetwork
-	case strings.Contains(s, "context deadline exceeded"), strings.HasSuffix(s, "i/o timeout"):
+	case strings.Contains(s, "context deadline exceeded"), strings.Contains(s, "connection pool timeout"), strings.HasSuffix(s, "i/o timeout"):
 		return FaultTimeout
 	}
 	return FaultNone

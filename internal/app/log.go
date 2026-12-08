@@ -149,7 +149,7 @@ func (logContent) Rebuild(m Model) overlay.Box {
 	cmdW := max(inner-logFixed-(stW-logStW), logMinCmdW)
 	title := "Command log (session)"
 	if m.lg.hideAuto {
-		title += " · auto hidden"
+		title += m.opts.Theme.Text(" · auto hidden")
 	}
 	head := layout.Fit(logCols("TIME", "COMMAND", "ST", "ITEMS", "LATENCY", "", cmdW, stW), inner)
 	at := func(k int) string {

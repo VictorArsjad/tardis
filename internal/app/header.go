@@ -62,13 +62,16 @@ func (m Model) nextRefresh() tea.Cmd {
 
 // Show returns the model with f queued for the frame's top border. It is the
 // only way in: the messages come from package msg, which fixes their level.
-// A flash that only repeats a timeout or a lost connection in Go's words is
-// dropped: syncFaults already says it once, in ours (NFR-15, NFR-17).
-func (m Model) Show(f flash.Message) (Model, tea.Cmd) {
-	if executor.ClassifyText(f.Text) != executor.FaultNone {
+func (m Model) Show(f flash.Message) (Model, tea.Cmd) { return m.push(f.Level, f.Text) }
+
+// showFailure flashes what make says about err, unless err is a timeout or a
+// lost connection: the fault loop (syncFaults) already says that, once, from
+// the executor's record. The decision is on the error, never on flash text.
+func (m Model) showFailure(err error, make func(error) flash.Message) (Model, tea.Cmd) {
+	if executor.Classify(err) != executor.FaultNone {
 		return m, nil
 	}
-	return m.push(f.Level, f.Text)
+	return m.Show(make(err))
 }
 
 // push returns the model with a message queued for the frame's top border
@@ -97,7 +100,7 @@ func (m Model) flashRepaint() tea.Cmd {
 func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
 	switch ev := in.(type) {
 	case refreshTickMsg:
-		if m.dialogOpen() {
+		if m.dialogOpen() || m.link.lost { // while lost the retry probe is the only traffic
 			return m, m.nextRefresh(), true
 		}
 		// The next tick is armed here and nowhere else, so the one chain is
@@ -114,7 +117,7 @@ func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
 		var cmds []tea.Cmd
 		if err != nil {
 			var c tea.Cmd
-			m, c = m.Show(msg.RefreshFailed(err))
+			m, c = m.showFailure(err, msg.RefreshFailed)
 			cmds = append(cmds, c)
 		}
 		return m, tea.Batch(cmds...), true
@@ -132,15 +135,27 @@ type flashStyle struct {
 	icon  string
 }
 
-// flashLook is how a flash of level l is drawn (an ASCII sign on an ASCII
-// terminal).
+// flashIcons are the flash icons by level, Unicode and ASCII.
+var flashIcons = map[flash.Level][2]string{
+	flash.Info:  {"ℹ", "i"},
+	flash.Warn:  {"⚠", "!"},
+	flash.Error: {"✗", "x"},
+}
+
+// flashLook is how a flash of level l is drawn.
 func (m Model) flashLook(l flash.Level) flashStyle {
-	icons := map[flash.Level]string{flash.Info: "ℹ", flash.Warn: "⚠", flash.Error: "✗"}
+	icon := flashIcons[l][0]
 	if m.opts.Theme.ASCII {
-		icons = map[flash.Level]string{flash.Info: "i", flash.Warn: "!", flash.Error: "x"}
+		icon = flashIcons[l][1]
 	}
-	styles := map[flash.Level]lipgloss.Style{flash.Info: m.sty.FlashInfo, flash.Warn: m.sty.FlashWarn, flash.Error: m.sty.FlashError}
-	return flashStyle{styles[l], icons[l]}
+	st := m.sty.FlashInfo
+	switch l {
+	case flash.Warn:
+		st = m.sty.FlashWarn
+	case flash.Error:
+		st = m.sty.FlashError
+	}
+	return flashStyle{st, icon}
 }
 
 const (

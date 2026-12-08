@@ -120,7 +120,7 @@ type scanReq struct {
 // Model is the keys list.
 type Model struct {
 	exec executor.Executor
-	sty  theme.Styles // colours and the selection look (WithTheme)
+	sty  *theme.Styles // colours and the selection look (WithStyles); nil: the default
 	scan
 	viewport
 }
@@ -128,13 +128,24 @@ type Model struct {
 // New returns an empty list; give it a size with Resize and call Start to load
 // the first page.
 func New(exec executor.Executor) Model {
-	return Model{exec: exec, sty: theme.Theme{}.Styles(), scan: newScan()}
+	return Model{exec: exec, scan: newScan()}
 }
 
-// WithTheme sets the look of the list: colours and the selection style.
-func (m Model) WithTheme(t theme.Theme) Model {
-	m.sty = t.Styles()
+// WithStyles sets the look of the list: colours and the selection style. The
+// root model builds the styles once and passes them down.
+func (m Model) WithStyles(st theme.Styles) Model {
+	m.sty = &st
 	return m
+}
+
+// defaultStyles is the full look, for a list that was given none.
+var defaultStyles = theme.Theme{}.Styles()
+
+func (m Model) styles() theme.Styles {
+	if m.sty == nil {
+		return defaultStyles
+	}
+	return *m.sty
 }
 
 // Failed reports that the last page failed to load (so the list may be empty
@@ -209,6 +220,9 @@ func (m Model) page(p PageMsg) (Model, tea.Cmd) {
 	}
 	if p.err != nil {
 		m.failed = true
+		if executor.Classify(p.err) != executor.FaultNone {
+			return m, nil // a timeout or a lost connection: the root model's fault loop says so
+		}
 		return m, notify(msg.ScanFailed(p.err))
 	}
 	m.failed = false
