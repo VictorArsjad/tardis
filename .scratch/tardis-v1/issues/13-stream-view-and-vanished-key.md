@@ -4,9 +4,9 @@
 
 **Blocked by:** 10 (String value view and formats)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `XLEN` first, then `XRANGE` (oldest first) or `XREVRANGE` (newest first) with `COUNT`, paged with `m` (VIEW-8, AC-8).
-- [ ] No edit shortcuts appear for streams in the hint bar or help.
-- [ ] A key that is gone on the next read shows a flash warning and pops back to the keys list (VIEW-12).
-- [ ] `make check` passes.
+- [x] `XLEN` first, then `XRANGE` (oldest first) or `XREVRANGE` (newest first) with `COUNT`, paged with `m` (VIEW-8, AC-8).
+- [x] No edit shortcuts appear for streams in the hint bar or help.
+- [x] A key that is gone on the next read shows a flash warning and pops back to the keys list (VIEW-12).
+- [x] `make check` passes.
