@@ -146,7 +146,7 @@ var conservative = map[string]string{
 // command; before it the name is missing on the server and that is fine.
 var since = map[string]int{
 	"blmove": 602, "failover": 602, "reset": 602,
-	"quit": 700, // Redis 6.x does not list QUIT in COMMAND (it is handled before the command table); 7.0 does
+	"quit":    700, // Redis 6.x does not list QUIT in COMMAND (it is handled before the command table); 7.0 does
 	"eval_ro": 700, "evalsha_ro": 700, "fcall": 700, "fcall_ro": 700, "function": 700, "sort_ro": 700, "lcs": 700,
 	"blmpop": 700, "bzmpop": 700, "ssubscribe": 700, "sunsubscribe": 700, "waitaof": 702,
 }
