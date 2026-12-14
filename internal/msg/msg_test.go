@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/msg"
 	"github.com/VictorArsjad/tardis/internal/value"
@@ -61,6 +62,12 @@ func TestMessagesCarryTheirLevelAndText(t *testing.T) {
 		{msg.CopyTooLong(9), flash.Warn, "command too long to copy (9 bytes)"},
 		{msg.Copied(), flash.Info, "copied"},
 		{msg.RefreshFailed(err), flash.Warn, "NOPERM"},
+		{msg.TimedOut("scan 0 MATCH *", 5*time.Second), flash.Error, "SCAN timed out after 5s"},
+		{msg.TimedOut("", 5*time.Second), flash.Error, "command timed out after 5s"},
+		{msg.ConnectionLost(), flash.Error, "connection lost, retrying…"},
+		{msg.WriteUncertain("unlink k", executor.FaultTimeout), flash.Error, "UNLINK may not have applied (timed out)"},
+		{msg.WriteUncertain("set k v", executor.FaultNetwork), flash.Error, "SET may not have applied (connection lost)"},
+		{msg.Reconnected(), flash.Info, "reconnected"},
 		{msg.BadTTL(), flash.Error, "TTL must be whole seconds, 1 or more"},
 		{msg.RenameEmpty(), flash.Error, "new name is empty"},
 		{msg.RenameSame(), flash.Error, "new name is the same as the old one"},

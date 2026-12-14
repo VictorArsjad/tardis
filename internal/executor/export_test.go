@@ -13,3 +13,6 @@ func (r *Redis) Retired() int {
 	defer r.clientMu.Unlock()
 	return len(r.retired)
 }
+
+// SetTimeout shortens the call timeout, so a test can watch one expire.
+func (r *Redis) SetTimeout(d time.Duration) { r.timeout = d }

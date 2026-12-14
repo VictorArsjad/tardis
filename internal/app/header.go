@@ -64,6 +64,16 @@ func (m Model) nextRefresh() tea.Cmd {
 // only way in: the messages come from package msg, which fixes their level.
 func (m Model) Show(f flash.Message) (Model, tea.Cmd) { return m.push(f.Level, f.Text) }
 
+// showFailure flashes what make says about err, unless err is a timeout or a
+// lost connection: the fault loop (syncFaults) already says that, once, from
+// the executor's record. The decision is on the error, never on flash text.
+func (m Model) showFailure(err error, make func(error) flash.Message) (Model, tea.Cmd) {
+	if executor.Classify(err) != executor.FaultNone {
+		return m, nil
+	}
+	return m.Show(make(err))
+}
+
 // push returns the model with a message queued for the frame's top border
 // (HELP-5). The command is the repaint tick, and only when the queue was empty:
 // while it is not, a tick chain is already running and re-arms itself on
@@ -90,7 +100,7 @@ func (m Model) flashRepaint() tea.Cmd {
 func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
 	switch ev := in.(type) {
 	case refreshTickMsg:
-		if m.dialogOpen() {
+		if m.dialogOpen() || m.link.lost { // while lost the retry probe is the only traffic
 			return m, m.nextRefresh(), true
 		}
 		// The next tick is armed here and nowhere else, so the one chain is
@@ -107,7 +117,7 @@ func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
 		var cmds []tea.Cmd
 		if err != nil {
 			var c tea.Cmd
-			m, c = m.Show(msg.RefreshFailed(err))
+			m, c = m.showFailure(err, msg.RefreshFailed)
 			cmds = append(cmds, c)
 		}
 		return m, tea.Batch(cmds...), true
@@ -119,18 +129,34 @@ func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
 	}
 }
 
-var (
-	staleStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
+// flashStyle is how a flash is drawn: its style and its icon.
+type flashStyle struct {
+	style lipgloss.Style
+	icon  string
+}
 
-	flashLooks = map[flash.Level]struct {
-		style lipgloss.Style
-		icon  string
-	}{
-		flash.Info:  {lipgloss.NewStyle().Foreground(lipgloss.Color("42")), "ℹ"},
-		flash.Warn:  {lipgloss.NewStyle().Foreground(lipgloss.Color("11")), "⚠"},
-		flash.Error: {lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9")), "✗"},
+// flashIcons are the flash icons by level, Unicode and ASCII.
+var flashIcons = map[flash.Level][2]string{
+	flash.Info:  {"ℹ", "i"},
+	flash.Warn:  {"⚠", "!"},
+	flash.Error: {"✗", "x"},
+}
+
+// flashLook is how a flash of level l is drawn.
+func (m Model) flashLook(l flash.Level) flashStyle {
+	icon := flashIcons[l][0]
+	if m.opts.Theme.ASCII {
+		icon = flashIcons[l][1]
 	}
-)
+	st := m.sty.FlashInfo
+	switch l {
+	case flash.Warn:
+		st = m.sty.FlashWarn
+	case flash.Error:
+		st = m.sty.FlashError
+	}
+	return flashStyle{st, icon}
+}
 
 const (
 	// fullHeaderRows is the screen height from which the header has its full layout.
@@ -148,7 +174,7 @@ const (
 func (m Model) headerView() string {
 	var mark string
 	if m.hdr.state.Stale {
-		mark = staleStyle.Render("(stale)")
+		mark = m.sty.Stale.Render("(stale)")
 	}
 	if m.h < fullHeaderRows {
 		// Fallback: one line on a short terminal. Until ticket 24 (minimal
@@ -157,7 +183,7 @@ func (m Model) headerView() string {
 		if mark != "" {
 			mark = " " + mark
 		}
-		line := headerStyle.Render(m.hdr.state.View(m.opts.Addr, m.db))
+		line := m.sty.Header.Render(m.hdr.state.View(m.opts.Addr, m.db))
 		return ansi.Truncate(line, max(m.w-ansi.StringWidth(mark), 0), "…") + mark
 	}
 	budget := m.w // columns for the left block
@@ -167,7 +193,7 @@ func (m Model) headerView() string {
 	left := m.hdr.state.Rows(m.opts.Addr, m.db, budget)
 	for i, row := range left {
 		// Rows cannot cut its second column; this holds on a very narrow screen.
-		left[i] = headerStyle.Render(ansi.Truncate(row, budget, "…"))
+		left[i] = m.sty.Header.Render(ansi.Truncate(row, budget, "…"))
 	}
 	right := make([]string, len(left))
 	right[len(right)-1] = mark

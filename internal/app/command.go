@@ -107,7 +107,7 @@ func (m Model) selectDB(args []string) (Model, tea.Cmd) {
 func (m Model) selected(rep selectedMsg) (Model, tea.Cmd) {
 	m.selecting = false
 	if rep.err != nil {
-		return m.Show(msg.SelectFailed(rep.err))
+		return m.showFailure(rep.err, msg.SelectFailed)
 	}
 	m.db = rep.db
 	m.nav = newNav() // the open key belongs to the old database

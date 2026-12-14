@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
@@ -14,6 +13,7 @@ import (
 	"github.com/VictorArsjad/tardis/internal/layout"
 	"github.com/VictorArsjad/tardis/internal/msg"
 	"github.com/VictorArsjad/tardis/internal/overlay"
+	"github.com/VictorArsjad/tardis/internal/theme"
 )
 
 // The command log (CMD-2..6) is an overlay over the current view. It keeps no
@@ -28,8 +28,6 @@ const (
 	logFixed                                       = logTimeW + logStW + logItemsW + logLatW + logAutoW + logGaps
 	logMinCmdW                                     = 8
 )
-
-var logSelStyle = lipgloss.NewStyle().Reverse(true)
 
 // maxCopyBytes caps what `y` puts in an OSC52 sequence: terminals refuse
 // payloads over about 100,000 bytes of base64, which is 74,000 bytes of command.
@@ -147,19 +145,20 @@ func (logContent) Rebuild(m Model) overlay.Box {
 	v := m.logRows()
 	row := v.row(m.lg.sel)
 	inner := max(m.w-6, 1) // the box's border, padding and a margin on both sides
-	cmdW := max(inner-logFixed, logMinCmdW)
+	stW := logStWidth(m.opts.Theme)
+	cmdW := max(inner-logFixed-(stW-logStW), logMinCmdW)
 	title := "Command log (session)"
 	if m.lg.hideAuto {
-		title += " · auto hidden"
+		title += m.opts.Theme.Text(" · auto hidden")
 	}
-	head := layout.Fit(logCols("TIME", "COMMAND", "ST", "ITEMS", "LATENCY", "", cmdW), inner)
+	head := layout.Fit(logCols("TIME", "COMMAND", "ST", "ITEMS", "LATENCY", "", cmdW, stW), inner)
 	at := func(k int) string {
 		if len(v.shown) == 0 {
 			return msg.NoCommands
 		}
-		line := layout.Fit(logLine(v.rec(k), cmdW), inner)
+		line := layout.Fit(logLine(v.rec(k), cmdW, m.opts.Theme), inner)
 		if k == row {
-			line = logSelStyle.Render(line)
+			line = m.sty.Sel.Render(line)
 		}
 		return line
 	}
@@ -167,18 +166,26 @@ func (logContent) Rebuild(m Model) overlay.Box {
 		WithHead(head).WithRows(max(len(v.shown), 1), at).Keep(max(row, 0))
 }
 
+// logStWidth is the ST column: "ok" and "ERR" are wider than ✓ and ✗.
+func logStWidth(th theme.Theme) int {
+	if th.ASCII {
+		return 3
+	}
+	return logStW
+}
+
 // logCols lays out one row's columns.
-func logCols(tm, cmd, st, items, lat, auto string, cmdW int) string {
-	return layout.Fit(tm, logTimeW) + "  " + layout.Fit(cmd, cmdW) + "  " + layout.Fit(st, logStW) + "  " +
+func logCols(tm, cmd, st, items, lat, auto string, cmdW, stW int) string {
+	return layout.Fit(tm, logTimeW) + "  " + layout.Fit(cmd, cmdW) + "  " + layout.Fit(st, stW) + "  " +
 		layout.Fit(items, logItemsW) + "  " + layout.Fit(lat, logLatW) + "  " + auto
 }
 
 // logLine is one record as a row: time, command (as the display shortens it,
 // made safe to draw), ✓/✗, items, latency or "refused", and the auto mark.
-func logLine(r executor.Record, cmdW int) string {
-	st, items, lat, auto := "✓", "-", msg.Latency(r.Latency), ""
+func logLine(r executor.Record, cmdW int, th theme.Theme) string {
+	st, items, lat, auto := th.Text("✓"), "-", msg.Latency(r.Latency), ""
 	if !r.OK() {
-		st = "✗"
+		st = th.Text("✗")
 	}
 	if r.OK() && r.Items > 0 {
 		items = strconv.Itoa(r.Items)
@@ -189,5 +196,5 @@ func logLine(r executor.Record, cmdW int) string {
 	if r.Auto {
 		auto = msg.Auto
 	}
-	return logCols(r.Time.Format("15:04:05"), layout.EscapeName(r.Display()), st, items, lat, auto, cmdW)
+	return logCols(r.Time.Format("15:04:05"), layout.EscapeName(r.Display()), st, items, lat, auto, cmdW, logStWidth(th))
 }

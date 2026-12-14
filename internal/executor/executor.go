@@ -55,6 +55,7 @@ type Record struct {
 	args   []string // password redacted, arguments whole: Full and Display derive from it
 	status Status
 	err    string
+	fault  Fault // what the failure means for the UI (Classify)
 	// Seq numbers the records of one executor 1, 2, 3, ...: it only grows and
 	// stays with the record when the ring drops the older ones, so a screen can
 	// find its selected record again.
@@ -81,6 +82,10 @@ func (r Record) Sent() bool { return r.status != StatusRefused }
 
 // Refused reports that tardis refused to send the command (Refuse).
 func (r Record) Refused() bool { return r.status == StatusRefused }
+
+// Fault is what a failed call means for the UI: a timeout or a network error
+// (FaultNone for success and for an error Redis replied with).
+func (r Record) Fault() Fault { return r.fault }
 
 // Err is Redis's error text, or for a refused command the reason; empty when OK.
 func (r Record) Err() string { return r.err }
@@ -162,6 +167,11 @@ type Executor interface {
 	Refuse(c Cmd, reason string) Record
 	// LastUser is the newest record that is not Auto: the command bar shows it.
 	LastUser() (Record, bool)
+	// FaultsSince is the records newer than seq (Record.Seq) whose Fault is not
+	// FaultNone, oldest first: the UI reads it after every message to flash a
+	// timeout and to notice a lost connection (NFR-15, NFR-17). It keeps the
+	// most recent few only.
+	FaultsSince(seq uint64) []Record
 }
 
 // recorder is shared by every implementation so they record identically.
@@ -174,7 +184,21 @@ type recorder struct {
 	user   Record // newest non-Auto record
 	hasUsr bool
 	seq    uint64
+	faults []Record         // the newest maxFaults records with a Fault
 	now    func() time.Time // nil: time.Now; tests stamp records with their own
+}
+
+// FaultsSince returns the fault records newer than seq.
+func (r *recorder) FaultsSince(seq uint64) []Record {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []Record
+	for _, f := range r.faults {
+		if f.Seq > seq {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // LastUser returns the newest record whose command the user caused.
@@ -228,6 +252,7 @@ func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) R
 	}
 	if rep.Err != nil {
 		rec.status, rec.err = StatusError, mask(rep.Err.Error(), secret)
+		rec.fault = Classify(rep.Err)
 	}
 	return Result{Reply: rep, Record: r.store(rec)}
 }
@@ -268,6 +293,12 @@ func (r *recorder) store(rec Record) Record {
 	rec.Seq = r.seq
 	if !rec.Auto {
 		r.user, r.hasUsr = rec, true
+	}
+	if rec.fault != FaultNone {
+		r.faults = append(r.faults, rec)
+		if len(r.faults) > maxFaults {
+			r.faults = r.faults[len(r.faults)-maxFaults:]
+		}
 	}
 	if len(r.recs) < HistoryCap {
 		r.recs = append(r.recs, rec)

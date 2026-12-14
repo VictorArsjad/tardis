@@ -223,7 +223,14 @@ func (m Model) wrote(w wroteMsg) (Model, tea.Cmd) {
 	if failed < 0 {
 		return w.done(m, w.results)
 	}
-	m, fl := m.Show(msg.WriteFailed(w.results[failed].Err))
+	var fl tea.Cmd
+	if res := w.results[failed]; executor.Classify(res.Err) != executor.FaultNone {
+		// Not suppressed: after a timeout or a dropped connection nobody knows
+		// whether Redis ran the write.
+		m, fl = m.Show(msg.WriteUncertain(res.Record.Display(), executor.Classify(res.Err)))
+	} else {
+		m, fl = m.Show(msg.WriteFailed(res.Err))
+	}
 	if !slices.ContainsFunc(w.results, func(r executor.Result) bool { return r.Err == nil }) {
 		return m, fl
 	}

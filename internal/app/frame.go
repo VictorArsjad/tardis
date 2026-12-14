@@ -3,7 +3,6 @@ package app
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/layout"
@@ -22,8 +21,6 @@ const (
 	// flash keeps when the value title is long, so the flash never vanishes.
 	flashReserve = 12
 )
-
-var borderFG = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 
 type paneMode int
 
@@ -99,8 +96,8 @@ func (m Model) topBorder(lay screenLayout) string {
 	var scanning, flashed []string
 	flashW := 0
 	if f, ok := m.hdr.flash.Front(); ok {
-		look := flashLooks[f.Level]
-		text := look.style.Render(look.icon + " " + f.Text)
+		look := m.flashLook(f.Level)
+		text := look.style.Render(look.icon + " " + m.opts.Theme.Text(f.Text))
 		flashed, flashW = []string{text}, ansi.StringWidth(text)
 	}
 	if m.keys.Scanning() {
@@ -113,7 +110,7 @@ func (m Model) topBorder(lay screenLayout) string {
 		if flashW > 0 { // room for "─ title ─" and "─ flash ─" is 8 cells of chrome
 			title = ansi.Truncate(title, max(1, lay.valueW-8-min(flashW, flashReserve)), "…")
 		}
-		return layout.SplitTopBorder(m.w, lay.keysW, borderFG.Render, keysTitles, append([]string{title}, flashed...))
+		return layout.SplitTopBorder(m.w, lay.keysW, m.sty.Border.Render, keysTitles, append([]string{title}, flashed...))
 	case lay.focus == focusValue:
 		// The value title is the long one (type, size, TTL, format): cut it so
 		// the flash keeps its room, up to half the screen.
@@ -121,14 +118,14 @@ func (m Model) topBorder(lay screenLayout) string {
 		if flashW > 0 {
 			title = ansi.Truncate(title, max(1, m.w-10-min(flashW, m.w/2)), "…")
 		}
-		return layout.TopBorder(m.w, borderFG.Render, append(append([]string{title}, scanning...), flashed...)...)
+		return layout.TopBorder(m.w, m.sty.Border.Render, append(append([]string{title}, scanning...), flashed...)...)
 	}
-	return layout.TopBorder(m.w, borderFG.Render, append(keysTitles, flashed...)...)
+	return layout.TopBorder(m.w, m.sty.Border.Render, append(keysTitles, flashed...)...)
 }
 
 // frame is the screen lines of the frame for lay: top border, body, bottom border.
 func (m Model) frame(lay screenLayout) string {
-	side, divider := "", borderFG.Render("│")
+	side, divider := "", m.sty.Border.Render("│")
 	if lay.bordered {
 		side = divider
 	}
@@ -158,5 +155,5 @@ func (m Model) frame(lay screenLayout) string {
 	if lay.mode == modeSplit {
 		bottom = "╰" + strings.Repeat("─", lay.keysW) + "┴" + strings.Repeat("─", lay.valueW) + "╯"
 	}
-	return strings.Join(append(append([]string{m.topBorder(lay)}, rows...), borderFG.Render(bottom)), "\n")
+	return strings.Join(append(append([]string{m.topBorder(lay)}, rows...), m.sty.Border.Render(bottom)), "\n")
 }

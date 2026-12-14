@@ -17,6 +17,7 @@ import (
 	"github.com/VictorArsjad/tardis/internal/connection"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/msg"
+	"github.com/VictorArsjad/tardis/internal/theme"
 	"github.com/VictorArsjad/tardis/internal/version"
 )
 
@@ -66,10 +67,10 @@ func run(args []string, env map[string]string, stdout, stderr io.Writer,
 	return 0
 }
 
-// uiOptions are the session facts the UI gets. NO_COLOR is read here, once;
-// an empty value counts as unset (no-color.org).
+// uiOptions are the session facts the UI gets. The theme (colour, ASCII) is
+// decided here, once, from the environment (theme.Detect).
 func uiOptions(addr string, db int, env map[string]string) app.Options {
-	return app.Options{Addr: addr, DB: db, NoColor: env["NO_COLOR"] != ""}
+	return app.Options{Addr: addr, DB: db, Theme: theme.Detect(env)}
 }
 
 func startUI(ex executor.Executor, opts app.Options) error {
