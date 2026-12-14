@@ -116,9 +116,9 @@ func Thousands(n int64) string {
 }
 
 // RawBusy is flashed when a guarded command's dialog is ready but another
-// prompt or overlay has the screen: nothing was sent.
+// prompt or overlay has the screen: nothing was sent. Short, as the border cuts it.
 func RawBusy(cmd string) flash.Message {
-	return warn("not run: the screen was busy when " + layout.EscapeName(cmd) + " was ready to confirm")
+	return warn("not run: screen busy: " + layout.EscapeName(cmd))
 }
 
 // RawSizeFailed heads the pane's line for a size check that failed.
@@ -140,3 +140,15 @@ const (
 	RawPending     = "XPENDING with a range needs a COUNT of at most 1,000"
 	RawBoundedMore = "bounded view: more elements exist than were read"
 )
+
+// RawScanRepeated follows the `→` command of a scan that was repeated to cursor 0.
+const RawScanRepeated = "  (repeated to cursor 0)"
+
+// TooBigTogether says how big several keys are, read together.
+func TooBigTogether(names []string, n int64, unit string) string {
+	esc := make([]string, len(names))
+	for i, k := range names {
+		esc[i] = layout.EscapeName(k)
+	}
+	return strings.Join(esc, ", ") + " have " + Thousands(n) + " " + unit + " together."
+}

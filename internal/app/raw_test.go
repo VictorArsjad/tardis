@@ -170,8 +170,7 @@ func TestCMD1_BarShowsTheRawCommandsResult(t *testing.T) {
 func TestRAW5_RefusedCommandSendsNothingAndShowsWhy(t *testing.T) {
 	m, f := startKeys(t, &db{Names: numbered(1)})
 	n := len(f.Records())
-	lines := []string{"KEYS *", "FLUSHDB", "CONFIG SET maxmemory 1", "BLPOP l 0"}
-	for _, line := range lines[:1] {
+	for _, line := range []string{"KEYS *"} {
 		m = rawRun(t, m, line)
 		out := screen(m)
 		flat := strings.Join(strings.Fields(strings.NewReplacer("│", " ", "┌", " ", "┐", " ").Replace(out)), " ")

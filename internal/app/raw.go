@@ -59,6 +59,9 @@ type rawState struct {
 	// (RAW-8), by lower-case name. It is replaced, never changed in place,
 	// so a copy of the model keeps the table it had.
 	info map[string]guard.Info
+	// gen counts the `:db` switches: a reply for a command typed before one
+	// is dropped, even when the database number is the same again.
+	gen int
 }
 
 // rawRepliedMsg is a sent raw command's result. typed is the command as the
@@ -66,6 +69,12 @@ type rawState struct {
 type rawRepliedMsg struct {
 	res   executor.Result
 	typed []string
+	// shown, when not nil, is the command the `→` line names instead of the
+	// record's (a scan repeated to cursor 0 names its first call); repeated
+	// says it was repeated, and more that it was cut before cursor 0.
+	shown    []string
+	repeated bool
+	more     bool
 }
 
 // namesMsg is the COMMAND DOCS reply.
@@ -83,7 +92,7 @@ func (m Model) runRaw(line string) (Model, tea.Cmd) {
 	if executor.Redacts(args) {
 		m.cmd = m.cmd.Forget() // the log shows ***; ↑ must not show the password
 	}
-	return m.rawClassify(rawPlan{db: m.db, typed: args}, false)
+	return m.rawClassify(rawPlan{gen: m.raw.gen, typed: args}, false)
 }
 
 // rawRefused shows a refusal in the pane: the record of the refusal, the reason,
@@ -129,6 +138,16 @@ func (m Model) rawReplied(rep rawRepliedMsg) (Model, tea.Cmd) {
 	body := r.Lines
 	if r.Truncated {
 		body = append(slices.Clone(body), msg.RawTruncated)
+	}
+	if rep.more {
+		body = append(slices.Clone(body), msg.RawBoundedMore)
+	}
+	if rep.shown != nil {
+		arrow := msg.RawRewritten + clipEcho(executor.Quote(rep.shown))
+		if rep.repeated {
+			arrow += msg.RawScanRepeated
+		}
+		return m.addLines([]string{msg.RawPrompt + clipEcho(executor.Quote(rep.typed)), arrow}, body, false), nil
 	}
 	return m.addExchange(rep.res.Record, rep.typed, body, false), nil
 }

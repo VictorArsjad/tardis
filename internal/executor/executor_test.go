@@ -492,3 +492,13 @@ func (r *recordingTB) runCleanups() {
 		f()
 	}
 }
+
+func TestNFR12_RedactArgsMasksCredentialsForDisplay(t *testing.T) {
+	got := executor.RedactArgs([]string{"MIGRATE", "h", "6379", "k", "0", "1000", "AUTH", "hunter2"})
+	if got[len(got)-1] != "***" || got[0] != "MIGRATE" {
+		t.Errorf("RedactArgs = %v", got)
+	}
+	if plain := executor.RedactArgs([]string{"SET", "k", "v"}); plain[2] != "v" {
+		t.Errorf("a plain command changed: %v", plain)
+	}
+}

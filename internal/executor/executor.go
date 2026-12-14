@@ -434,3 +434,13 @@ func redact(args []any, secret string) []string {
 	}
 	return parts
 }
+
+// RedactArgs is args with every credential argument hidden (see redact), for a
+// dialog that shows a command before it is sent. The command sent is not changed.
+func RedactArgs(args []string) []string {
+	in := make([]any, len(args))
+	for i, a := range args {
+		in[i] = a
+	}
+	return redact(in, "")
+}

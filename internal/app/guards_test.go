@@ -375,21 +375,32 @@ func TestVIEW2_RangesAreBoundedAndCheckedBeforeTheyAreSent(t *testing.T) {
 
 func TestRAW8_CommandInfoDecidesWhatIsAWriteAndIsAskedOncePerName(t *testing.T) {
 	m, f := startGuard(t, &db{Names: numbered(1)}, false)
-	f.Script("COMMAND", cmdInfoReply("lpush", "write", "denyoom", "fast"), 0)
-	f.Script("LPUSH", executor.Reply{Value: int64(1)}, 0)
+	f.Script("COMMAND", cmdInfoReply("newwrite", "write", "denyoom", "fast"), 0)
+	f.Script("NEWWRITE", executor.Reply{Value: int64(1)}, 0)
 	n := len(f.Records())
-	m = rawRun(t, m, "LPUSH l a")
-	if !strings.Contains(flat(m), "LPUSH l a ? [y/N]") {
+	m = rawRun(t, m, "NEWWRITE l a")
+	if !strings.Contains(flat(m), "NEWWRITE l a ? [y/N]") {
 		t.Fatalf("a write is confirmed:\n%s", screen(m))
 	}
 	m = press(t, m, "y")
-	m = rawRun(t, m, "LPUSH l b")
+	m = rawRun(t, m, "NEWWRITE l b")
 	press(t, m, "y")
-	if got := userSent(f, n); !slices.Equal(got, []string{"LPUSH l a", "LPUSH l b"}) {
+	if got := userSent(f, n); !slices.Equal(got, []string{"NEWWRITE l a", "NEWWRITE l b"}) {
 		t.Errorf("sent = %v", got)
 	}
-	if c := commandInfoCalls(f, "lpush"); c != 1 {
-		t.Errorf("COMMAND INFO lpush was sent %d times", c)
+	if c := commandInfoCalls(f, "newwrite"); c != 1 {
+		t.Errorf("COMMAND INFO newwrite was sent %d times", c)
+	}
+}
+
+// A command the built-in list knows as a write needs no lookup: the server may
+// promote a command to a write but never demote one.
+func TestRAW8_AKnownWriteIsNotLookedUpAndAFlagCannotDemoteIt(t *testing.T) {
+	m, f := startGuard(t, &db{Names: numbered(1)}, false)
+	f.Script("COMMAND", cmdInfoReply("lpush", "readonly"), 0) // a lying proxy
+	m = rawRun(t, m, "LPUSH l a")
+	if !strings.Contains(flat(m), "LPUSH l a ? [y/N]") || commandInfoCalls(f, "lpush") != 0 {
+		t.Errorf("LPUSH (lookups %d):\n%s", commandInfoCalls(f, "lpush"), screen(m))
 	}
 }
 
@@ -422,8 +433,8 @@ func TestRAW8_WithoutCommandInfoTheBuiltInListAndUnknownCommandsAreWrites(t *tes
 	if !strings.Contains(flat(m), "NEWTHING a b ? [y/N]") {
 		t.Errorf("an unknown command is a write:\n%s", screen(m))
 	}
-	if commandInfoCalls(f, "ttl") != 1 || commandInfoCalls(f, "set") != 1 {
-		t.Errorf("the lookups are made once per name")
+	if commandInfoCalls(f, "ttl") != 1 || commandInfoCalls(f, "set") != 0 || commandInfoCalls(f, "newthing") != 1 {
+		t.Errorf("one lookup per name the list does not know as a write: ttl %d set %d newthing %d", commandInfoCalls(f, "ttl"), commandInfoCalls(f, "set"), commandInfoCalls(f, "newthing"))
 	}
 }
 
@@ -451,16 +462,17 @@ func TestRAW6_ARedisErrorOfAConfirmedWriteShowsInThePane(t *testing.T) {
 
 func TestRAW6_ADialogOpenedByTheLookupIgnoresYForTheGracePeriod(t *testing.T) {
 	m, f, c := startKeysClock(t, &db{Names: numbered(1)})
-	f.Script("SET", executor.Reply{Value: "OK"}, 0)
+	f.Script("NEWWRITE", executor.Reply{Value: "OK"}, 0)
+	f.Script("COMMAND", cmdInfoReply("newwrite", "write"), 0)
 	n := len(f.Records())
-	m = rawRun(t, m, "SET k v")
+	m = rawRun(t, m, "NEWWRITE k v")
 	m = press(t, m, "y") // typed for something else, before the dialog could be read
-	if got := userSent(f, n); len(got) != 0 || !strings.Contains(flat(m), "SET k v ?") {
+	if got := userSent(f, n); len(got) != 0 || !strings.Contains(flat(m), "NEWWRITE k v ?") {
 		t.Fatalf("y inside the grace period: sent %v\n%s", got, screen(m))
 	}
 	c.now = c.now.Add(400 * time.Millisecond)
 	press(t, m, "y")
-	if got := userSent(f, n); !slices.Equal(got, []string{"SET k v"}) {
+	if got := userSent(f, n); !slices.Equal(got, []string{"NEWWRITE k v"}) {
 		t.Errorf("sent = %v", got)
 	}
 }

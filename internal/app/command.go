@@ -110,6 +110,7 @@ func (m Model) selected(rep selectedMsg) (Model, tea.Cmd) {
 		return m.showFailure(rep.err, msg.SelectFailed)
 	}
 	m.db = rep.db
+	m.raw.gen++      // commands typed before this switch are not meant for this database
 	m.nav = newNav() // the open key belongs to the old database
 	m = m.closeValue()
 	var load tea.Cmd

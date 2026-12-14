@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -24,13 +25,15 @@ import (
 //	   │ └─NeedInfo ──▶ rawInfoMsg ──▶ classify again
 //
 // guard.Classify is the only place that knows which command takes which step;
-// this file only runs them. A step's reply carries the plan, so a reply that
-// comes after a `:db` is dropped (the command was meant for another database).
+// this file only runs them. A step's reply carries the plan, and the plan the
+// generation of the session's `:db` switches, so a reply that comes after one
+// is dropped: the command was meant for the database it was typed in, and a
+// switch away and back is still a switch.
 
 // rawPlan is a raw command on its way: what the user typed, and the database it
 // was typed in.
 type rawPlan struct {
-	db    int
+	gen   int
 	typed []string
 }
 
@@ -75,7 +78,9 @@ func (m Model) rawClassify(p rawPlan, late bool) (Model, tea.Cmd) {
 		}
 		return m.rawDialog(c, p, late)
 	case guard.TypeBack:
-		c := typeBackContent{cmd: executor.Cmd{Args: toAny(v.Args), Confirmed: true}, want: v.TypeBack, db: m.db}
+		// Not Confirmed yet: only the Enter that matches the typed text makes it so.
+		c := typeBackContent{cmd: executor.Cmd{Args: toAny(v.Args)}, want: v.TypeBack, db: m.db}
+		c.notBefore = m.opts.Clock.Now().Add(replyGrace)
 		return m.rawDialog(c, p, late)
 	}
 	return m, sendRaw(m.exec, v.Args, typed)
@@ -89,11 +94,7 @@ func (m Model) rawDialog(c overlayContent, p rawPlan, late bool) (Model, tea.Cmd
 		if m.cmd.Active() || m.flt.Active() || m.ask.Active() || m.over != nil && !isRawPane(m.over) {
 			return m.Show(msg.RawBusy(strings.Join(p.typed, " ")))
 		}
-		switch d := c.(type) {
-		case confirmContent:
-			d.notBefore = m.opts.Clock.Now().Add(replyGrace)
-			c = d
-		case typeBackContent:
+		if d, ok := c.(confirmContent); ok {
 			d.notBefore = m.opts.Clock.Now().Add(replyGrace)
 			c = d
 		}
@@ -131,17 +132,21 @@ func (m Model) rawInfoRead(rep rawInfoMsg) (Model, tea.Cmd) {
 	}
 	info[rep.name] = in
 	m.raw.info = info
-	if rep.plan.db != m.db {
+	if rep.plan.gen != m.raw.gen {
 		return m, nil
 	}
 	return m.rawClassify(rep.plan, true)
 }
 
-// sizeCheck measures the value a read would return, in one round trip.
+// sizeCheck measures the value a read would return, in one round trip: the
+// size commands, then EXISTS when the check has one.
 func sizeCheck(exec executor.Executor, p rawPlan, v guard.Verdict) tea.Cmd {
-	cmds := make([]executor.Cmd, len(v.Check.Cmds))
-	for i, c := range v.Check.Cmds {
-		cmds[i] = executor.Cmd{Args: toAny(c), Auto: true}
+	var cmds []executor.Cmd
+	for _, c := range v.Check.Cmds {
+		cmds = append(cmds, executor.Cmd{Args: toAny(c), Auto: true})
+	}
+	if v.Check.Exists != nil {
+		cmds = append(cmds, executor.Cmd{Args: toAny(v.Check.Exists), Auto: true})
 	}
 	return func() tea.Msg {
 		return rawSizedMsg{plan: p, v: v, res: exec.Pipeline(context.Background(), cmds)}
@@ -149,30 +154,117 @@ func sizeCheck(exec executor.Executor, p rawPlan, v guard.Verdict) tea.Cmd {
 }
 
 // rawSized acts on the size: a small value is read (in its bounded form), a big
-// one gets the dialog, a failed check shows the error and sends nothing.
+// one gets the dialog, a missing key is (nil), a failed check shows the error
+// and sends nothing.
 func (m Model) rawSized(rep rawSizedMsg) (Model, tea.Cmd) {
-	if rep.plan.db != m.db {
+	if rep.plan.gen != m.raw.gen {
 		return m, nil
 	}
+	c := rep.v.Check
+	fail := func(r executor.Result) (Model, tea.Cmd) {
+		e := raw.RenderError(r.Record.Err())
+		body := append([]string{msg.RawSizeFailed}, e.Lines...)
+		return m.addLines([]string{msg.RawPrompt + clipEcho(executor.Quote(rep.plan.typed))}, body, false), nil
+	}
 	var total int64
-	for _, r := range rep.res {
+	for _, r := range rep.res[:len(c.Cmds)] {
 		n, err := sizeOf(r)
 		if err != nil {
-			r := raw.RenderError(r.Record.Err())
-			body := append([]string{msg.RawSizeFailed}, r.Lines...)
-			return m.addLines([]string{msg.RawPrompt + clipEcho(executor.Quote(rep.plan.typed))}, body, false), nil
+			return fail(r)
 		}
 		total += n
 	}
-	c := rep.v.Check
-	if total <= c.Limit {
-		var typed []string
-		if rep.v.Changed {
-			typed = rep.plan.typed
+	if c.Exists != nil {
+		r := rep.res[len(c.Cmds)]
+		n, err := sizeOf(r)
+		if err != nil {
+			return fail(r)
 		}
-		return m, sendRaw(m.exec, rep.v.Args, typed)
+		if n == 0 { // the key is gone: what GET answers, without a read
+			return m.addLines([]string{msg.RawPrompt + clipEcho(executor.Quote(rep.plan.typed))}, []string{msg.RawNil}, false), nil
+		}
 	}
-	return m.rawLarge(largeReadContent{key: c.Key, field: c.Field, n: total, unit: c.Unit}, rep.plan)
+	if total > c.Limit {
+		return m.rawLarge(largeReadContent{key: c.Key, keys: c.Keys, field: c.Field, n: total, unit: c.Unit}, rep.plan)
+	}
+	var typed []string
+	if rep.v.Changed {
+		typed = rep.plan.typed
+	}
+	switch {
+	case rep.v.After == guard.ConfirmWrite:
+		d := confirmContent{cmds: []executor.Cmd{{Args: toAny(rep.v.Args)}}, raw: true, typed: typed}
+		return m.rawDialog(d, rep.plan, true)
+	case rep.v.Shape != guard.ShapeRaw:
+		return m, scanAll(m.exec, rep.v, typed)
+	}
+	return m, sendRaw(m.exec, rep.v.Args, typed)
+}
+
+// scanAll reads HSCAN/SSCAN to cursor 0 and shows the elements as the typed
+// command (HGETALL, HKEYS, HVALS, SMEMBERS) would have. The size check said the
+// key had up to pageElems elements; it may have grown, so the loop stops at
+// pageElems elements and says the view is bounded.
+func scanAll(exec executor.Executor, v guard.Verdict, typed []string) tea.Cmd {
+	first := slices.Clone(v.Args)
+	return func() tea.Msg {
+		args := slices.Clone(first)
+		var items []any
+		var last executor.Result
+		var more, repeated bool
+		for {
+			last = exec.Do(context.Background(), executor.Cmd{Args: toAny(args)})
+			cursor, page, ok := scanPage(last.Value)
+			if last.Err != nil || !ok { // the error, or a reply that is not a page, as Redis said it
+				return rawRepliedMsg{res: last, typed: typed, shown: first, repeated: repeated}
+			}
+			items = append(items, page...)
+			if cursor == "0" {
+				break
+			}
+			repeated = true
+			if logicalLen(v.Shape, items) >= pageElems {
+				more = true
+				break
+			}
+			args[2] = cursor
+		}
+		res := executor.Result{Reply: executor.Reply{Value: shaped(v.Shape, items)}, Record: last.Record}
+		return rawRepliedMsg{res: res, typed: typed, shown: first, repeated: repeated, more: more}
+	}
+}
+
+const pageElems = 1000 // the paging threshold (VIEW-2); the guard's own is the same number
+
+// scanPage reads an HSCAN/SSCAN reply: [cursor, [elements...]].
+func scanPage(v any) (cursor string, items []any, ok bool) {
+	l, isList := v.([]any)
+	if !isList || len(l) != 2 {
+		return "", nil, false
+	}
+	c, isStr := l[0].(string)
+	page, isPage := l[1].([]any)
+	return c, page, isStr && isPage
+}
+
+func logicalLen(sh guard.Shape, items []any) int {
+	if sh == guard.ShapeSMembers {
+		return len(items)
+	}
+	return len(items) / 2 // field, value pairs
+}
+
+// shaped is the scan's elements as the typed command's reply.
+func shaped(sh guard.Shape, items []any) []any {
+	var out []any
+	switch sh {
+	case guard.ShapeHKeys, guard.ShapeHVals:
+		for i := int(sh-guard.ShapeHKeys) % 2; i < len(items); i += 2 {
+			out = append(out, items[i])
+		}
+		return out
+	}
+	return items
 }
 
 func (m Model) rawLarge(c largeReadContent, p rawPlan) (Model, tea.Cmd) {

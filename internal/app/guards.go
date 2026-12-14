@@ -67,13 +67,15 @@ func (c typeBackContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.closeOverlay(), nil
 	case "enter":
 		switch {
+		case m.opts.Clock.Now().Before(c.notBefore) || m.writing:
+			return m, nil // too soon after the dialog opened, as for y in the confirm dialog
 		case c.text != c.want:
 			return m.closeOverlay(), nil
-		case m.writing || m.opts.Clock.Now().Before(c.notBefore):
-			return m, nil
 		}
 		m.writing = true
-		send := confirmContent{cmds: []executor.Cmd{c.cmd}, raw: true}
+		cmd := c.cmd
+		cmd.Confirmed = true // the one place a flush gets it: the user typed the name back
+		send := confirmContent{cmds: []executor.Cmd{cmd}, raw: true}
 		return m.closeOverlay(), send.send(m.exec, m.db)
 	case "backspace":
 		if r := []rune(c.text); len(r) > 0 {
@@ -97,6 +99,7 @@ func (c typeBackContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 // threshold: it says how big the value is and offers the paged view.
 type largeReadContent struct {
 	key, field string
+	keys       []string // several keys read together: their names, in order
 	n          int64
 	unit       string
 	notBefore  time.Time
@@ -104,7 +107,11 @@ type largeReadContent struct {
 
 func (c largeReadContent) Rebuild(m Model) overlay.Box {
 	lines := []string{""}
-	lines = append(lines, dialogBody(m, msg.TooBig(c.key, c.field, c.n, c.unit), msg.LargeReadWarning, "", msg.LargeReadAsk)...)
+	size := msg.TooBig(c.key, c.field, c.n, c.unit)
+	if len(c.keys) > 1 {
+		size = msg.TooBigTogether(c.keys, c.n, c.unit)
+	}
+	lines = append(lines, dialogBody(m, size, msg.LargeReadWarning, "", msg.LargeReadAsk)...)
 	lines = append(lines, "")
 	return overlay.New(msg.LargeReadTitle, keymap.FooterLine(keymap.LargeRead, keymap.Ctx{}), lines)
 }

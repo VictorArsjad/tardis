@@ -331,11 +331,11 @@ func TestCONN6_StaleHeaderRefreshIsDroppedAfterDbSwitch(t *testing.T) {
 func TestRAW4_OtherInputIsARawCommand(t *testing.T) {
 	m, f := startKeys(t, &db{Names: numbered(3)})
 	n := len(f.Records())
-	m = press(t, m, ":", "g", "e", "t", " ", "f", "o", "o", "enter")
-	if out := screen(m); !strings.Contains(out, ": get foo") || !strings.Contains(out, "→ GETRANGE foo 0 65535") { // sent in its bounded form (VIEW-2)
+	m = press(t, m, ":", "g", "e", "t", " ", "k", "e", "y", ":", "0", "0", "0", "0", "1", "enter")
+	if out := screen(m); !strings.Contains(out, ": get key:00001") || !strings.Contains(out, "→ GETRANGE key:00001 0 65535") { // sent in its bounded form (VIEW-2)
 		t.Errorf("screen:\n%s", out)
 	}
-	if got := cmdsAfter(f, n); !slices.Equal(got, []string{"STRLEN foo", "GETRANGE foo 0 65535"}) {
+	if got := cmdsAfter(f, n); !slices.Equal(got, []string{"STRLEN key:00001", "EXISTS key:00001", "GETRANGE key:00001 0 65535"}) {
 		t.Errorf("sent %v", got)
 	}
 	if hint, _ := bars(m); strings.Contains(hint, "█") {

@@ -136,6 +136,15 @@ func cmdTextShort(c executor.Cmd, at int) string {
 
 const confirmIndent = "  "
 
+// redactedCmd is c with its credential arguments masked, for display only.
+func redactedCmd(c executor.Cmd) executor.Cmd {
+	args := make([]string, len(c.Args))
+	for i, a := range c.Args {
+		args[i] = fmt.Sprint(a)
+	}
+	return executor.Cmd{Args: toAny(executor.RedactArgs(args))}
+}
+
 // Rebuild is the dialog: the warning, if any, then each command, the last one
 // followed by the question. Long lines wrap so that no part of a command is cut.
 func (c confirmContent) Rebuild(m Model) overlay.Box {
@@ -152,6 +161,9 @@ func (c confirmContent) Rebuild(m Model) overlay.Box {
 		lines = append(lines, "")
 	}
 	for i, cmd := range c.cmds {
+		if c.raw { // what the user typed may carry a credential: show it masked, send it whole
+			cmd = redactedCmd(cmd)
+		}
 		text := cmdText(cmd)
 		if c.abbrevArg > 0 {
 			text = cmdTextShort(cmd, c.abbrevArg)
