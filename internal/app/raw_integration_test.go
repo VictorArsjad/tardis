@@ -129,3 +129,26 @@ func TestRAW2_RealServerTabCompletesWithOrWithoutCommandDocs(t *testing.T) {
 		}
 	}
 }
+
+// realApp dials with RESP2 (the connection protocol): SCAN is a two-element
+// array of the cursor and a nested list, INFO one bulk string.
+func TestRAW3_RealServerScanAndInfoRenderSensiblyOverRESP2(t *testing.T) {
+	a, b := rawKey(t, "scan:a"), rawKey(t, "scan:b")
+	c := rawClient(t, 0)
+	for _, k := range []string{a, b} {
+		if err := c.Set(context.Background(), k, "v", 0).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, _ := realApp(t, 0)
+	m = rawRun(t, m, "SCAN 0 MATCH t18:scan:* COUNT 1000")
+	out := screen(m)
+	if !strings.Contains(out, ": SCAN 0 MATCH t18:scan:* COUNT 1000") || !strings.Contains(out, `1) "`) || !strings.Contains(out, `2) 1) "t18:scan:`) {
+		t.Errorf("SCAN:\n%s", out)
+	}
+	m = rawRun(t, m, "INFO server")
+	out = screen(m)
+	if !strings.Contains(out, "# Server") || !strings.Contains(out, "redis_version:") || strings.Contains(out, `\r\n`) {
+		t.Errorf("INFO:\n%s", out)
+	}
+}

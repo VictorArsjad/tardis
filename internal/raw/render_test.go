@@ -151,3 +151,21 @@ func TestRAW3_OneBulkStringIsBoundedInTheRender(t *testing.T) {
 		t.Errorf("binary bulk rendered %d bytes", len(bin.Lines[0]))
 	}
 }
+
+func TestRAW3_RenderTextDrawsAnInfoReplyAsLines(t *testing.T) {
+	got := raw.RenderText("# Server\r\nredis_version:7.4.1\r\n\r\n# Clients\r\nconnected_clients:1\r\n")
+	want := []string{"# Server", "redis_version:7.4.1", "", "# Clients", "connected_clients:1"}
+	if !reflect.DeepEqual(got.Lines, want) || got.Truncated {
+		t.Errorf("lines = %q truncated=%v", got.Lines, got.Truncated)
+	}
+	if got := raw.RenderText("a\x1b[2Jb\x00").Lines; !reflect.DeepEqual(got, []string{`a\x1b[2Jb\x00`}) {
+		t.Errorf("control bytes must be escaped: %q", got)
+	}
+	long := strings.Repeat("k:v\n", 1500)
+	if got := raw.RenderText(long); !got.Truncated || len(got.Lines) != raw.MaxItems {
+		t.Errorf("1,500 lines: truncated=%v lines=%d", got.Truncated, len(got.Lines))
+	}
+	if got := raw.RenderText(strings.Repeat("x", 1<<20)).Lines[0]; len(got) > raw.MaxBulkBytes+8 {
+		t.Errorf("one line is %d bytes", len(got))
+	}
+}

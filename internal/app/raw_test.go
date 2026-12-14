@@ -126,6 +126,33 @@ func TestRAW3_RepliesOverAThousandItemsAreTruncatedWithANote(t *testing.T) {
 	}
 }
 
+// Over RESP2 (the connection protocol) INFO is one bulk string: the pane
+// draws its lines as text, as redis-cli does, not one quoted line.
+func TestRAW3_InfoReplyIsDrawnAsLines(t *testing.T) {
+	m, f := startKeys(t, &db{Names: numbered(1)})
+	f.Script("INFO", executor.Reply{Value: "# Server\r\nredis_version:7.4.1\r\n\r\n# Clients\r\nconnected_clients:1\r\n"}, 0)
+	m = rawRun(t, m, "INFO")
+	out := screen(m)
+	for _, want := range []string{"│ # Server", "│ redis_version:7.4.1", "│ connected_clients:1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("screen lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, `\r\n`) {
+		t.Errorf("INFO drawn as one quoted line:\n%s", out)
+	}
+}
+
+// Over RESP2 COMMAND DOCS is a flat list: name, docs, name, docs.
+func TestRAW2_TabCompletesFromARESP2FlatCommandDocs(t *testing.T) {
+	m, f := startKeys(t, &db{Names: numbered(1)})
+	f.Script("COMMAND", executor.Reply{Value: []any{"hello-cmd", []any{"summary", "x", "group", "y"}, "get", []any{"summary", "z"}}}, 0)
+	m = press(t, m, ":", "z", "tab", "esc", ":", "h", "e", "l", "tab")
+	if hint := hintOf(m); hint != " :HELLO-CMD█" {
+		t.Errorf("completion = %q", hint)
+	}
+}
+
 func TestCMD1_BarShowsTheRawCommandsResult(t *testing.T) {
 	m, f := startKeys(t, &db{Names: numbered(1)})
 	f.Script("LLEN", executor.Reply{Value: int64(7)}, 1200*time.Microsecond)

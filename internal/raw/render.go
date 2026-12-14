@@ -34,6 +34,28 @@ func Render(v any) Rendered {
 	return Rendered{Lines: lines, Truncated: r.truncated}
 }
 
+// RenderText draws a bulk string as the lines it holds, for the replies that
+// are text for people (INFO): redis-cli prints those unquoted. Lines are made
+// safe to draw, cut at MaxBulkBytes each, and at most MaxItems of them.
+func RenderText(s string) Rendered {
+	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	r := Rendered{}
+	for _, l := range lines {
+		if len(r.Lines) == MaxItems {
+			r.Truncated = true
+			break
+		}
+		l = strings.TrimSuffix(l, "\r")
+		cut := len(l) > MaxBulkBytes
+		l = layout.EscapeName(layout.CutBytes(l, MaxBulkBytes))
+		if cut {
+			l += msg.RawCut
+		}
+		r.Lines = append(r.Lines, l)
+	}
+	return r
+}
+
 // RenderError draws an error reply, given as the text of the error.
 func RenderError(text string) Rendered {
 	return Rendered{Lines: []string{msg.RawError + layout.EscapeName(text)}}

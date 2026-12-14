@@ -105,6 +105,9 @@ func (m Model) runRaw(line string) (Model, tea.Cmd) {
 // rawReplied draws a sent command's reply in the pane.
 func (m Model) rawReplied(rep rawRepliedMsg) (Model, tea.Cmd) {
 	r := raw.Render(rep.res.Value)
+	if text, ok := rep.res.Value.(string); ok && isTextCommand(rep.res.Record.Full()) {
+		r = raw.RenderText(text)
+	}
 	if rep.res.Err != nil {
 		r = raw.RenderError(rep.res.Record.Err()) // the recorded text: the session secret is masked
 	}
@@ -113,6 +116,13 @@ func (m Model) rawReplied(rep rawRepliedMsg) (Model, tea.Cmd) {
 		body = append(slices.Clone(body), msg.RawTruncated)
 	}
 	return m.addExchange(rep.res.Record, body, false), nil
+}
+
+// isTextCommand reports the commands whose reply is a text for people, not a
+// value: INFO. The pane draws their lines unquoted, as redis-cli does.
+func isTextCommand(full string) bool {
+	name, _, _ := strings.Cut(full, " ")
+	return strings.EqualFold(name, "INFO")
 }
 
 // addExchange keeps the exchange, drops what exceeds the limits, and shows the
