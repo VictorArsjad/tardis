@@ -233,21 +233,29 @@ var valuePane = []Binding{
 	{Key: "f", Label: "cycle format (text, json, hex)", Redis: "none", Hint: "format", Keys: []string{"f"}, Action: CycleFormat},
 	{Key: "m", Label: "load more", Redis: "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000 / LRANGE|ZRANGE key <start> <end> / XRANGE|XREVRANGE key <id> + COUNT 100", Hint: "more", Keys: []string{"m"}, Action: ValueMore},
 	{Key: "o", Label: "toggle order (oldest / newest first)", Redis: "XRANGE key - + COUNT 100 / XREVRANGE key + - COUNT 100", Hint: "order", Keys: []string{"o"}, Action: ToggleOrder, When: onStream},
-	{Key: "e", Label: "edit value", Redis: "SET key value KEEPTTL", Hint: "edit", HintLow: true, Keys: []string{"e"}, Action: EditValue, Write: true, When: onType("string", EditValue)},
-	{Key: "e", Label: "edit value", Redis: "HSET key field value", Hint: "edit", HintLow: true, Keys: []string{"e"}, Action: EditValue, Write: true, When: onType("hash", EditValue)},
-	{Key: "e", Label: "edit item", Redis: "LSET key index value", Hint: "edit", HintLow: true, Keys: []string{"e"}, Action: EditValue, Write: true, When: onType("list", EditValue)},
-	{Key: "e", Label: "edit member", Redis: "SREM key old + SADD key new (MULTI)", Hint: "edit", HintLow: true, Keys: []string{"e"}, Action: EditValue, Write: true, When: onType("set", EditValue)},
-	{Key: "e", Label: "edit score", Redis: "ZADD key XX score member", Hint: "edit", HintLow: true, Keys: []string{"e"}, Action: EditValue, Write: true, When: onType("zset", EditValue)},
-	{Key: "a", Label: "add field", Redis: "HSET key field value", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddElem, Write: true, When: onType("hash", AddElem)},
-	{Key: "a", Label: "add item", Redis: "RPUSH key value", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddElem, Write: true, When: onType("list", AddElem)},
-	{Key: "a", Label: "add member", Redis: "SADD key member", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddElem, Write: true, When: onType("set", AddElem)},
-	{Key: "a", Label: "add member", Redis: "ZADD key score member", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddElem, Write: true, When: onType("zset", AddElem)},
-	{Key: "d", Label: "delete field", Redis: "HDEL key field", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: DeleteElem, Write: true, When: onType("hash", DeleteElem)},
-	{Key: "d", Label: "delete item", Redis: "LSET key index tombstone, LREM key 1 tombstone", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: DeleteElem, Write: true, When: onType("list", DeleteElem)},
-	{Key: "d", Label: "delete member", Redis: "SREM key member", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: DeleteElem, Write: true, When: onType("set", DeleteElem)},
-	{Key: "d", Label: "delete member", Redis: "ZREM key member", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: DeleteElem, Write: true, When: onType("zset", DeleteElem)},
+	elem("string", "e", EditValue, "edit value", "SET key value KEEPTTL"),
+	elem("hash", "e", EditValue, "edit value", "HSET key field value"),
+	elem("list", "e", EditValue, "edit item", "LSET key index value"),
+	elem("set", "e", EditValue, "edit member", "SREM key old + SADD key new (MULTI)"),
+	elem("zset", "e", EditValue, "edit score", "ZADD key XX score member"),
+	elem("hash", "a", AddElem, "add field", "HSET key field value"),
+	elem("list", "a", AddElem, "add item", "RPUSH key value"),
+	elem("set", "a", AddElem, "add member", "SADD key member"),
+	elem("zset", "a", AddElem, "add member", "ZADD key score member"),
+	elem("hash", "d", DeleteElem, "delete field", "HDEL key field"),
+	elem("list", "d", DeleteElem, "delete item", "LSET key index tombstone, LREM key 1 tombstone"),
+	elem("set", "d", DeleteElem, "delete member", "SREM key member"),
+	elem("zset", "d", DeleteElem, "delete member", "ZREM key member"),
 	keyTTL, keyPersist, keyRename, keyCopy,
 	{Key: "Esc", Label: "back to the keys list", Redis: "none", Hint: "back", Keys: []string{"esc"}, Action: Back},
+}
+
+// elem is the row of element action a (key key) for key type typ: each type
+// has its own, so the help says what the key does there ("edit score" on a
+// sorted set). The hint is the action's, the same for every type.
+func elem(typ, key string, a Action, label, redis string) Binding {
+	hint := map[Action]string{EditValue: "edit", AddElem: "add", DeleteElem: "delete"}[a]
+	return Binding{Key: key, Label: label, Redis: redis, Hint: hint, HintLow: true, Keys: []string{key}, Action: a, Write: true, When: onType(typ, a)}
 }
 
 // global entries are valid in every view and come after the view's own.

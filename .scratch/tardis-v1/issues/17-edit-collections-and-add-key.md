@@ -13,3 +13,8 @@
 - [x] A test proves list delete removes the selected index when the same value appears earlier in the list.
 - [x] AC-7 integration tests for list, set and sorted set.
 - [x] `make check` passes.
+
+## Follow-ups
+
+- `askState` dispatch (write.go): `kind`/`name` plus the `submit` closure are two ways to say what a prompt's answer does. Ticket 17's prompts (score, key name, hash field) use `submit`; `t` and `r` still use `kind`/`name`. Move them to `submit` and drop `kind`/`name`. Deferred: ticket 19 is editing write.go. (17 only removed the `AddElem` case of `askKey`, which the hash add no longer uses.)
+- The integration tests sleep 350 ms of real time to pass the reply-opened dialog's `replyGrace` (a const). An injectable grace would remove the sleeps.

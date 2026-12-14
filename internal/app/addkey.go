@@ -83,11 +83,10 @@ type chooserContent struct {
 func (c chooserContent) Rebuild(m Model) overlay.Box {
 	lines := make([]string, len(newKeyTypes))
 	for i, nt := range newKeyTypes {
-		marker := "  "
-		if i == c.sel {
-			marker = "> "
+		lines[i] = "  " + msg.TypeLabel(nt.typ)
+		if i == c.sel { // the marker is for terminals without styles, the theme's selection for the rest
+			lines[i] = m.sty.Sel.Render("> " + msg.TypeLabel(nt.typ))
 		}
-		lines[i] = marker + msg.TypeLabel(nt.typ)
 	}
 	return overlay.New(msg.ChooserTitle(c.name), keymap.FooterLine(keymap.Chooser, m.keyCtx()), lines)
 }

@@ -102,6 +102,11 @@ func paneScreens(t *testing.T, th theme.Theme, w, h int) map[string]tea.Model {
 		"hash-editor":   open(hashDB(profile()...), "e"),
 		"hash-confirm":  open(hashDB(profile()...), "e", "x", "ctrl+s"),
 	}
+	out["list-delete-confirm"] = open(listDB("x", "y", "x"), "j", "d")
+	out["set-edit-confirm"] = open(setDB("red", "green"), "e", "!", "ctrl+s")
+	out["zset-score-prompt"] = open(zsetDB(testkit.ZMember{Member: "ada", Score: "10"}), "e")
+	c, _ := startThemed(t, keysDB(), th, w, h)
+	out["type-chooser"] = press(t, c, "a", "k", "enter", "j")
 	r, _ := startThemed(t, keysDB(), th, w, h)
 	r = rawRun(t, r, "PING")
 	r = rawRun(t, r, "KEYS user:*") // refused: the pane's failure style
