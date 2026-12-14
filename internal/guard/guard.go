@@ -1,9 +1,9 @@
-// Package guard decides what the `:` prompt may do with a raw command. Today
-// it is the stopgap of ticket 18: an allowlist of read-only, non-blocking
-// commands whose transfer is bounded by what the user names, and a refusal for
-// everything else. Ticket 19 replaces the body of Classify with the ADR-0003
-// classifier and adds Kinds (rewrite, confirm, type-back, size check) with
-// their payloads to Verdict; callers keep building a Guard and calling Classify.
+// Package guard decides what the `:` prompt may do with a raw command (RAW-5,
+// ADR-0003). Classify is pure: it reads the words of the command and the
+// COMMAND INFO answers the caller has collected so far (Guard.Info), and says
+// what must happen next. When it needs an answer it has not got, it says so
+// (NeedInfo) and the caller asks the server and calls Classify again; the
+// caller never has to know a command by name.
 package guard
 
 import (
@@ -17,128 +17,120 @@ import (
 type Kind int
 
 const (
-	// Allow: send it as typed.
+	// Allow: send Args.
 	Allow Kind = iota
-	// Refuse: send nothing; show Reason.
+	// Refuse: send nothing; show Reason, then Hint when there is one.
 	Refuse
+	// ConfirmWrite: show Args in the confirmation dialog (RAW-6), send them on y.
+	ConfirmWrite
+	// TypeBack: ask for TypeBack to be typed, then send Args (FLUSHDB, FLUSHALL).
+	TypeBack
+	// SizeCheck: run Check, then send Args if the value is small, or offer the
+	// paged view if it is not.
+	SizeCheck
+	// NeedInfo: run COMMAND INFO for Lookup, store its answer in Guard.Info, and
+	// classify again.
+	NeedInfo
 )
 
 // Verdict is Classify's answer.
 type Verdict struct {
-	Kind   Kind
+	Kind Kind
+	// Args is the command tardis sends, name first: the typed one, or its
+	// rewritten, bounded form. Set for every kind but Refuse and NeedInfo.
+	Args []string
+	// Changed: Args differ from what was typed, so the user is shown both.
+	Changed bool
+
 	Reason string // Refuse: why, in the user's words
+	Hint   string // Refuse: what to do instead, may be empty
+
+	TypeBack string // TypeBack: the text to type
+	Check    *Check // SizeCheck
+	Lookup   string // NeedInfo: the lower-case command name for COMMAND INFO
 }
 
-// Guard is what the classifier needs to know about the session. Ticket 19
-// adds the COMMAND INFO flags table (RAW-8) next to these.
+// Check is a size check: the commands that measure the value, and how big it
+// may be before it is paged.
+type Check struct {
+	Key string // the key the check is about
+	// Field is the hash field of an HGET or HMGET; empty for the whole key.
+	Field string
+	// Cmds are the size commands (STRLEN, HLEN, ...). Their answers are added up.
+	Cmds  [][]string
+	Limit int64  // the largest size that is read in place
+	Unit  string // what the size counts: bytes, fields, members, items, entries
+}
+
+// Guard is what the classifier needs to know about the session.
 type Guard struct {
 	DB       int  // the selected database (FLUSHDB's type-back text is db<N>)
 	ReadOnly bool // read-only mode (RAW-7)
+	// Info holds the COMMAND INFO answers so far, by lower-case command name.
+	// A name that is missing makes Classify ask for it.
+	Info map[string]Info
 }
 
 func refuse(reason string) Verdict { return Verdict{Kind: Refuse, Reason: reason} }
 
-// Classify judges a command (name first, then arguments).
-func (g Guard) Classify(args []string) Verdict {
-	if len(args) == 0 {
-		return refuse(msg.RawNotYet)
-	}
-	name := strings.ToUpper(args[0])
-	switch {
-	case plain[name]:
-		return Verdict{Kind: Allow}
-	case scanFamily[name]:
-		if scanBounded(name, args) {
-			return Verdict{Kind: Allow}
-		}
-		return refuse(msg.RawCountUnbounded)
-	case name == "GETRANGE":
-		if len(args) == 4 && boundedRange(args[2], args[3]) {
-			return Verdict{Kind: Allow}
-		}
-		return refuse(msg.RawRangeUnbounded)
-	}
-	if forms, ok := withSub[name]; ok && len(args) > 1 {
-		if f, ok := forms[strings.ToUpper(args[1])]; ok && f.fits(len(args)) {
-			return Verdict{Kind: Allow}
-		}
-	}
-	return refuse(msg.RawNotYet)
+func send(k Kind, typed, args []string) Verdict {
+	return Verdict{Kind: k, Args: args, Changed: !equal(typed, args)}
 }
 
-// maxRange is the widest GETRANGE the stopgap allows, in bytes (one value page).
-const maxRange = 64 << 10
-
-func boundedRange(start, end string) bool {
-	s, err1 := strconv.ParseInt(start, 10, 64)
-	e, err2 := strconv.ParseInt(end, 10, 64)
-	return err1 == nil && err2 == nil && s >= 0 && e >= s && e-s < maxRange
-}
-
-// maxScanCount is the largest COUNT a SCAN-family call may ask for. Redis
-// walks COUNT buckets in one blocking call and its default is 10.
-const maxScanCount = 1000
-
-// scanFamily are the cursor commands: SCAN cursor, and HSCAN/SSCAN/ZSCAN key cursor.
-var scanFamily = map[string]bool{"SCAN": true, "HSCAN": true, "SSCAN": true, "ZSCAN": true}
-
-// scanBounded reports that a SCAN-family call has its cursor, and that every
-// COUNT in it is a whole number from 1 to maxScanCount. COUNT absent is fine.
-func scanBounded(name string, args []string) bool {
-	i := 2 // SCAN cursor [options]
-	if name != "SCAN" {
-		i = 3 // XSCAN key cursor [options]
-	}
-	if len(args) < i {
+func equal(a, b []string) bool {
+	if len(a) != len(b) {
 		return false
 	}
-	for ; i < len(args); i++ {
-		switch strings.ToUpper(args[i]) {
-		case "MATCH", "TYPE": // their value is a pattern or a type name, never an option
-			i++
-		case "COUNT":
-			i++
-			if i >= len(args) {
-				return false
-			}
-			if n, err := strconv.ParseInt(args[i], 10, 64); err != nil || n < 1 || n > maxScanCount {
-				return false
-			}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
 		}
 	}
 	return true
 }
 
-// plain are the commands allowed with any arguments: read-only, never
-// blocking, and bounded by the values the user names (keys, one cursor): their
-// reply does not grow with the data.
-var plain = set("PING", "ECHO", "TYPE", "TTL", "PTTL", "EXISTS", "STRLEN", "HLEN", "LLEN", "SCARD",
-	"ZCARD", "XLEN", "DBSIZE", "INFO", "TIME", "HEXISTS", "SISMEMBER", "ZSCORE", "ZRANK")
-
-// form is the number of words (the name included) a command + subcommand
-// takes: exactly n, or at least n when open (the words are names the user lists).
-type form struct {
-	n    int
-	open bool
-}
-
-func (f form) fits(words int) bool { return words == f.n || f.open && words > f.n }
-
-// withSub are the allowed commands named by command and subcommand. The forms
-// are exact: MEMORY USAGE k SAMPLES 0 walks the whole value, so it is refused.
-// COMMAND DOCS and INFO take the names the user lists; bare, they list every
-// command.
-var withSub = map[string]map[string]form{
-	"OBJECT":  {"ENCODING": {3, false}, "FREQ": {3, false}, "IDLETIME": {3, false}},
-	"MEMORY":  {"USAGE": {3, false}},
-	"COMMAND": {"DOCS": {3, true}, "INFO": {3, true}, "COUNT": {2, false}},
-	"CLIENT":  {"GETNAME": {2, false}, "ID": {2, false}},
-}
-
-func set(names ...string) map[string]bool {
-	m := make(map[string]bool, len(names))
-	for _, n := range names {
-		m[n] = true
+// Classify judges a command (name first, then arguments).
+func (g Guard) Classify(args []string) Verdict {
+	if len(args) == 0 {
+		return refuse(msg.RawAdmin)
 	}
-	return m
+	name := strings.ToUpper(args[0])
+	if v, ok := g.refused(name, args); ok {
+		return v
+	}
+	switch name {
+	case "DEL":
+		out := append([]string{"UNLINK"}, args[1:]...) // DEL frees the values in the server's thread
+		return g.write(send(ConfirmWrite, args, out))
+	case "FLUSHDB":
+		v := send(TypeBack, args, args)
+		v.TypeBack = "db" + strconv.Itoa(g.DB)
+		return g.write(v)
+	case "FLUSHALL":
+		v := send(TypeBack, args, args)
+		v.TypeBack = "all"
+		return g.write(v)
+	}
+	if v, ok := sized(name, args); ok {
+		return v
+	}
+	if v, ok := bounded(name, args); ok {
+		return v
+	}
+	w, v := g.isWrite(name, args)
+	switch {
+	case v.Kind == NeedInfo:
+		return v
+	case w:
+		return g.write(send(ConfirmWrite, args, args))
+	}
+	return send(Allow, args, args)
+}
+
+// write turns a write verdict into the read-only refusal when the mode says so.
+func (g Guard) write(v Verdict) Verdict {
+	if g.ReadOnly {
+		return refuse(msg.RawReadOnly)
+	}
+	return v
 }
