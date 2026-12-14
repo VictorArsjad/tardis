@@ -64,6 +64,7 @@ func (k *Keyspace) installWrites(f *executor.Fake) {
 	f.ScriptFunc("SET", k.set)
 	f.ScriptFunc("HSET", k.hset)
 	f.ScriptFunc("HDEL", k.hdel)
+	k.installCollectionWrites(f)
 	f.ScriptFunc("RENAME", func(args []any) executor.Reply {
 		from, to := fmt.Sprint(args[1]), fmt.Sprint(args[2])
 		if !k.has(from) {
@@ -162,22 +163,31 @@ func (k *Keyspace) move(from, to string) {
 	}
 }
 
-// set answers SET key value [KEEPTTL]: the value replaces whatever the key
-// held (a hash too, as in Redis) and the TTL is dropped unless KEEPTTL is
-// given. The value is stored exactly as sent, so a test can compare bytes.
+// set answers SET key value [KEEPTTL] [NX|XX]: the value replaces whatever the
+// key held (a hash too, as in Redis) and the TTL is dropped unless KEEPTTL is
+// given. NX sets only a key that is not there, XX only one that is; when it
+// does not set, the reply is nil. The value is stored exactly as sent, so a
+// test can compare bytes.
 func (k *Keyspace) set(args []any) executor.Reply {
 	name := fmt.Sprint(args[1])
-	keep := false
+	keep, nx, xx := false, false, false
 	for _, a := range args[3:] {
 		switch strings.ToUpper(fmt.Sprint(a)) {
 		case "KEEPTTL":
 			keep = true
+		case "NX":
+			nx = true
+		case "XX":
+			xx = true
 		default:
 			return executor.Reply{Err: errors.New("ERR syntax error")}
 		}
 	}
-	ttl, hadTTL := k.TTLs[name]
 	existed := k.has(name)
+	if nx && existed || xx && !existed {
+		return executor.Reply{}
+	}
+	ttl, hadTTL := k.TTLs[name]
 	k.forget(name)
 	if !existed {
 		k.Names = append(slices.Clone(k.Names), name)
