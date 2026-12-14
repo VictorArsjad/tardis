@@ -20,5 +20,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- j/k scroll  f format  m more  t ttl  Esc back  : command  ? help  :q quit
+ j/k scroll  f format  m more  e edit  Esc back  : command  ? help  :q quit
  HSCAN user:1042 0 COUNT 1000   ✓ 2 items  0.0ms
