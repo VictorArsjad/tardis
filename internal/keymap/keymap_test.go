@@ -476,6 +476,93 @@ func TestCAP1_SetTTLNeedsExpireAndPersist(t *testing.T) {
 	}
 }
 
+// The README shortcut table (ticket 23) is copied from this package and the
+// in-app ? help is generated from keymap at runtime, so the facts the README
+// states are pinned here against For(...): ctrl-r is a keys-list key only,
+// the global rows are appended only for the keys list and value pane (the
+// raw pane has its own `:` row), L closes the log from inside it, and the
+// type chooser has no g/G jump.
+func TestHELP2_ReadmeShortcutFactsArePinnedInKeymap(t *testing.T) {
+	// A context that shows the most rows, so an absence in it is meaningful.
+	ctx := keymap.Ctx{Filter: true, ValueType: "hash"}
+	views := []keymap.View{
+		keymap.KeysList, keymap.ValuePane, keymap.Log, keymap.Confirm,
+		keymap.Editor, keymap.RawPane, keymap.Chooser, keymap.TypeBack,
+		keymap.LargeRead,
+	}
+	hasRow := func(v keymap.View, key string) bool {
+		for _, r := range keymap.For(v, ctx) {
+			if r.Key == key {
+				return true
+			}
+		}
+		return false
+	}
+	hasActionKey := func(v keymap.View, key string, a keymap.Action) bool {
+		for _, r := range keymap.For(v, ctx) {
+			if slices.Contains(r.Keys, key) && r.Action == a {
+				return true
+			}
+		}
+		return false
+	}
+
+	// (a) ctrl-r exists only in the keys list: no value-pane row.
+	for _, v := range views {
+		want := v == keymap.KeysList
+		if got := hasRow(v, "ctrl-r"); got != want {
+			t.Errorf("%v: ctrl-r row present = %v, want %v", v, got, want)
+		}
+		if a, ok := keymap.Match(v, ctx, "ctrl+r"); ok != want || want && a != keymap.Refresh {
+			t.Errorf("%v: Match(ctrl+r) = %v, %v; want Refresh, %v", v, a, ok, want)
+		}
+	}
+
+	// (b) The global rows are appended only for the keys list and the value
+	// pane. The raw pane's `:` is its own row ("next raw command"), pinned by
+	// the RawPane exception; ctrl-c's row appears there too, but its routing
+	// is hard-wired in the root model, so Match never sees it.
+	for _, v := range views {
+		isMain := v == keymap.KeysList || v == keymap.ValuePane
+		for _, k := range []string{":", ":db <n>", "L", "?", ":q", "ctrl-c"} {
+			want := isMain || (v == keymap.RawPane && k == ":")
+			if got := hasRow(v, k); got != want {
+				t.Errorf("%v: global row %q present = %v, want %v", v, k, got, want)
+			}
+		}
+		if got := hasActionKey(v, "L", keymap.ShowLog); got != isMain {
+			t.Errorf("%v: L opens the log = %v, want %v", v, got, isMain)
+		}
+	}
+
+	// (c) In the log view, L is the close action (its Esc row carries L).
+	if !hasActionKey(keymap.Log, "L", keymap.CloseLog) {
+		t.Error("the log view has no L binding with the CloseLog action")
+	}
+	if a, ok := keymap.Match(keymap.Log, ctx, "L"); !ok || a != keymap.CloseLog {
+		t.Errorf("Match(Log, L) = %v, %v; want CloseLog, true", a, ok)
+	}
+
+	// (d) The type chooser moves with j/k only: no g/G binding. The log has
+	// g/G, so the chooser's absence is a real distinction, not a vacuity.
+	if hasRow(keymap.Chooser, "g/G") {
+		t.Error("the chooser has a g/G row")
+	}
+	for _, k := range []string{"g", "G"} {
+		if _, ok := keymap.Match(keymap.Chooser, ctx, k); ok {
+			t.Errorf("chooser Match(%q) routes", k)
+		}
+		for _, b := range keymap.Routes(keymap.Chooser, ctx) {
+			if slices.Contains(b.Keys, k) {
+				t.Errorf("chooser routes %q (%q)", k, b.Key)
+			}
+		}
+	}
+	if a, ok := keymap.Match(keymap.Log, ctx, "g"); !ok || a != keymap.Top {
+		t.Errorf("Match(Log, g) = %v, %v; want Top, true", a, ok)
+	}
+}
+
 // S5: every capability a binding names is a feature the registry knows, so a
 // typo cannot make a row permanently available.
 func TestCAP1_EveryBindingCapIsAKnownFeature(t *testing.T) {

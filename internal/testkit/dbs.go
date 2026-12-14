@@ -13,7 +13,8 @@ package testkit
 //	          command tests set keys under t18: and UNLINK them in Cleanup. The
 //	          value tests (TestAC10_..., TestAC11_Real...) set keys under their own
 //	          t10:<test>: (t11: hashes and sets, t12: lists and sorted sets) prefix
-//	          and UNLINK them in Cleanup
+//	          and UNLINK them in Cleanup. The latency benchmark
+//	          (BenchmarkNFR14_OpenKey) sets t23:nfr14:<type> keys the same way.
 //	DB 1-3    read-only: the root package only SELECTs them (flags and URLs)
 //	DB 4      executor: TestCONN6_SelectReachesEveryPooledConnection
 //	DB 5-9    executor: TestCONN6_ConcurrentSelectsEndOnTheLastOne
