@@ -399,3 +399,51 @@ func slicesContainsRefused(f *executor.Fake) bool {
 	}
 	return false
 }
+
+// CAP-1: COMMAND DOCS is not served (Redis before 7.0 says "unknown
+// subcommand"): Tab completes from the built-in names. This is the one feature
+// with no flash (a choice: Redis 6 is supported and would flash on every start
+// for something it never had), and it is not asked again.
+func TestCAP1_CommandDocsRefusedFallsBackToBuiltInNamesWithoutAFlash(t *testing.T) {
+	m, f, c := startDenied(t, &db{Names: numbered(1)}, "COMMAND", "ERR unknown subcommand 'docs'. Try COMMAND HELP.")
+	m = press(t, m, ":", "z", "a", "d", "tab")
+	if hint := hintOf(m); hint != " :ZADD█" {
+		t.Errorf("completion = %q, want the built-in ZADD", hint)
+	}
+	m = press(t, m, "esc", ":", "z", "r", "e", "tab")
+	if hint := hintOf(m); hint != " :ZREM█" && !strings.HasPrefix(hint, " :ZRE") {
+		t.Errorf("completion = %q", hint)
+	}
+	all, _ := flashesOver(t, m, c)
+	if strings.Contains(all, "COMMAND") || strings.Contains(all, "not available") {
+		t.Errorf("a refused COMMAND DOCS must not flash: %s", all)
+	}
+	n := 0
+	for _, r := range f.Records() {
+		if strings.HasPrefix(r.Display(), "COMMAND DOCS") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("COMMAND DOCS was sent %d times, want once", n)
+	}
+}
+
+// CAP-1: TYPE is not served: the rows show "?", TYPE is not sent again, and
+// there is one flash.
+func TestCAP1_TypeDeniedShowsQuestionMarksAndIsNotResent(t *testing.T) {
+	m, f, c := startDenied(t, &db{Names: numbered(3)}, "TYPE", "ERR unknown command 'TYPE'")
+	if row := rowWith(screen(m), "key:00001"); !strings.Contains(row, "?") {
+		t.Errorf("row = %q, want ? for the unknown type", row)
+	}
+	n := len(f.Records())
+	m = press(t, m, "ctrl+r")
+	for _, cmd := range cmdsAfter(f, n) {
+		if strings.HasPrefix(cmd, "TYPE ") {
+			t.Errorf("TYPE was sent again: %s", cmd)
+		}
+	}
+	if all, _ := flashesOver(t, m, c); strings.Count(all, "TYPE not available on this instance; key types show ?") != 1 {
+		t.Errorf("flashes:\n%s", all)
+	}
+}

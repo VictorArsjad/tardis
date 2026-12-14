@@ -1,0 +1,40 @@
+ Server:  127.0.0.1:6379 db0    Keys:    -
+ Version: -                     Memory:  -
+ Role:    -                     Clients: -
+╭─ KEYS  db0 ──────────────────────────────────┬─ VALUE ── ⚠ NOPERM: INFO not allowed for this user; header fields s… ─╮
+│ KEY                         TYPE   TTL       │ Enter opens the selected key                                          │
+│ user:1042                   hash   45 (45s)  │                                                                       │
+│ session:9                   string -1 (none) │                                                                       │
+│ queue                       string -1 (none) │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  a add  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit
+ PING   ✓ 1 item  0.0ms

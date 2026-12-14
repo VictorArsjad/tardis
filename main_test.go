@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -156,5 +159,48 @@ func TestCONN8_ClusterScreenShowsTheMessage(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("screen = %q, missing %q", got, want)
 		}
+	}
+}
+
+type noTicks struct{}
+
+func (noTicks) Now() time.Time                                      { return time.Time{} }
+func (noTicks) Tick(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
+
+// CAP-5: the program exits non-zero after the SCAN-refused screen, and the
+// reason is what main prints on stderr.
+func TestCAP5_ARefusedScanMakesTheExitCodeOne(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("PING", executor.Reply{Value: "PONG"}, 0)
+	f.Script("INFO", executor.Reply{Value: "# Server\r\n"}, 0)
+	f.Script("DBSIZE", executor.Reply{Value: int64(1)}, 0)
+	f.Script("SCAN", executor.Reply{Err: errors.New("NOPERM this user has no permissions to run the 'scan' command")}, 0)
+	var m tea.Model = app.New(f, app.Options{Addr: "h:1", Clock: noTicks{}})
+	pending := []tea.Msg{m.Init()()}
+	for len(pending) > 0 {
+		next := pending[0]
+		pending = pending[1:]
+		if b, ok := next.(tea.BatchMsg); ok {
+			for _, c := range b {
+				if c != nil {
+					pending = append(pending, c())
+				}
+			}
+			continue
+		}
+		var c tea.Cmd
+		if m, c = m.Update(next); c != nil {
+			pending = append(pending, c())
+		}
+	}
+	err := finish(m, nil)
+	if err == nil || !strings.Contains(err.Error(), "SCAN is not available") || !strings.Contains(err.Error(), "NOPERM") {
+		t.Fatalf("finish = %v, want the SCAN refusal", err)
+	}
+	if got := finish(nil, io.EOF); got != io.EOF {
+		t.Errorf("a program error is passed through, got %v", got)
+	}
+	if got := finish(clusterScreen{}, nil); got != nil {
+		t.Errorf("a normal end is no error, got %v", got)
 	}
 }
