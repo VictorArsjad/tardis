@@ -8,12 +8,11 @@ import (
 
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/layout"
+	"github.com/VictorArsjad/tardis/internal/value"
 )
 
-// The value pane draws a value.Table (a hash, a set, ...) as the keys list
-// draws keys: a header row, then the rows with the selected one highlighted
-// across the whole pane. j/k/g/G move the selection; what later tickets do to
-// the selected element is theirs.
+// The table pane's look: the header bold and grey, the selected row reversed
+// across the whole pane, as in the keys list.
 var (
 	tableHead = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("241"))
 	tableSel  = lipgloss.NewStyle().Reverse(true)
@@ -39,8 +38,45 @@ func columnWidths(header []string, rows [][]string, inner int) []int {
 	return widths
 }
 
+// tablePane is how the value pane shows a value.Table (a hash, a set, a list,
+// a sorted set): a header row, then the rows with the selected one highlighted
+// across the whole pane. j/k/g/G move the selection; what later tickets do to
+// the selected element is theirs (selected says which it is). It is a pane
+// (see pane.go).
+type tablePane struct {
+	tab   value.Table
+	cells [][]string // the rows' cell texts in the current format
+	colW  []int      // the width of each column but the last, for w
+	w     int        // the pane width the columns are laid out for
+	sel   int        // selected row
+	top   int        // first row shown
+}
+
+// newTablePane lays t out in format f for a w-wide pane, at its first row.
+func newTablePane(t value.Table, f value.Format, manual bool, w int) pane {
+	p := tablePane{tab: t}
+	p.cells, _ = t.Cells(f, manual)
+	return p.resize(w)
+}
+
+func (p tablePane) resize(w int) pane {
+	p.colW, p.w = columnWidths(p.tab.Header(), p.cells, max(1, w-2)), w
+	return p
+}
+
+func (p tablePane) reformat(f value.Format, manual bool) (pane, value.Note) {
+	var note value.Note
+	p.cells, note = p.tab.Cells(f, manual) // the selected row stays where it is
+	return p.resize(p.w), note
+}
+
+func (p tablePane) width() int { return p.w }
+
+func (p tablePane) selected() (int, bool) { return p.sel, len(p.cells) > 0 }
+func (p tablePane) caveat() value.Caveat  { return p.tab.Caveat() }
+
 // tableRow is one row's cells fitted to the columns.
-func (v valueState) tableRow(cells []string) string {
+func (p tablePane) tableRow(cells []string) string {
 	var b strings.Builder
 	b.WriteString(" ")
 	for i, c := range cells {
@@ -48,47 +84,49 @@ func (v valueState) tableRow(cells []string) string {
 			b.WriteString(c)
 			break
 		}
-		b.WriteString(layout.Fit(c, v.colW[i]) + strings.Repeat(" ", columnGap)) // colW has an entry for every column but the last
+		b.WriteString(layout.Fit(c, p.colW[i]) + strings.Repeat(" ", columnGap)) // colW has an entry for every column but the last
 	}
 	return b.String()
 }
 
-// moveSel is j/k/g/G on a table: the selection moves and the rows scroll to
-// keep it in view. vis is how many rows fit under the header.
-func (v valueState) moveSel(a keymap.Action, vis int) valueState {
+// scroll is j/k/g/G on a table: the selection moves and the rows scroll to
+// keep it in view.
+func (p tablePane) scroll(a keymap.Action, lay screenLayout) pane {
+	vis := lay.bodyH - 1 // the header takes a row
+
 	switch a {
 	case keymap.ScrollDown:
-		v.sel++
+		p.sel++
 	case keymap.ScrollUp:
-		v.sel--
+		p.sel--
 	case keymap.ScrollTop:
-		v.sel = 0
+		p.sel = 0
 	case keymap.ScrollBottom:
-		v.sel = len(v.cells) - 1
+		p.sel = len(p.cells) - 1
 	}
-	v.sel = max(0, min(v.sel, len(v.cells)-1))
+	p.sel = max(0, min(p.sel, len(p.cells)-1))
 	vis = max(1, vis)
-	if v.sel < v.top {
-		v.top = v.sel
+	if p.sel < p.top {
+		p.top = p.sel
 	}
-	if v.sel >= v.top+vis {
-		v.top = v.sel - vis + 1
+	if p.sel >= p.top+vis {
+		p.top = p.sel - vis + 1
 	}
-	return v
+	return p
 }
 
-// tableBody is the header and the visible rows: exactly lay.bodyH lines of
+// body is the header and the visible rows: exactly lay.bodyH lines of
 // lay.valueW cells.
-func (v valueState) tableBody(lay screenLayout) []string {
-	// v.colW is for lay.valueW: show and resize lay the columns out whenever
+func (p tablePane) body(lay screenLayout) []string {
+	// p.colW is for lay.valueW: show and resize lay the columns out whenever
 	// the window, the format or the width changes, so none is done per frame.
 	vis := max(1, lay.bodyH-1)
-	top := max(0, min(v.top, v.sel))
-	top = max(top, v.sel-vis+1)
-	lines := []string{tableHead.Render(layout.Fit(v.tableRow(v.table.Header()), lay.valueW))}
-	for i := top; i < min(len(v.cells), top+vis); i++ {
-		row := layout.Fit(v.tableRow(v.cells[i]), lay.valueW)
-		if i == v.sel {
+	top := max(0, min(p.top, p.sel))
+	top = max(top, p.sel-vis+1)
+	lines := []string{tableHead.Render(layout.Fit(p.tableRow(p.tab.Header()), lay.valueW))}
+	for i := top; i < min(len(p.cells), top+vis); i++ {
+		row := layout.Fit(p.tableRow(p.cells[i]), lay.valueW)
+		if i == p.sel {
 			row = tableSel.Render(row)
 		}
 		lines = append(lines, row)

@@ -4,8 +4,8 @@
 ╭─ KEYS  db0 ──────────────────────────────────────────────────────────────────╮
 │ KEY                                                         TYPE   TTL       │
 │ alpha                                                       string -1 (none) │
-│ user:1042                                                   list   7200 (2h) │
-│ user:1043                                                   list   -1 (none) │
+│ user:1042                                                   stream 7200 (2h) │
+│ user:1043                                                   stream -1 (none) │
 │ zeta                                                        string -1 (none) │
 │                                                                              │
 │                                                                              │

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
@@ -29,6 +30,14 @@ type Keyspace struct {
 	Hashes   map[string][]Field
 	Sets     map[string][]string
 	DupElems bool
+	// Lists and ZSets are the elements of list and sorted set keys, in index
+	// and rank order, for LLEN/LRANGE and ZCARD/ZRANGE ... WITHSCORES. ZPairs
+	// makes ZRANGE ... WITHSCORES answer a list of [member, score] pairs with
+	// float64 scores, as a RESP3 connection does, instead of the flat RESP2
+	// reply.
+	Lists  map[string][]string
+	ZSets  map[string][]ZMember
+	ZPairs bool
 	// ScanCap, when set, is the most elements a HSCAN/SSCAN page returns
 	// whatever COUNT says (COUNT is only a hint).
 	ScanCap int
@@ -45,6 +54,10 @@ type Keyspace struct {
 // Field is one field and value of a hash in Keyspace.Hashes.
 type Field struct{ Name, Value string }
 
+// ZMember is one member and score (as the server writes it) of a sorted set
+// in Keyspace.ZSets.
+type ZMember struct{ Member, Score string }
+
 // TypeOf is the type TYPE answers for name.
 func (k *Keyspace) TypeOf(name string) string {
 	if t, ok := k.Types[name]; ok {
@@ -56,12 +69,19 @@ func (k *Keyspace) TypeOf(name string) string {
 	if _, ok := k.Sets[name]; ok {
 		return "set"
 	}
+	if _, ok := k.Lists[name]; ok {
+		return "list"
+	}
+	if _, ok := k.ZSets[name]; ok {
+		return "zset"
+	}
 	return "string"
 }
 
-// Install scripts f's SCAN, EXISTS, TYPE, TTL, GETRANGE, HLEN, HSCAN, SCARD
-// and SSCAN. HGETALL and SMEMBERS are not scripted: a read that sends them
-// gets the fake's "no scripted reply" error, and tests assert they never go.
+// Install scripts f's SCAN, EXISTS, TYPE, TTL, GETRANGE, HLEN, HSCAN, SCARD,
+// SSCAN, LLEN, LRANGE, ZCARD and ZRANGE. HGETALL and SMEMBERS are not
+// scripted: a read that sends them gets the fake's "no scripted reply" error,
+// and tests assert they never go.
 func (k *Keyspace) Install(f *executor.Fake) {
 	f.ScriptFunc("HLEN", func(args []any) executor.Reply {
 		return executor.Reply{Value: int64(len(k.Hashes[fmt.Sprint(args[1])]))}
@@ -76,6 +96,39 @@ func (k *Keyspace) Install(f *executor.Fake) {
 	f.ScriptFunc("SSCAN", func(args []any) executor.Reply {
 		s := k.Sets[fmt.Sprint(args[1])]
 		return k.scanElems(args, len(s), func(i int) []any { return []any{s[i]} })
+	})
+	f.ScriptFunc("LLEN", func(args []any) executor.Reply {
+		return executor.Reply{Value: int64(len(k.Lists[fmt.Sprint(args[1])]))}
+	})
+	f.ScriptFunc("ZCARD", func(args []any) executor.Reply {
+		return executor.Reply{Value: int64(len(k.ZSets[fmt.Sprint(args[1])]))}
+	})
+	f.ScriptFunc("LRANGE", func(args []any) executor.Reply {
+		l := k.Lists[fmt.Sprint(args[1])]
+		lo, hi := rangeBounds(args, len(l))
+		out := []any{}
+		for i := lo; i < hi; i++ {
+			out = append(out, l[i])
+		}
+		return executor.Reply{Value: out}
+	})
+	f.ScriptFunc("ZRANGE", func(args []any) executor.Reply {
+		z := k.ZSets[fmt.Sprint(args[1])]
+		lo, hi := rangeBounds(args, len(z))
+		withScores := len(args) > 4 && strings.EqualFold(fmt.Sprint(args[4]), "WITHSCORES")
+		out := []any{}
+		for i := lo; i < hi; i++ {
+			switch {
+			case !withScores:
+				out = append(out, z[i].Member)
+			case k.ZPairs:
+				score, _ := strconv.ParseFloat(z[i].Score, 64)
+				out = append(out, []any{z[i].Member, score})
+			default:
+				out = append(out, z[i].Member, z[i].Score)
+			}
+		}
+		return executor.Reply{Value: out}
 	})
 	f.ScriptFunc("SCAN", k.scan)
 	f.ScriptFunc("EXISTS", func(args []any) executor.Reply {
@@ -117,6 +170,25 @@ func (k *Keyspace) Install(f *executor.Fake) {
 		return executor.Reply{Value: int64(len(k.Values[fmt.Sprint(args[1])]))}
 	})
 	k.installWrites(f)
+}
+
+// rangeBounds is LRANGE's and ZRANGE's [start, stop] of args[2], args[3] on a
+// key of n elements, as the half-open [lo, hi) it selects: both ends are
+// inclusive, negative ones count from the end, and both are clamped.
+func rangeBounds(args []any, n int) (lo, hi int) {
+	start, _ := strconv.Atoi(fmt.Sprint(args[2]))
+	stop, _ := strconv.Atoi(fmt.Sprint(args[3]))
+	if start < 0 {
+		start = max(0, n+start)
+	}
+	if stop < 0 {
+		stop = n + stop
+	}
+	stop = min(stop, n-1)
+	if start > stop {
+		return 0, 0
+	}
+	return start, stop + 1
 }
 
 // getRange is GETRANGE's slice: start and end are inclusive, negative ones

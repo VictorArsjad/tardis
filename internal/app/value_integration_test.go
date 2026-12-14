@@ -26,8 +26,11 @@ import (
 func valueKey(t *testing.T, test, suffix string) string {
 	t.Helper()
 	prefix := "t10:"
-	if strings.HasPrefix(test, "T11") {
+	switch {
+	case strings.HasPrefix(test, "T11"):
 		prefix = "t11:"
+	case strings.HasPrefix(test, "T12"):
+		prefix = "t12:"
 	}
 	key := prefix + test + ":" + suffix
 	c := rawClient(t, 0)

@@ -1,0 +1,24 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204
+ Version: Redis 7.4.1           Memory:  1.00M
+ Role:    master                Clients: 3
+╭─ jobs  list  LLEN 5000  rows 1001–2000  TTL 7200 (2h)  fmt text ─────────────╮
+│ INDEX  ITEM                                                                  │
+│ 1000   job01000                                                              │
+│ 1001   job01001                                                              │
+│ 1002   job01002                                                              │
+│ 1003   job01003                                                              │
+│ 1004   job01004                                                              │
+│ 1005   job01005                                                              │
+│ 1006   job01006                                                              │
+│ 1007   job01007                                                              │
+│ 1008   job01008                                                              │
+│ 1009   job01009                                                              │
+│ 1010   job01010                                                              │
+│ 1011   job01011                                                              │
+│ 1012   job01012                                                              │
+│ 1013   job01013                                                              │
+│ 1014   job01014                                                              │
+│ 1015   job01015                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ j/k scroll  f format  m more  t ttl  Esc back  : command  ? help  :q quit
+ LRANGE jobs 1000 1999   ✓ 1000 items  0.0ms

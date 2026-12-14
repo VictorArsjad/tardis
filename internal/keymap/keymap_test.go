@@ -134,7 +134,7 @@ func TestVIEW4_TheValueMoreRowIsTypeNeutral(t *testing.T) {
 		if r.Key != "m" {
 			continue
 		}
-		if r.Label != "load more" || r.Redis != "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000" {
+		if r.Label != "load more" || r.Redis != "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000 / LRANGE|ZRANGE key <start> <end>" {
 			t.Errorf("m row = %q, %q", r.Label, r.Redis)
 		}
 		return

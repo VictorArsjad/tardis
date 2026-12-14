@@ -329,3 +329,16 @@ func TestCONN8_HiddenInfoStillConnects(t *testing.T) {
 	}
 	ex.Close()
 }
+
+// VIEW-7: go-redis speaks RESP3 unless told otherwise, and then a sorted set's
+// scores arrive as doubles (1e20 as 100000000000000000000). RESP2 is what
+// redis-cli speaks by default: every reply is the server's own text.
+func TestVIEW7_TheConnectionSpeaksRESP2(t *testing.T) {
+	opts, err := connection.Options(config.Config{Host: "h", Port: 6379})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Protocol != 2 {
+		t.Errorf("Protocol = %d, want 2", opts.Protocol)
+	}
+}

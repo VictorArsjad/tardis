@@ -2,6 +2,7 @@ package testkit_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
@@ -51,5 +52,63 @@ func TestKeyspaceWrites(t *testing.T) {
 	}
 	if got := len(k.Names); got != 1 {
 		t.Errorf("names = %v, want just z", k.Names)
+	}
+}
+
+// UNLINK and RENAME of a list or a sorted set leave nothing behind and take
+// the elements along.
+func TestKeyspaceWritesListsAndSortedSets(t *testing.T) {
+	f := executor.NewFake(t)
+	k := &testkit.Keyspace{
+		Names: []string{"l", "z", "other"},
+		Lists: map[string][]string{"l": {"a", "b"}},
+		ZSets: map[string][]testkit.ZMember{"z": {{Member: "x", Score: "1"}}},
+	}
+	k.Install(f)
+	if r := do(f, "RENAME", "l", "l2"); r.Err != nil || k.TypeOf("l2") != "list" || len(k.Lists["l"]) != 0 || len(k.Lists["l2"]) != 2 {
+		t.Errorf("RENAME l l2 = %+v, lists %v", r, k.Lists)
+	}
+	if r := do(f, "LLEN", "l2"); r.Value != int64(2) {
+		t.Errorf("LLEN l2 = %v", r.Value)
+	}
+	if r := do(f, "RENAME", "z", "z2"); r.Err != nil || k.TypeOf("z2") != "zset" || len(k.ZSets["z"]) != 0 || do(f, "ZCARD", "z2").Value != int64(1) {
+		t.Errorf("RENAME z z2 = %+v, zsets %v", r, k.ZSets)
+	}
+	if r := do(f, "RENAME", "other", "l2"); r.Err != nil || len(k.Lists["l2"]) != 0 {
+		t.Errorf("RENAME onto a list left its elements: %v", k.Lists)
+	}
+	if r := do(f, "UNLINK", "z2"); r.Value != int64(1) || len(k.ZSets) != 0 || k.TypeOf("z2") != "none" {
+		t.Errorf("UNLINK z2 = %v, zsets %v", r.Value, k.ZSets)
+	}
+	k.Lists["l3"], k.Names = []string{"q"}, append(k.Names, "l3")
+	if r := do(f, "UNLINK", "l3"); r.Value != int64(1) || len(k.Lists["l3"]) != 0 || k.TypeOf("l3") != "none" {
+		t.Errorf("UNLINK l3 = %v, lists %v", r.Value, k.Lists)
+	}
+}
+
+// The fake's LRANGE and ZRANGE follow Redis: both ends inclusive, negative
+// indexes from the end, out-of-range ends clamped, start past the end empty.
+func TestVIEW5_KeyspaceRangesFollowRedisSemantics(t *testing.T) {
+	ks := &testkit.Keyspace{
+		Lists: map[string][]string{"l": {"a", "b", "c", "d", "e"}},
+		ZSets: map[string][]testkit.ZMember{"z": {{Member: "x", Score: "1"}, {Member: "y", Score: "2"}}},
+	}
+	f := executor.NewFake(t)
+	ks.Install(f)
+	for _, c := range []struct {
+		start, stop int
+		want        string
+	}{
+		{0, 1, "[a b]"}, {1, 1, "[b]"}, {0, 999, "[a b c d e]"}, {-2, -1, "[d e]"}, {0, -1, "[a b c d e]"},
+		{3, 1, "[]"}, {5, 9, "[]"}, {-100, 1, "[a b]"},
+	} {
+		r := f.Do(context.Background(), executor.Cmd{Args: []any{"LRANGE", "l", c.start, c.stop}})
+		if got := fmt.Sprint(r.Value); got != c.want {
+			t.Errorf("LRANGE %d %d = %s, want %s", c.start, c.stop, got, c.want)
+		}
+	}
+	r := f.Do(context.Background(), executor.Cmd{Args: []any{"ZRANGE", "z", 0, 5, "WITHSCORES"}})
+	if got := fmt.Sprint(r.Value); got != "[x 1 y 2]" {
+		t.Errorf("ZRANGE WITHSCORES = %s", got)
 	}
 }
