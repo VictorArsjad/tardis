@@ -120,7 +120,7 @@ func (sp rangeSpec) window(ctx context.Context, exec executor.Executor, key stri
 		rows[i] = sp.row(start+i, elems[i])
 	}
 	w := rowWindow{
-		label:   fmt.Sprintf("%s %d", sp.sizeCmd, size),
+		label:   sizeLabel(sp.sizeCmd, size),
 		offset:  start,
 		header:  sp.header,
 		isValue: sp.isValue,

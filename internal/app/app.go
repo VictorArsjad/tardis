@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/caps"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
@@ -77,6 +78,7 @@ type Model struct {
 	val       valueState       // what the value pane shows of the open key (value.go)
 	raw       rawState         // the raw command pane's exchanges and Tab names (raw.go)
 	link      linkState        // the connection: timeouts, loss and the retry loop (resilience.go)
+	cap       capState         // the commands the server refused (caps.go)
 }
 
 // New builds the root model around an executor.
@@ -85,7 +87,8 @@ func New(exec executor.Executor, opts Options) Model {
 		opts.Clock = realClock{}
 	}
 	sty := opts.Theme.Styles()
-	m := Model{exec: exec, opts: opts, sty: sty, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec).WithStyles(sty), db: opts.DB, cmd: NewPrompt(":"), flt: NewPrompt("/"), nav: newNav()}
+	reg := caps.New()
+	m := Model{exec: exec, opts: opts, sty: sty, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec).WithStyles(sty).WithCaps(reg), db: opts.DB, cmd: NewPrompt(":"), flt: NewPrompt("/"), nav: newNav(), cap: capState{reg: reg}}
 	return m.resize(defaultWidth, defaultHeight)
 }
 
@@ -117,7 +120,8 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(ev tea.Msg) (tea.Model, tea.Cmd) {
 	m2, cmd := m.update(ev)
 	m2, fc := m2.syncBar().syncFaults()
-	return m2.fitOverlay(), tea.Batch(cmd, fc)
+	m2, cc := m2.syncCaps()
+	return m2.fitOverlay(), tea.Batch(cmd, fc, cc)
 }
 
 // syncBar points the command bar at the executor's last user-caused command,
@@ -132,6 +136,10 @@ func (m Model) syncBar() Model {
 func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
 	if m2, cmd, ok := m.updateHeader(in); ok {
 		return m2, cmd
+	}
+	if _, key := in.(tea.KeyPressMsg); key && m.cap.scan != "" { // CAP-5: the error screen, any key exits
+		m.keys.Stop()
+		return m, tea.Quit
 	}
 	var cmd tea.Cmd
 	switch ev := in.(type) {
@@ -196,6 +204,9 @@ func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
 		if a, ok := keymap.Match(m.nav.top().view, m.keyCtx(), ev.String()); ok {
 			return m.act(a)
 		}
+		if m2, c, ok := m.blockedKey(ev.String()); ok { // its command is refused here (CAP-4)
+			return m2, c
+		}
 		return m, nil
 	}
 	m.keys, cmd = m.keys.Update(in) // pages and the rest are the keys list's
@@ -242,6 +253,9 @@ func (m Model) View() tea.View {
 }
 
 func (m Model) render() string {
+	if m.cap.scan != "" {
+		return m.opts.Theme.Finish(m.failureScreen())
+	}
 	hdr := m.headerView()
 	// The two lines after the frame are the bars that barRows counts.
 	parts := []string{m.frame(m.layoutUnder(hdr)), " " + m.hintBar(), " " + m.sty.Cmd.Render(m.opts.Theme.Text(m.commandBar()))}

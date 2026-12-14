@@ -125,7 +125,7 @@ func New() *Registry { return &Registry{down: map[Feature]string{}} }
 // feature that was still available, the feature becomes unavailable and the
 // event is returned with first true; every other record changes nothing.
 func (r *Registry) Observe(rec executor.Record) (ev Event, first bool) {
-	if !rec.Denied() {
+	if r == nil || !rec.Denied() {
 		return Event{}, false
 	}
 	f, name, ok := FeatureOf(strings.Fields(rec.Full()))
@@ -144,6 +144,9 @@ func (r *Registry) Observe(rec executor.Record) (ev Event, first bool) {
 
 // Available reports that f has not been refused in this session.
 func (r *Registry) Available(f Feature) bool {
+	if r == nil { // no registry: nothing was refused
+		return true
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	_, down := r.down[f]
@@ -152,6 +155,9 @@ func (r *Registry) Available(f Feature) bool {
 
 // Reason is why f is unavailable; empty while it is available.
 func (r *Registry) Reason(f Feature) string {
+	if r == nil {
+		return ""
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.down[f]
@@ -160,6 +166,9 @@ func (r *Registry) Reason(f Feature) string {
 // Reasons is a copy of the unavailable features and their reasons, the shape
 // keymap.Ctx.Caps takes.
 func (r *Registry) Reasons() map[string]string {
+	if r == nil {
+		return nil
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	out := make(map[string]string, len(r.down))

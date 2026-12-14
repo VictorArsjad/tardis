@@ -1,6 +1,7 @@
 package header_test
 
 import (
+	"context"
 	"errors"
 	"github.com/charmbracelet/x/ansi"
 	"strings"
@@ -135,3 +136,33 @@ func TestHEAD1_RowsCutOnlyFirstColumn(t *testing.T) {
 		}
 	}
 }
+
+// CAP-3: a part the server does not serve (skipped, or answered denied) shows
+// "-"; it is not a failed refresh, so it is neither stale nor an error.
+func TestCAP3_UnservedPartsShowDashAndAreNotStale(t *testing.T) {
+	f := executor.NewFake(t)
+	f.Script("INFO", executor.Reply{Err: errors.New("NOPERM this user has no permissions to run the 'info' command")}, 0)
+	denied := f.Do(context.Background(), executor.Cmd{Args: []any{"INFO"}})
+	dbs := ok(int64(12))
+
+	for name, info := range map[string]*executor.Result{"skipped": nil, "denied": &denied} {
+		t.Run(name, func(t *testing.T) {
+			s, err := header.State{}.ApplyParts(info, &dbs)
+			if err != nil || s.Stale {
+				t.Fatalf("err = %v, stale = %v; want neither", err, s.Stale)
+			}
+			want := " h:1  db0  -  -  keys 12  mem -  clients -"
+			if got := strings.TrimRight(s.View("h:1", 0), " "); got != want {
+				t.Errorf("view = %q\nwant   %q", got, want)
+			}
+		})
+	}
+	// the other part still updates, and a real failure of it is still stale
+	s, _ := header.State{}.ApplyParts(nil, &dbs)
+	s, err := s.ApplyParts(nil, ptr(bad("LOADING")))
+	if err == nil || !s.Stale || !strings.Contains(s.View("h:1", 0), "keys 12") {
+		t.Errorf("err = %v, stale = %v, view = %q", err, s.Stale, s.View("h:1", 0))
+	}
+}
+
+func ptr(r executor.Result) *executor.Result { return &r }

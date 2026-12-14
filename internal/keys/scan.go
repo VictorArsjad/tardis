@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/caps"
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
 
@@ -21,7 +22,7 @@ func loadPage(ctx context.Context, ex executor.Executor, req scanReq) tea.Cmd {
 		var exact exactResult
 		if cursor == "0" {
 			var err error
-			if exact, err = lookupExact(ctx, ex, req.filter, auto); err != nil {
+			if exact, err = lookupExact(ctx, ex, req.caps, req.filter, auto); err != nil {
 				return failed(ctx, gen, err)
 			}
 		}
@@ -54,7 +55,7 @@ func loadPage(ctx context.Context, ex executor.Executor, req scanReq) tea.Cmd {
 		if len(names) > room {
 			names = names[:max(0, room)]
 		}
-		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, names), sparse: sparse, exact: exact}
+		return PageMsg{gen: gen, cursor: cursor, items: describe(ctx, ex, req.caps, names), sparse: sparse, exact: exact}
 	}
 }
 
@@ -97,22 +98,24 @@ type exactResult struct {
 // lookupExact asks EXISTS about the filter's exact name, if it has one and then
 // TYPE and TTL of the key in one pipeline. A key that EXISTS finds but TYPE
 // calls "none" (or cannot answer for) was deleted in between: it is missing.
-func lookupExact(ctx context.Context, ex executor.Executor, f filter, auto bool) (exactResult, error) {
+func lookupExact(ctx context.Context, ex executor.Executor, reg *caps.Registry, f filter, auto bool) (exactResult, error) {
 	name := f.exact()
-	if name == "" {
+	if name == "" || !reg.Available(caps.Exists) || !reg.Available(caps.Type) { // no pin where the server refuses EXISTS or TYPE (CAP-1): the SCAN still finds the key
 		return exactResult{}, nil
 	}
 	res, stop := doOrStop(ctx, ex, executor.Cmd{Args: []any{"EXISTS", name}, Auto: auto})
 	switch {
 	case stop:
 		return exactResult{}, ctx.Err()
+	case res.Record.Denied(): // refused just now: the registry says so, and the SCAN goes on
+		return exactResult{}, nil
 	case res.Err != nil:
 		return exactResult{}, fmt.Errorf("EXISTS failed: %w", res.Err)
 	}
 	if n, _ := res.Value.(int64); n == 0 {
 		return exactResult{kind: exactMissing, it: item{name: name}}, nil
 	}
-	it := describe(ctx, ex, []string{name})[0]
+	it := describe(ctx, ex, reg, []string{name})[0]
 	switch {
 	case it.typ == "" || it.typ == "none":
 		return exactResult{kind: exactMissing, it: item{name: name}}, nil
@@ -141,26 +144,44 @@ func parseScan(v any) (cursor string, names []string, err error) {
 	return cursor, names, nil
 }
 
-func describe(ctx context.Context, ex executor.Executor, names []string) []item {
+func describe(ctx context.Context, ex executor.Executor, reg *caps.Registry, names []string) []item {
 	if len(names) == 0 {
 		return nil
 	}
+	// TYPE and TTL the server refused are left out: the column shows "?" and
+	// the call is not repeated for every key of every page (CAP-1).
+	typed, timed := reg.Available(caps.Type), reg.Available(caps.TTL)
 	cmds := make([]executor.Cmd, 0, 2*len(names))
 	for _, n := range names {
-		cmds = append(cmds, executor.Cmd{Args: []any{"TYPE", n}, Auto: true}, executor.Cmd{Args: []any{"TTL", n}, Auto: true})
+		if typed {
+			cmds = append(cmds, executor.Cmd{Args: []any{"TYPE", n}, Auto: true})
+		}
+		if timed {
+			cmds = append(cmds, executor.Cmd{Args: []any{"TTL", n}, Auto: true})
+		}
 	}
-	res := ex.Pipeline(ctx, cmds)
+	var res []executor.Result
+	if len(cmds) > 0 {
+		res = ex.Pipeline(ctx, cmds)
+	}
 	items := make([]item, len(names))
+	next := 0
 	for i, n := range names {
 		it := item{name: n}
-		if r := res[2*i]; r.Err == nil {
-			it.typ = fmt.Sprint(r.Value)
-			it.unsupported = !supported[it.typ]
-		}
-		if r := res[2*i+1]; r.Err == nil {
-			if secs, ok := r.Value.(int64); ok {
-				it.ttl, it.ttlKnown = secs, true
+		if typed {
+			if r := res[next]; r.Err == nil {
+				it.typ = fmt.Sprint(r.Value)
+				it.unsupported = !supported[it.typ]
 			}
+			next++
+		}
+		if timed {
+			if r := res[next]; r.Err == nil {
+				if secs, ok := r.Value.(int64); ok {
+					it.ttl, it.ttlKnown = secs, true
+				}
+			}
+			next++
 		}
 		items[i] = it
 	}

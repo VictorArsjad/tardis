@@ -71,7 +71,7 @@ func (m Model) openEntry(e keys.Entry) (Model, tea.Cmd) {
 	m = m.closeValue() // a new generation: replies for the key shown before are dropped
 	m.val.loading = true
 	m.nav = m.nav.push(page{view: keymap.ValuePane, entry: e})
-	return m, openValue(m.exec, m.val.gen, e.Name)
+	return m, openValue(m.readCtx(), m.exec, m.val.gen, e.Name)
 }
 
 // keysTitle is the keys pane's breadcrumb: KEYS, the database and the filter.

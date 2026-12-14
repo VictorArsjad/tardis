@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/caps"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
@@ -115,12 +116,14 @@ type scanReq struct {
 	room   int                 // how many more keys the list may take
 	auto   bool                // background load, not caused by the user
 	seen   map[string]struct{} // keys already listed; read only
+	caps   *caps.Registry      // refused commands are left out; nil: none is
 }
 
 // Model is the keys list.
 type Model struct {
 	exec executor.Executor
-	sty  *theme.Styles // colours and the selection look (WithStyles); nil: the default
+	sty  *theme.Styles  // colours and the selection look (WithStyles); nil: the default
+	caps *caps.Registry // what the server refused (WithCaps); nil: nothing
 	scan
 	viewport
 }
@@ -135,6 +138,13 @@ func New(exec executor.Executor) Model {
 // root model builds the styles once and passes them down.
 func (m Model) WithStyles(st theme.Styles) Model {
 	m.sty = &st
+	return m
+}
+
+// WithCaps gives the list the registry of refused commands: an EXISTS, TYPE or
+// TTL the server refused is not sent again (CAP-1).
+func (m Model) WithCaps(r *caps.Registry) Model {
+	m.caps = r
 	return m
 }
 
@@ -185,7 +195,7 @@ func (m Model) load(auto bool) (Model, tea.Cmd) {
 	var ctx context.Context
 	ctx, m.cancel = context.WithCancel(context.Background())
 	m.loading = true
-	return m, loadPage(ctx, m.exec, scanReq{gen: m.gen, cursor: m.cursor, filter: m.filter, room: MaxKeys - len(m.items), auto: auto, seen: m.seen})
+	return m, loadPage(ctx, m.exec, scanReq{gen: m.gen, cursor: m.cursor, filter: m.filter, room: MaxKeys - len(m.items), auto: auto, seen: m.seen, caps: m.caps})
 }
 
 // Stop cancels the page in flight; the root model calls it on quit.

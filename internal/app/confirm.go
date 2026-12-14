@@ -274,7 +274,7 @@ func (m Model) wrote(w wroteMsg) (Model, tea.Cmd) {
 		// Not suppressed: after a timeout or a dropped connection nobody knows
 		// whether Redis ran the write.
 		m, fl = m.Show(msg.WriteUncertain(res.Record.Display(), executor.Classify(res.Err)))
-	} else {
+	} else if !m.covered(res.Record) { // a refused command is flashed once, by the capability registry (CAP-2)
 		m, fl = m.Show(msg.WriteFailed(res.Err))
 	}
 	if !slices.ContainsFunc(w.results, func(r executor.Result) bool { return r.Err == nil }) {

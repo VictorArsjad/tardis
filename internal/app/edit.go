@@ -238,7 +238,7 @@ func written(key string, field []byte) writeDone {
 			r.later = t.Offset() > 0
 		}
 		m.val.restore = &r
-		return m, tea.Batch(m.refresh(), openValue(m.exec, m.val.gen, key))
+		return m, tea.Batch(m.refresh(), openValue(m.readCtx(), m.exec, m.val.gen, key))
 	}
 }
 

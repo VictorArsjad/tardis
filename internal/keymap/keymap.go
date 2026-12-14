@@ -150,9 +150,16 @@ type Binding struct {
 	Unlisted bool
 	// HardWired rows are shown but handled by the root model before routing.
 	HardWired bool
-	Write     bool           // changes data; hidden in read-only mode
-	Cap       string         // capability the server must have, empty for none
-	When      func(Ctx) bool // nil: always valid in its view
+	Write     bool // changes data; hidden in read-only mode
+	// Cap is the capability (a caps.Feature) the server must have, empty for
+	// none: the row is unavailable when the server refused its command (CAP-1).
+	// Need lists further capabilities the key needs as well (every one is
+	// required), OneOf alternatives of which one is enough (`a` creates a key
+	// of any type: it is unavailable only when every type's command is).
+	Cap   string
+	Need  []string
+	OneOf []string
+	When  func(Ctx) bool // nil: always valid in its view
 }
 
 // Row is a binding as the help modal and hint bar show it.
@@ -218,17 +225,17 @@ var keysList = []Binding{
 	{Key: "Esc", Label: "clear the filter", Redis: "SCAN 0 COUNT 200", Hint: "clear filter", Keys: []string{"esc"}, Action: ClearFilter, When: filterActive},
 	{Key: "m", Label: "load more", Redis: "SCAN <cursor> …", Keys: []string{"m"}, Action: LoadMore},
 	{Key: "ctrl-r", Label: "refresh", Redis: "SCAN 0 …", Keys: []string{"ctrl+r"}, Action: Refresh},
-	{Key: "a", Label: "add key", Redis: "SET NX, HSET, RPUSH, SADD, ZADD", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddKey, Write: true},
-	{Key: "d", Label: "delete key", Redis: "UNLINK key", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: Delete, Write: true},
+	{Key: "a", Label: "add key", Redis: "SET NX, HSET, RPUSH, SADD, ZADD", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddKey, Write: true, OneOf: []string{"set", "hset", "rpush", "sadd", "zadd"}},
+	{Key: "d", Label: "delete key", Redis: "UNLINK key", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: Delete, Write: true, Cap: "unlink"},
 	keyTTL, keyPersist, keyRename, keyCopy,
 }
 
 // The key actions shared by the keys list and the value pane: they act on the
 // selected key and on the open one.
 var (
-	keyTTL     = Binding{Key: "t", Label: "set TTL", Redis: "EXPIRE key n / PERSIST key", Hint: "ttl", HintLow: true, Keys: []string{"t"}, Action: SetTTL, Write: true}
-	keyPersist = Binding{Key: "p", Label: "remove the TTL", Redis: "PERSIST key", Hint: "persist", HintLow: true, Keys: []string{"p"}, Action: Persist, Write: true}
-	keyRename  = Binding{Key: "r", Label: "rename key", Redis: "RENAMENX old new / RENAME", Hint: "rename", HintLow: true, Keys: []string{"r"}, Action: Rename, Write: true}
+	keyTTL     = Binding{Key: "t", Label: "set TTL", Redis: "EXPIRE key n / PERSIST key", Hint: "ttl", HintLow: true, Keys: []string{"t"}, Action: SetTTL, Write: true, Cap: "expire"}
+	keyPersist = Binding{Key: "p", Label: "remove the TTL", Redis: "PERSIST key", Hint: "persist", HintLow: true, Keys: []string{"p"}, Action: Persist, Write: true, Cap: "persist"}
+	keyRename  = Binding{Key: "r", Label: "rename key", Redis: "RENAMENX old new / RENAME", Hint: "rename", HintLow: true, Keys: []string{"r"}, Action: Rename, Write: true, Cap: "renamenx"}
 	keyCopy    = Binding{Key: "y", Label: "copy the key name", Redis: "none", Hint: "copy", HintLow: true, Keys: []string{"y"}, Action: CopyKey}
 )
 
@@ -241,19 +248,19 @@ var valuePane = []Binding{
 	{Key: "f", Label: "cycle format (text, json, hex)", Redis: "none", Hint: "format", Keys: []string{"f"}, Action: CycleFormat},
 	{Key: "m", Label: "load more", Redis: "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000 / LRANGE|ZRANGE key <start> <end> / XRANGE|XREVRANGE key <id> + COUNT 100", Hint: "more", Keys: []string{"m"}, Action: ValueMore},
 	{Key: "o", Label: "toggle order (oldest / newest first)", Redis: "XRANGE key - + COUNT 100 / XREVRANGE key + - COUNT 100", Hint: "order", Keys: []string{"o"}, Action: ToggleOrder, When: onStream},
-	elem("string", "e", EditValue, "edit value", "SET key value KEEPTTL"),
-	elem("hash", "e", EditValue, "edit value", "HSET key field value"),
-	elem("list", "e", EditValue, "edit item", "LSET key index value"),
-	elem("set", "e", EditValue, "edit member", "SREM key old + SADD key new (MULTI)"),
-	elem("zset", "e", EditValue, "edit score", "ZADD key XX score member"),
-	elem("hash", "a", AddElem, "add field", "HSET key field value"),
-	elem("list", "a", AddElem, "add item", "RPUSH key value"),
-	elem("set", "a", AddElem, "add member", "SADD key member"),
-	elem("zset", "a", AddElem, "add member", "ZADD key score member"),
-	elem("hash", "d", DeleteElem, "delete field", "HDEL key field"),
-	elem("list", "d", DeleteElem, "delete item", "LSET key index tombstone, LREM key 1 tombstone"),
-	elem("set", "d", DeleteElem, "delete member", "SREM key member"),
-	elem("zset", "d", DeleteElem, "delete member", "ZREM key member"),
+	elem("string", "e", EditValue, "edit value", "SET key value KEEPTTL", "set"),
+	elem("hash", "e", EditValue, "edit value", "HSET key field value", "hset"),
+	elem("list", "e", EditValue, "edit item", "LSET key index value", "lset"),
+	elem("set", "e", EditValue, "edit member", "SREM key old + SADD key new (MULTI)", "srem", "sadd"),
+	elem("zset", "e", EditValue, "edit score", "ZADD key XX score member", "zadd"),
+	elem("hash", "a", AddElem, "add field", "HSET key field value", "hset"),
+	elem("list", "a", AddElem, "add item", "RPUSH key value", "rpush"),
+	elem("set", "a", AddElem, "add member", "SADD key member", "sadd"),
+	elem("zset", "a", AddElem, "add member", "ZADD key score member", "zadd"),
+	elem("hash", "d", DeleteElem, "delete field", "HDEL key field", "hdel"),
+	elem("list", "d", DeleteElem, "delete item", "LSET key index tombstone, LREM key 1 tombstone", "lset", "lrem"),
+	elem("set", "d", DeleteElem, "delete member", "SREM key member", "srem"),
+	elem("zset", "d", DeleteElem, "delete member", "ZREM key member", "zrem"),
 	keyTTL, keyPersist, keyRename, keyCopy,
 	{Key: "Esc", Label: "back to the keys list", Redis: "none", Hint: "back", Keys: []string{"esc"}, Action: Back},
 }
@@ -261,9 +268,12 @@ var valuePane = []Binding{
 // elem is the row of element action a (key key) for key type typ: each type
 // has its own, so the help says what the key does there ("edit score" on a
 // sorted set). The hint is the action's, the same for every type.
-func elem(typ, key string, a Action, label, redis string) Binding {
+//
+// caps are the capabilities its command(s) need: the first is the binding's
+// Cap, the rest its Need (a set's `e` sends SREM and SADD, both required).
+func elem(typ, key string, a Action, label, redis string, caps ...string) Binding {
 	hint := map[Action]string{EditValue: "edit", AddElem: "add", DeleteElem: "delete"}[a]
-	return Binding{Key: key, Label: label, Redis: redis, Hint: hint, HintLow: true, Keys: []string{key}, Action: a, Write: true, When: onType(typ, a)}
+	return Binding{Key: key, Label: label, Redis: redis, Hint: hint, HintLow: true, Keys: []string{key}, Action: a, Write: true, When: onType(typ, a), Cap: caps[0], Need: caps[1:]}
 }
 
 // global entries are valid in every view and come after the view's own.
@@ -310,7 +320,32 @@ func (b Binding) state(c Ctx) (shown bool, unavailable string) {
 	if b.Write && c.ReadOnly {
 		return false, ""
 	}
-	return true, c.Caps[b.Cap]
+	return true, b.missing(c)
+}
+
+// missing is why the server cannot serve b: the reason of the first required
+// capability it refused, or, when it has alternatives, of the first one if all
+// are refused. Empty when the binding works.
+func (b Binding) missing(c Ctx) string {
+	if why := c.Caps[b.Cap]; why != "" {
+		return why
+	}
+	for _, n := range b.Need {
+		if why := c.Caps[n]; why != "" {
+			return why
+		}
+	}
+	first := ""
+	for _, o := range b.OneOf {
+		why := c.Caps[o]
+		if why == "" {
+			return ""
+		}
+		if first == "" {
+			first = why
+		}
+	}
+	return first
 }
 
 func rowsOf(tbl []Binding, c Ctx) []Row {
@@ -358,6 +393,22 @@ func Routes(v View, c Ctx) []Binding {
 // Write (READ-1) and Cap (CAP-1): a key that is hidden or unavailable does
 // not match.
 func Match(v View, c Ctx, key string) (Action, bool) { return matchIn(table(v), c, key) }
+
+// Blocked is the binding that key would trigger in view v under c if its
+// command were not refused by the server, and why it is: the root model flashes
+// the reason when such a key is pressed (CAP-4).
+func Blocked(v View, c Ctx, key string) (b Binding, why string, ok bool) {
+	for _, b := range table(v) {
+		shown, why := b.state(c)
+		if !shown || why == "" || b.HardWired {
+			continue
+		}
+		if slices.Contains(b.Keys, key) {
+			return b, why, true
+		}
+	}
+	return Binding{}, "", false
+}
 
 // Commands are the `:` commands tardis reserves, as the prompt completes them:
 // the name, with a trailing space when it takes an argument.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/VictorArsjad/tardis/internal/caps"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -53,9 +54,9 @@ type valueMoreMsg struct {
 
 // openValue reads the key the value pane just opened. The list row may be
 // stale, so TYPE decides what the key is now.
-func openValue(exec executor.Executor, gen int, key string) tea.Cmd {
+func openValue(ctx context.Context, exec executor.Executor, gen int, key string) tea.Cmd {
 	return func() tea.Msg {
-		o, err := value.Open(context.Background(), exec, key)
+		o, err := value.Open(ctx, exec, key)
 		return valueOpenedMsg{gen: gen, key: key, o: o, err: err}
 	}
 }
@@ -254,4 +255,13 @@ func (m Model) windowBody(lay screenLayout) []string {
 		return layout.Block([]string{m.sty.Hint.Render(" " + msg.Empty)}, lay.valueW, lay.bodyH)
 	}
 	return m.val.shown.body(lay, m.sty)
+}
+
+// readCtx is the context of a value open: without a size read when the server
+// refused every size command (CAP-6).
+func (m Model) readCtx() context.Context {
+	if m.cap.reg.Available(caps.Size) {
+		return context.Background()
+	}
+	return value.WithoutSize(context.Background())
 }

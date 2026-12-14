@@ -234,7 +234,7 @@ func (w streamWindow) paged() bool { return w.offset > 0 || w.next != nil }
 // pane's title puts it before the TTL (see windowTitle), because a narrow pane
 // cuts the end of a long title and the order must survive that.
 func (w streamWindow) Title() string {
-	label := fmt.Sprintf("XLEN %d", w.size)
+	label := sizeLabel("XLEN", w.size)
 	switch {
 	case len(w.entries) == 0:
 		return label
