@@ -90,14 +90,22 @@ func TestAC7_AListItemThatMovedIsNotWrittenAgainstARealServer(t *testing.T) {
 	if err := c.RPush(ctx, key, "a", "b", "c").Err(); err != nil {
 		t.Fatal(err)
 	}
-	m, _ := realApp(t, 0)
+	m, ex := realApp(t, 0)
 	m = filterTo(t, m, key)
 	m = press(t, m, "enter", "j") // b, index 1
 	if err := c.LPush(ctx, key, "new").Err(); err != nil {
 		t.Fatal(err)
 	}
+	n := len(ex.Records())
 	m = press(t, m, "d")
-	if hasDialog(m) || !strings.Contains(screen(m), "item changed, reload") {
+	// The flash is cut to the room the border has at 100 columns, so the safety
+	// property is read from the trace: nothing that writes was sent.
+	for _, sent := range cmdsAfter(ex, n) {
+		if w, _, _ := strings.Cut(sent, " "); slices.Contains([]string{"LSET", "LREM", "MULTI", "EXEC"}, w) {
+			t.Errorf("sent %q after the item moved: %v", sent, cmdsAfter(ex, n))
+		}
+	}
+	if hasDialog(m) || !strings.Contains(screen(m), "item chan") { // what survives the cut
 		t.Errorf("screen:\n%s", screen(m))
 	}
 	if got, _ := c.LRange(ctx, key, 0, -1).Result(); !slices.Equal(got, []string{"new", "a", "b", "c"}) {
@@ -227,12 +235,12 @@ func TestEDIT5_TheWizardNeverOverwritesOrAddsToAnExistingKeyAgainstARealServer(t
 	if err := c.Set(ctx, key, "keep", 0).Err(); err != nil {
 		t.Fatal(err)
 	}
-	m, _ := realApp(t, 0)
+	m, _ := realApp(t, 0) // 100 columns: the flash is cut, so its start is asserted
 	// string: SET NX answers nil
 	m = typed(t, press(t, m, "a"), key)
 	m = press(t, m, "enter", "enter")
 	m = confirm(t, ctrlS(t, typed(t, m, "x")))
-	if v, _ := c.Get(ctx, key).Result(); v != "keep" || !strings.Contains(screen(m), "key already exists, nothing written") {
+	if v, _ := c.Get(ctx, key).Result(); v != "keep" || !strings.Contains(screen(m), "key already") {
 		t.Errorf("value %q:\n%s", v, screen(m))
 	}
 	// a hash onto a string: the EXISTS check stops it before a WRONGTYPE
@@ -240,7 +248,7 @@ func TestEDIT5_TheWizardNeverOverwritesOrAddsToAnExistingKeyAgainstARealServer(t
 	m = press(t, m, "enter", "j", "enter")
 	m = typed(t, press(t, typed(t, m, "f"), "enter"), "v")
 	m = confirm(t, ctrlS(t, m))
-	if v, _ := c.Get(ctx, key).Result(); v != "keep" || !strings.Contains(screen(m), "key already exists, nothing written") {
+	if v, _ := c.Get(ctx, key).Result(); v != "keep" || !strings.Contains(screen(m), "key already") {
 		t.Errorf("value %q:\n%s", v, screen(m))
 	}
 }
