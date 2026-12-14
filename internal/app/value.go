@@ -240,13 +240,17 @@ func (m Model) scroll(a keymap.Action) Model {
 // windowTitle is the value pane's title once a window is read (VIEW-13): the
 // key, its type, the window's size (and a stream's order), the TTL as of the
 // open, and the format.
-func (m Model) windowTitle(name string) string {
+func (m Model) windowTitle(name string, minimal bool) string {
 	v := m.val
 	size := v.win.Title()                   // not the stream's order: see streamWindow.Title for why it is added here
 	if o, ok := v.win.(value.Ordered); ok { // before the TTL: a narrow pane cuts the end of a long title
 		size += "  " + msg.OrderLabel(o.Order())
 	}
-	return fmt.Sprintf("%s  %s  %s  TTL %s  fmt %s", name, v.info.Type, size, keys.FormatTTL(v.info.TTL), v.format)
+	ttl := keys.FormatTTL(v.info.TTL) // VIEW-13
+	if minimal {
+		ttl = keys.FormatTTLShort(v.info.TTL) // MIN-5
+	}
+	return fmt.Sprintf("%s  %s  %s  TTL %s  fmt %s", name, v.info.Type, size, ttl, v.format)
 }
 
 // windowBody is the window's rows in the pane, scrolled.

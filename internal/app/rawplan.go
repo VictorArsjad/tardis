@@ -364,9 +364,22 @@ func (m Model) rawWrote(w wroteMsg) (Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	// Decision (review round B2): a confirmed raw write creates no flash
+	// in full mode — the pane and the always-visible command bar are its
+	// feedback there. In minimal mode there is no always-visible bar, and
+	// the bar's per-flash latch (MIN-3) needs a flash entry to attach to
+	// and expire with, so push a short info flash there only: minimal
+	// hides it in the header, and the bar shows the raw write until it
+	// expires. Latching without a flash would need a second timer.
+	var cmds []tea.Cmd
+	if m.minimal() {
+		var fl tea.Cmd
+		m, fl = m.Show(msg.RawDone(res.Record.Display()))
+		cmds = append(cmds, fl)
+	}
 	var load tea.Cmd
 	m.keys, load = m.keys.Restart()
-	return m, tea.Batch(load, m.refresh())
+	return m, tea.Batch(append([]tea.Cmd{load, m.refresh()}, cmds...)...)
 }
 
 // openKeyPaged is the large-read dialog's yes: the key opens in the value pane.

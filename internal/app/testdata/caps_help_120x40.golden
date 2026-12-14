@@ -21,6 +21,7 @@
 │ │ p        remove the TTL        PERSIST key                                                                       │ │
 │ │ r        rename key            RENAMENX old new / RENAME                                                         │ │
 │ │ y        copy the key name     none                                                                              │ │
+│ │ z        minimal mode          none                                                                              │ │
 │ │ :        raw command           the command you type                                                              │ │
 │ │ :db <n>  switch database       SELECT n                                                                          │ │
 │ │ L        command log           none                                                                              │ │
@@ -34,7 +35,6 @@
 │                                              │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │
-│                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  a add  t ttl  p persist  r rename  y copy  : command  ? help  :q quit                  
+ j/k move  Enter open  / filter  a add  t ttl  p persist  r rename  y copy  z minimal  : command  ? help  :q quit       
  UNLINK user:1042   ✗ NOPERM this user has no permissions to run the 'unlink' command  1.0ms                            

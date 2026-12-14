@@ -109,6 +109,34 @@ func TestHELP5_FrontAndPushDoNotChangeTheReceiver(t *testing.T) {
 	}
 }
 
+// MIN-3: each entry carries its own command-bar qualifier to the front;
+// expiry never recomputes it from whatever is newest then.
+func TestMIN3_FrontBarIsPerEntry(t *testing.T) {
+	var q flash.Queue
+	if q.FrontBar() {
+		t.Fatal("empty queue has no qualifier")
+	}
+	q = q.PushBar(t0, flash.Warn, "capped", false)
+	q = q.PushBar(t0, flash.Info, "created", true)
+	if q.FrontBar() {
+		t.Error("the front (capped) entry must not carry the queued entry's qualifier")
+	}
+	if got := at(&q, t0.Add(3*time.Second)); got != "created" || !q.FrontBar() {
+		t.Errorf("after expiry front = %q bar = %v, want the queued entry with its own qualifier", got, q.FrontBar())
+	}
+	if got := at(&q, t0.Add(6*time.Second)); got != "" || q.FrontBar() {
+		t.Errorf("after the second expiry front = %q bar = %v, want empty", got, q.FrontBar())
+	}
+	q = q.Push(t0, flash.Info, "plain")
+	if q.FrontBar() {
+		t.Error("Push without PushBar carries no qualifier")
+	}
+	q = q.PushBar(t0, flash.Info, "written", true).Clear()
+	if q.Len() != 0 || q.FrontBar() {
+		t.Error("Clear must empty the queue and its qualifier")
+	}
+}
+
 func TestHELP5_PushKeepsOnlyTheOneLineOfTextShown(t *testing.T) {
 	var q flash.Queue
 	q = q.Push(t0, flash.Error, " \x1b[31mERR\x1b[0m first\r\n\tsecond \n")

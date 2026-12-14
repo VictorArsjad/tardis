@@ -130,6 +130,15 @@ func RawBusy(cmd string) flash.Message {
 	return warn("not run: screen busy: " + layout.EscapeName(cmd))
 }
 
+// RawDone is for a raw write Redis accepted, pushed only in minimal mode
+// (rawWrote, MIN-3): minimal hides info flashes in its header, so this
+// text is seen only as the entry the command-bar latch attaches to, and
+// if the user toggles back to full while it is front. In full mode a raw
+// write shows no flash (the pane and the always-visible bar suffice).
+func RawDone(display string) flash.Message {
+	return info(layout.EscapeName(display) + " done")
+}
+
 // RawSizeFailed heads the pane's line for a size check that failed.
 const RawSizeFailed = "size check failed, nothing sent"
 

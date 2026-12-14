@@ -98,7 +98,7 @@ func TestKEYS4_NarrowBorderCutsTheFilterTitle(t *testing.T) {
 	m = press(t, m, "/")
 	m = press(t, m, typeKeys("a-very-long-filter-text-that-cannot-fit-in-a-narrow-border*")...)
 	m = press(t, m, "enter")
-	m = resizeTo(t, m, 30, 12)
+	m = resizeTo(t, m, 30, 24) // full mode at a narrow width (below 24 rows is minimal, ticket 24)
 	b := topBorder(m)
 	if !strings.HasPrefix(b, "╭─ KEYS  db0 › a-very") || strings.Contains(b, "narrow-border*") {
 		t.Errorf("border = %q", b)

@@ -52,22 +52,23 @@ type item struct {
 // scan is the state of one SCAN walk. restart starts a new walk and keeps the
 // filter, so ctrl-r keeps it (KEYS-8).
 type scan struct {
-	filter  filter
-	items   []item
-	seen    map[string]struct{}
-	cursor  string
-	done    bool // SCAN returned cursor 0
-	capped  bool
-	typeW   int // widest TYPE text loaded, at least the header's
-	ttlW    int // widest TTL text loaded, at least the header's
-	loading bool
-	failed  bool               // the last page failed (Failed)
-	gen     int                // bumped by restart so a stale page is dropped
-	cancel  context.CancelFunc // stops the page in flight (restart, quit)
+	filter    filter
+	items     []item
+	seen      map[string]struct{}
+	cursor    string
+	done      bool // SCAN returned cursor 0
+	capped    bool
+	typeW     int // widest TYPE text loaded, at least the header's
+	ttlW      int // widest TTL text loaded, at least the header's
+	ttlShortW int // widest short TTL text loaded (MIN-5), at least the header's
+	loading   bool
+	failed    bool               // the last page failed (Failed)
+	gen       int                // bumped by restart so a stale page is dropped
+	cancel    context.CancelFunc // stops the page in flight (restart, quit)
 }
 
 func newScan() scan {
-	return scan{seen: map[string]struct{}{}, cursor: "0", typeW: len("TYPE"), ttlW: len("TTL")}
+	return scan{seen: map[string]struct{}{}, cursor: "0", typeW: len("TYPE"), ttlW: len("TTL"), ttlShortW: len("TTL")}
 }
 
 // restart begins a new walk from cursor 0 in a new generation.
@@ -78,16 +79,22 @@ func (s scan) restart() scan {
 	s.items, s.seen = nil, map[string]struct{}{}
 	s.cursor = "0"
 	s.done, s.capped, s.loading, s.failed = false, false, false, false
-	s.typeW, s.ttlW = len("TYPE"), len("TTL")
+	s.typeW, s.ttlW, s.ttlShortW = len("TYPE"), len("TTL"), len("TTL")
 	s.gen++
 	return s
+}
+
+// bumpTTL widens both TTL columns (full and minimal forms) to fit it.
+func (s *scan) bumpTTL(it item) {
+	s.ttlW = max(s.ttlW, len([]rune(it.ttlText())))
+	s.ttlShortW = max(s.ttlShortW, len([]rune(it.ttlTextShort())))
 }
 
 // add appends it to the list and widens the TYPE and TTL columns to fit it.
 func (s *scan) add(it item) {
 	s.items = append(s.items, it)
 	s.typeW = max(s.typeW, len([]rune(it.typeText())))
-	s.ttlW = max(s.ttlW, len([]rune(it.ttlText())))
+	s.bumpTTL(it)
 }
 
 // viewport is the selection and the window onto the items.
@@ -122,9 +129,10 @@ type scanReq struct {
 
 // Model is the keys list.
 type Model struct {
-	exec executor.Executor
-	sty  *theme.Styles  // colours and the selection look (WithStyles); nil: the default
-	caps *caps.Registry // what the server refused (WithCaps); nil: nothing
+	exec    executor.Executor
+	sty     *theme.Styles  // colours and the selection look (WithStyles); nil: the default
+	caps    *caps.Registry // what the server refused (WithCaps); nil: nothing
+	minimal bool           // minimal mode (MIN-5, mockup i): short TTLs and the ▌ selection mark (WithMinimal)
 	scan
 	viewport
 }
@@ -146,6 +154,15 @@ func (m Model) WithStyles(st theme.Styles) Model {
 // TTL the server refused is not sent again (CAP-1).
 func (m Model) WithCaps(r *caps.Registry) Model {
 	m.caps = r
+	return m
+}
+
+// WithMinimal sets the layout mode the list draws in (MIN-5). The root app
+// decides the mode once (from --minimal, z and the terminal height) and
+// hands it down here through the screen layout; the list never asks the
+// terminal itself.
+func (m Model) WithMinimal(minimal bool) Model {
+	m.minimal = minimal
 	return m
 }
 

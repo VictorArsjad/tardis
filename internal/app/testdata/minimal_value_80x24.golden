@@ -1,0 +1,24 @@
+ 127.0.0.1:6379 db0
+user:1042  hash  HLEN 2  TTL 45s  fmt text                                      
+ FIELD  VALUE                                                                   
+ name   Ana                                                                     
+ plan   pro                                                                     
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                

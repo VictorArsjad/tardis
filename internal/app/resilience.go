@@ -112,8 +112,8 @@ func (m Model) probed(p probedMsg) (Model, tea.Cmd) {
 		return m, m.nextRetry()
 	}
 	m.link.lost, m.link.attempt = false, 0
-	m.hdr.state.Stale = false   // the refresh below sets it again if INFO still fails
-	m.hdr.flash = flash.Queue{} // "connection lost" is over: "reconnected" replaces it, it does not queue behind it
+	m.hdr.state.Stale = false         // the refresh below sets it again if INFO still fails
+	m.hdr.flash = m.hdr.flash.Clear() // "connection lost" is over: "reconnected" replaces it, it does not queue behind it; cleared through the same push path below, so the latch is recomputed there and the consumed Seq stands
 	m, fl := m.pushMsg(msg.Reconnected())
 	cmds := []tea.Cmd{fl, m.refresh()}
 	if m.link.needKeys || m.keys.Failed() {

@@ -300,36 +300,12 @@ func TestHELP5_LongFlashIsCutInTheBorderAt80Columns(t *testing.T) {
 	}
 }
 
-func TestHEAD1_FallsBackToOneLineBelow24Rows(t *testing.T) {
-	m, _ := startClock(t, headerFake(t))
-	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 23})
-	lines := strings.Split(screen(m), "\n")
-	if len(lines) != 23 {
-		t.Fatalf("want 23 lines, got %d", len(lines))
-	}
-	want := " 127.0.0.1:6379  db0  Redis 7.4.1  master  keys 42  mem 1.00M  clients 3"
-	if strings.TrimRight(lines[0], " ") != want || !strings.HasPrefix(lines[1], "╭─ KEYS  db0 ─") {
-		t.Errorf("below 24 rows the header is one line:\n%s", strings.Join(lines[:3], "\n"))
-	}
-}
-
-func TestHELP5_FallbackFlashesInTheBorderTitleAndStaleStaysInTheLine(t *testing.T) {
-	f := headerFake(t)
-	m, c := startClock(t, f)
-	m, _ = run(t, m, tea.WindowSizeMsg{Width: 120, Height: 23})
-	f.Script("INFO", executor.Reply{Err: errors.New("LOADING dataset")}, time.Millisecond)
-	m = c.fire(t, m, 5*time.Second)
-	lines := strings.Split(screen(m), "\n")
-	if !strings.HasPrefix(lines[1], "╭─ KEYS  db0 ") || !strings.Contains(lines[1], "⚠ INFO: LOADING dataset ─") {
-		t.Errorf("flash must be in the border title: %q", lines[1])
-	}
-	if l := strings.TrimRight(lines[0], " "); strings.Contains(l, "LOADING") || !strings.HasSuffix(l, "(stale)") {
-		t.Errorf("one-line header has (stale) at its end and no flash: %q", l)
-	}
-}
+// Below 24 rows tardis is minimal (ticket 24 replaces the old one-line full
+// header fallback): TestMIN7_AutoMinimalBelow24Rows and the MIN header tests
+// in minimal_test.go cover that screen. This test is the full header's.
 
 func TestHEAD1_BodyHeightFollowsHeaderHeight(t *testing.T) {
-	for _, tc := range []struct{ rows, header int }{{23, 1}, {24, 3}, {30, 3}, {50, 3}} {
+	for _, tc := range []struct{ rows, header int }{{24, 3}, {30, 3}, {50, 3}} {
 		m, _ := startClock(t, headerFake(t))
 		m, _ = run(t, m, tea.WindowSizeMsg{Width: 100, Height: tc.rows})
 		lines := strings.Split(screen(m), "\n")
@@ -369,14 +345,6 @@ func assertFits(t *testing.T, lines []string, width, height int) {
 		if w := ansi.StringWidth(l); w > width {
 			t.Errorf("line %d is %d columns, want at most %d: %q", i, w, width, l)
 		}
-	}
-}
-
-func TestHEAD3_StaleVisibleInNarrowFallbackHeader(t *testing.T) {
-	lines := staleAt(t, 23)
-	assertFits(t, lines, 80, 23)
-	if l := strings.TrimRight(lines[0], " "); !strings.HasSuffix(l, "… (stale)") {
-		t.Errorf("header = %q, want it cut with … and ending in (stale)", l)
 	}
 }
 
