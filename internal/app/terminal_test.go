@@ -111,6 +111,16 @@ func paneScreens(t *testing.T, th theme.Theme, w, h int) map[string]tea.Model {
 	r = rawRun(t, r, "PING")
 	r = rawRun(t, r, "KEYS user:*") // refused: the pane's failure style
 	out["raw"] = r
+	// The guarded raw commands: the DEL rewrite, the type-back and the
+	// large-read dialogs, and a rewritten read in the pane.
+	g, _ := startThemed(t, keysDB(), th, w, h)
+	out["guard-del"] = rawRun(t, g, "DEL a")
+	out["guard-flush"] = press(t, rawRun(t, g, "FLUSHDB"), "d", "b")
+	big, bf := startThemed(t, setDB("red", "green"), th, w, h)
+	bf.Script("SCARD", executor.Reply{Value: int64(2500)}, 0)
+	out["guard-large"] = rawRun(t, big, "SMEMBERS tags")
+	sm, _ := startThemed(t, setDB("red", "green"), th, w, h)
+	out["guard-rewritten"] = rawRun(t, sm, "SMEMBERS tags")
 	return out
 }
 
@@ -208,15 +218,6 @@ func allScreens(t *testing.T, th theme.Theme, w, h int) map[string]tea.Model {
 	out["overwrite"] = press(t, w2, "r", "s", "e", "s", "s", "i", "o", "n", ":", "9", "enter", "y")
 	f.Script("SCAN", executor.Reply{Err: refused()}, 0)
 	out["lost"] = press(t, w2, "ctrl+r")
-	// The guarded raw commands: the refusal with its hint, the DEL rewrite, the
-	// type-back and the large-read dialogs, and a rewritten read in the pane.
-	out["guard-keys"] = rawRun(t, k, "KEYS u*")
-	out["guard-del"] = rawRun(t, k, "DEL a")
-	out["guard-flush"] = press(t, rawRun(t, k, "FLUSHDB"), "d", "b")
-	big, bf := startThemed(t, setDB("red", "green"), th, w, h)
-	bf.Script("SCARD", executor.Reply{Value: int64(2500)}, 0)
-	out["guard-large"] = rawRun(t, big, "SMEMBERS tags")
-	out["guard-rewritten"] = rawRun(t, s, "SMEMBERS tags")
 	return out
 }
 

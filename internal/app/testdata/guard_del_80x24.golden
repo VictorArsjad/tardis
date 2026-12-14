@@ -20,5 +20,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  d delete  t ttl  : command  ? help  :q quit    
+ j/k move  Enter open  / filter  a add  d delete  : command  ? help  :q quit    
  PING   ✓ 1 item  0.0ms                                                         

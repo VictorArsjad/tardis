@@ -202,7 +202,7 @@ type wroteMsg struct {
 	partial writeDone
 	results []executor.Result
 	db      int
-	refused error // verify stopped the write: nothing was sent
+	refused error    // verify stopped the write: nothing was sent
 	raw     bool     // the reply of a raw command: see confirmContent.raw
 	typed   []string // raw: the command as typed, when it was rewritten
 }
