@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -28,8 +27,37 @@ import (
 // filter the user has, and a flash says "created". A stream cannot be created
 // here (v1).
 
+// newKeyType is one type the wizard creates: how its first element is asked
+// for and the one command that writes it. lead is what the bottom line asks
+// before the editor: "" nothing, "field" a hash field, "score" a sorted set
+// score. cmd gets that answer and the text of the editor; value is the index
+// of the command's argument that the dialog cuts when it is long.
+type newKeyType struct {
+	typ   string
+	what  string // the editor's title: what is being written
+	lead  string
+	value int
+	cmd   func(name, lead string, text []byte) executor.Cmd
+}
+
 // newKeyTypes are the types the wizard creates, in the chooser's order.
-var newKeyTypes = []string{"string", "hash", "list", "set", "zset"}
+var newKeyTypes = []newKeyType{
+	{typ: "string", what: "string value", value: 2, cmd: func(name, _ string, text []byte) executor.Cmd {
+		return executor.Cmd{Args: []any{"SET", name, string(text), "NX"}}
+	}},
+	{typ: "hash", what: "hash field", lead: "field", value: 3, cmd: func(name, field string, text []byte) executor.Cmd {
+		return executor.Cmd{Args: []any{"HSET", name, field, string(text)}}
+	}},
+	{typ: "list", what: "first list item", value: 2, cmd: func(name, _ string, text []byte) executor.Cmd {
+		return executor.Cmd{Args: []any{"RPUSH", name, string(text)}}
+	}},
+	{typ: "set", what: "first set member", value: 2, cmd: func(name, _ string, text []byte) executor.Cmd {
+		return executor.Cmd{Args: []any{"SADD", name, string(text)}}
+	}},
+	{typ: "zset", what: "first sorted set member", lead: "score", value: 3, cmd: func(name, score string, text []byte) executor.Cmd {
+		return executor.Cmd{Args: []any{"ZADD", name, score, string(text)}}
+	}},
+}
 
 // addKey is `a` in the keys list.
 func (m Model) addKey() (Model, tea.Cmd) {
@@ -54,12 +82,12 @@ type chooserContent struct {
 
 func (c chooserContent) Rebuild(m Model) overlay.Box {
 	lines := make([]string, len(newKeyTypes))
-	for i, typ := range newKeyTypes {
+	for i, nt := range newKeyTypes {
 		marker := "  "
 		if i == c.sel {
 			marker = "> "
 		}
-		lines[i] = marker + msg.TypeLabel(typ)
+		lines[i] = marker + msg.TypeLabel(nt.typ)
 	}
 	return overlay.New(msg.ChooserTitle(c.name), keymap.FooterLine(keymap.Chooser, m.keyCtx()), lines)
 }
@@ -81,58 +109,31 @@ func (c chooserContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 	return m, nil
 }
 
-// freshWrite is the dialog of the first write of a new key: cmd is its command,
-// value the index of the argument that is abbreviated when long.
-func freshWrite(name string, cmd executor.Cmd, value int, nx bool) confirmContent {
-	c := confirmContent{cmds: []executor.Cmd{cmd}, abbrevArg: value, done: created(name)}
-	if !nx {
-		c.verify = absent(name)
+// firstElement opens the input for the first element of the new key: the
+// dialog of a string is SET NX; every other type has no NX, so its dialog also
+// checks that the name is free (absent).
+func (m Model) firstElement(name string, nt newKeyType) (Model, tea.Cmd) {
+	build := func(lead string, text []byte) confirmContent {
+		c := confirmContent{cmds: []executor.Cmd{nt.cmd(name, lead, text)}, abbrevArg: nt.value, done: created(name)}
+		if nt.typ != "string" {
+			c.verify = absent(name)
+		}
+		return c
 	}
-	return c
-}
-
-// firstElement opens the input for the first element of the new key.
-func (m Model) firstElement(name, typ string) (Model, tea.Cmd) {
-	edit := func(m Model, title string, write func(text []byte) confirmContent) Model {
-		return m.showOverlay(newEditor(m, editSpec{
-			Title: msg.NewKeyTitle(name, title),
-			Fresh: true,
-			Write: func(_ Model, text []byte) confirmContent { return write(text) },
-		}))
+	title := func(extra string) string { return msg.NewKeyTitle(name, nt.what+extra) }
+	switch nt.lead {
+	case "field":
+		return m.askFieldThen(
+			func(field string) string { return msg.NewKeyTitle(name, nt.what+" "+field) },
+			func(_ Model, field string, text []byte) confirmContent { return build(field, text) })
+	case "score":
+		return m.askScoreThen(msg.NewKeyTitle(name, nt.what), func(_ Model, score string, text []byte) confirmContent { return build(score, text) })
 	}
-	switch typ {
-	case "string":
-		return edit(m, "string value", func(text []byte) confirmContent {
-			return freshWrite(name, executor.Cmd{Args: []any{"SET", name, string(text), "NX"}}, 2, true)
-		}), nil
-	case "list":
-		return edit(m, "first list item", func(text []byte) confirmContent {
-			return freshWrite(name, executor.Cmd{Args: []any{"RPUSH", name, string(text)}}, 2, false)
-		}), nil
-	case "set":
-		return edit(m, "first set member", func(text []byte) confirmContent {
-			return freshWrite(name, executor.Cmd{Args: []any{"SADD", name, string(text)}}, 2, false)
-		}), nil
-	case "hash":
-		m.ask = askState{Prompt: NewPrompt(msg.FieldPrompt).Open(), submit: func(m Model, field string) (Model, tea.Cmd) {
-			if field == "" {
-				return m.Show(msg.FieldEmpty())
-			}
-			return edit(m, "hash field "+field, func(text []byte) confirmContent {
-				return freshWrite(name, executor.Cmd{Args: []any{"HSET", name, field, string(text)}}, 3, false)
-			}), nil
-		}}
-	case "zset":
-		m.ask = askState{Prompt: NewPrompt(msg.ScoreNewPrompt).Open(), submit: func(m Model, score string) (Model, tea.Cmd) {
-			if !validScore(score) {
-				return m.Show(msg.ScoreBad())
-			}
-			return edit(m, "first sorted set member, score "+strings.TrimSpace(score), func(text []byte) confirmContent {
-				return freshWrite(name, executor.Cmd{Args: []any{"ZADD", name, score, string(text)}}, 3, false)
-			}), nil
-		}}
-	}
-	return m, nil
+	return m.showOverlay(newEditor(m, editSpec{
+		Title: title(""),
+		Fresh: true,
+		Write: func(_ Model, text []byte) confirmContent { return build("", text) },
+	})), nil
 }
 
 // absent is the verify of a create without NX: the name must be free.

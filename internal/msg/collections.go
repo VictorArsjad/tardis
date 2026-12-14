@@ -41,6 +41,10 @@ func ItemTooLargeToDelete() flash.Message {
 	return warn("item too large to delete safely (this view holds only the start of it)")
 }
 
+// MemberGone is for a sorted set member that was removed after the row was
+// read: the score edit is not sent.
+func MemberGone() flash.Message { return warn("member gone, nothing changed") }
+
 // MemberInSet is the dialog's note for a member added to a set that has it.
 func MemberInSet() string { return "already in the set; adding it changes nothing" }
 

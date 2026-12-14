@@ -171,24 +171,31 @@ func (m Model) editHashValue(key string) (Model, tea.Cmd) {
 	})), nil
 }
 
-// addHashField is `a` on a hash: the field name is asked on the bottom line,
-// then the value in the editor (submitFieldName).
-func (m Model) addHashField(key string) (Model, tea.Cmd) {
-	m.ask = askState{Prompt: NewPrompt(msg.FieldPrompt).Open(), kind: keymap.AddElem, name: key}
+// askFieldThen is the field-name prompt followed by the editor for the field's
+// value: `a` on a hash and the first field of a new hash are the same two steps
+// with another title and another command. An empty name is an error; any other
+// text is the name as typed.
+func (m Model) askFieldThen(title func(field string) string, build func(m Model, field string, text []byte) confirmContent) (Model, tea.Cmd) {
+	m.ask = askState{Prompt: NewPrompt(msg.FieldPrompt).Open(), submit: func(m Model, name string) (Model, tea.Cmd) {
+		if name == "" {
+			return m.Show(msg.FieldEmpty())
+		}
+		return m.showOverlay(newEditor(m, editSpec{
+			Title: title(name),
+			Fresh: true,
+			Write: func(m Model, text []byte) confirmContent { return build(m, name, text) },
+		})), nil
+	}}
 	return m, nil
 }
 
-// submitFieldName is the answer of the `a` prompt: the editor for the new
-// field's value. An empty name is an error; any other text is the name as typed.
-func (m Model) submitFieldName(key, name string) (Model, tea.Cmd) {
-	if name == "" {
-		return m.Show(msg.FieldEmpty())
-	}
-	return m.showOverlay(newEditor(m, editSpec{
-		Title: msg.EditFieldTitle(key, name),
-		Fresh: true,
-		Write: hashWrite{key: key, field: []byte(name), add: true}.dialog,
-	})), nil
+// addHashField is `a` on a hash (EDIT-3).
+func (m Model) addHashField(key string) (Model, tea.Cmd) {
+	return m.askFieldThen(
+		func(field string) string { return msg.EditFieldTitle(key, field) },
+		func(m Model, field string, text []byte) confirmContent {
+			return hashWrite{key: key, field: []byte(field), add: true}.dialog(m, text)
+		})
 }
 
 // deleteHashField is `d` on a hash row: HDEL key field (EDIT-5).

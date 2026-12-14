@@ -218,6 +218,12 @@ func TestKeyspaceCollectionWrites(t *testing.T) {
 	if r := do(f, "ZADD", "z", "junk", "p"); r.Err == nil || r.Err.Error() != "ERR value is not a valid float" {
 		t.Errorf("ZADD junk = %+v", r)
 	}
+	if r := do(f, "ZSCORE", "z", "m"); r.Value != "5" {
+		t.Errorf("ZSCORE m = %v", r.Value)
+	}
+	if r := do(f, "ZSCORE", "z", "ghost"); r.Value != nil || r.Err != nil {
+		t.Errorf("ZSCORE of a missing member = %+v, want nil", r)
+	}
 	if r := do(f, "ZREM", "z", "n", "ghost"); r.Value != int64(1) || len(k.ZSets["z"]) != 2 {
 		t.Errorf("ZREM = %v, %v", r.Value, k.ZSets["z"])
 	}

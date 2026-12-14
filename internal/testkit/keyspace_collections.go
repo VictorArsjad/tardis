@@ -32,6 +32,7 @@ func (k *Keyspace) installCollectionWrites(f *executor.Fake) {
 	f.ScriptFunc("SREM", k.srem)
 	f.ScriptFunc("ZADD", k.zadd)
 	f.ScriptFunc("ZREM", k.zrem)
+	f.ScriptFunc("ZSCORE", k.zscore)
 }
 
 // kind checks that name is absent or of type typ: ok is false with the reply
@@ -302,4 +303,16 @@ func (k *Keyspace) zrem(args []any) executor.Reply {
 		k.remove(name)
 	}
 	return executor.Reply{Value: n}
+}
+
+// zscore answers ZSCORE key member: the score as written, nil for a member or
+// key that is not there.
+func (k *Keyspace) zscore(args []any) executor.Reply {
+	member := fmt.Sprint(args[2])
+	for _, m := range k.ZSets[fmt.Sprint(args[1])] {
+		if m.Member == member {
+			return executor.Reply{Value: m.Score}
+		}
+	}
+	return executor.Reply{}
 }

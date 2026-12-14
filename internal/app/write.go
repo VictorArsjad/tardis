@@ -71,8 +71,6 @@ func (m Model) askKey(k tea.KeyPressMsg) (Model, tea.Cmd) {
 		return m.ask.submit(m, res.Text)
 	}
 	switch m.ask.kind {
-	case keymap.AddElem:
-		return m.submitFieldName(m.ask.name, res.Text)
 	case keymap.SetTTL:
 		return m.submitTTL(m.ask.name, res.Text)
 	default:

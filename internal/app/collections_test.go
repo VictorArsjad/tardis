@@ -575,3 +575,22 @@ func TestEDIT3_AFailedItemCheckIsClassified(t *testing.T) {
 		t.Errorf("a lost connection is flashed as a read failure:\n%s", topLine(m2))
 	}
 }
+
+// ZADD XX answers 0 for a member that is gone and for one whose score did not
+// change, so the reply cannot tell them apart (CH would not either: the new
+// score can equal the old one). ZSCORE before the write can: a member that is
+// gone stops the write, and nothing is sent.
+func TestEDIT3_AZSetMemberThatWentBeforeYIsNotWritten(t *testing.T) {
+	d := board()
+	m, f, _ := openEdit(t, d, 200, 30)
+	m = press(t, m, "e", "backspace", "9", "enter")
+	d.ZSets["board"] = d.ZSets["board"][1:] // another client removed ada
+	n := len(f.Records())
+	m = press(t, m, "y")
+	if got := elemWrites(f, n); len(got) != 0 {
+		t.Errorf("sent %v", got)
+	}
+	if !strings.Contains(screen(m), "member gone, nothing changed") {
+		t.Errorf("no message:\n%s", screen(m))
+	}
+}

@@ -236,6 +236,8 @@ func (m Model) wrote(w wroteMsg) (Model, tea.Cmd) {
 		switch {
 		case errors.Is(w.refused, errItemChanged):
 			return m.Show(msg.ItemChanged())
+		case errors.Is(w.refused, errMemberGone):
+			return m.Show(msg.MemberGone())
 		case errors.Is(w.refused, errKeyTaken):
 			return m.Show(msg.KeyExists())
 		}
