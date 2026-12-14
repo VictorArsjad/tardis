@@ -10,7 +10,6 @@ func TestRAW5_GuardTextsAreStable(t *testing.T) {
 	for got, want := range map[string]string{
 		msg.RawKeysHint("user:*"):                      "Try: SCAN 0 MATCH user:* COUNT 200, or press / in the keys list",
 		msg.RawAdmin:                                   "not available in tardis v1",
-		msg.RawReadOnly:                                "read-only mode: this command would change data",
 		msg.RawReadOnlyFor("SET"):                      "read-only mode: SET would change data",
 		msg.RawBlocking:                                "not available in tardis v1: a blocking command would freeze the screen",
 		msg.RawConnState:                               "not available in tardis v1: it changes the state of the connection tardis shares",

@@ -247,15 +247,57 @@ func TestREAD3_HEAD4_HeaderPadlockUnicodeAndASCII(t *testing.T) {
 	}
 }
 
-// A write key the server cannot serve anyway (CAP-1) must not flash
-// "read-only mode" even in read-only mode: its reason is the capability.
-func TestREAD1_CapsDeniedWriteKeyDoesNotFlashReadOnly(t *testing.T) {
-	deniedCaps := keymap.Ctx{ReadOnly: true, Caps: map[string]string{string(caps.Unlink): "ERR unknown command 'UNLINK'"}}
-	if a, ok := keymap.Match(keymap.KeysList, deniedCaps, "d"); ok {
-		t.Errorf("caps-denied d in read-only mode = %v, %v; want no match (no read-only flash)", a, ok)
+// S1 decision: read-only wins over capabilities. In read-only mode the flash
+// is always "read-only mode" (ReadOnlyBlocked), whatever caps say — caps
+// never pre-empt the mode. The rows are likewise hidden in read-only mode
+// even when a capability is also missing (state() checks Write+ReadOnly
+// first).
+func TestREAD1_ReadOnlyWinsOverCaps(t *testing.T) {
+	reasons := map[string]string{
+		string(caps.Unlink):  "ERR unknown command 'UNLINK'",
+		string(caps.Expire):  "ERR unknown command 'EXPIRE'",
+		string(caps.Persist): "ERR unknown command 'PERSIST'",
+		string(caps.Set):     "ERR unknown command 'SET'",
+		string(caps.HSet):    "ERR unknown command 'HSET'",
+		string(caps.RPush):   "ERR unknown command 'RPUSH'",
+		string(caps.SAdd):    "ERR unknown command 'SADD'",
+		string(caps.ZAdd):    "ERR unknown command 'ZADD'",
 	}
-	if a, ok := keymap.Match(keymap.KeysList, keymap.Ctx{ReadOnly: true}, "d"); !ok || a != keymap.ReadOnlyBlocked {
-		t.Errorf("d in read-only mode = %v, %v; want ReadOnlyBlocked", a, ok)
+	for _, key := range []string{"d", "t", "a"} {
+		for name, caps := range map[string]map[string]string{"caps denied": reasons, "caps empty": nil} {
+			if a, ok := keymap.Match(keymap.KeysList, keymap.Ctx{ReadOnly: true, Caps: caps}, key); !ok || a != keymap.ReadOnlyBlocked {
+				t.Errorf("%s %s in read-only mode = %v, %v; want ReadOnlyBlocked", name, key, a, ok)
+			}
+		}
+	}
+}
+
+// S2 (defense in depth): the save/send/choose rows of the editor, confirm and
+// chooser views are write rows too, so in read-only mode they are excluded
+// from Routes and Match reports ReadOnlyBlocked for their keys (the overlay
+// handlers then no-op on an action they do not handle).
+func TestREAD1_WriteRowsOfOverlayViewsAreHiddenInReadOnlyMode(t *testing.T) {
+	views := []struct {
+		view   keymap.View
+		key    string
+		action keymap.Action
+	}{
+		{keymap.Editor, "ctrl+s", keymap.EditSave},
+		{keymap.Confirm, "y", keymap.ConfirmYes},
+		{keymap.Chooser, "enter", keymap.ChooseOK},
+	}
+	for _, v := range views {
+		if a, ok := keymap.Match(v.view, keymap.Ctx{}, v.key); !ok || a != v.action {
+			t.Errorf("%v %q normally = %v, %v; want %v", v.view, v.key, a, ok, v.action)
+		}
+		if a, ok := keymap.Match(v.view, keymap.Ctx{ReadOnly: true}, v.key); !ok || a != keymap.ReadOnlyBlocked {
+			t.Errorf("%v %q in read-only mode = %v, %v; want ReadOnlyBlocked", v.view, v.key, a, ok)
+		}
+		for _, r := range keymap.Routes(v.view, keymap.Ctx{ReadOnly: true}) {
+			if r.Action == v.action {
+				t.Errorf("%v: %q row (%v) still routes in read-only mode", v.view, v.key, v.action)
+			}
+		}
 	}
 }
 
@@ -303,6 +345,11 @@ func TestREAD5_RawWriteToAReplicaFlashes(t *testing.T) {
 	}
 }
 
+// The trace check below classifies what was sent with guard.IsWrite, the
+// guard's own built-in table. For the raw path that is near-tautological (the
+// guard refuses by the same table), so the real proof there is the refusal
+// test above and the real-server integration test; here the shortcut keys are
+// the point: no key-driven write (UNLINK, EXPIRE, HSET, …) may be sent at all.
 func TestAC15_NoWriteCommandIsSentInReadOnlyMode(t *testing.T) {
 	views := []struct {
 		name string

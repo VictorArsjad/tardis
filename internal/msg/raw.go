@@ -33,7 +33,6 @@ const (
 	RawScript      = RawAdmin + ": server-side scripts and functions are not run from tardis"
 	RawBlocking    = RawAdmin + ": a blocking command would freeze the screen"
 	RawConnState   = RawAdmin + ": it changes the state of the connection tardis shares"
-	RawReadOnly    = "read-only mode: this command would change data"
 	RawRewritten   = "→ " // before the command tardis sends instead of the one typed
 	RawCancelled   = "cancelled"
 )

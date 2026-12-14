@@ -128,7 +128,7 @@ func (g Guard) Classify(args []string) Verdict {
 		return g.write(name, v)
 	}
 	if v, ok := rewrite(name, args); ok {
-		isWrite := writes[name]
+		isWrite := builtinWrite(name, args)
 		switch {
 		case v.Kind == Allow && isWrite:
 			return g.write(name, send(ConfirmWrite, args, v.Args))

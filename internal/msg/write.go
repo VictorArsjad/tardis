@@ -60,10 +60,14 @@ func KeyNameTooLong(n int) flash.Message {
 	return warn(fmt.Sprintf("key name too long to copy (%d bytes)", n))
 }
 
+// IsReadOnlyReplica reports whether err is a replica's READONLY refusal
+// (READ-5) — the one sniff both WriteFailed and the raw path share.
+func IsReadOnlyReplica(err error) bool { return strings.HasPrefix(err.Error(), "READONLY") }
+
 // WriteFailed is a Redis error of a write, shown as an error. A replica's
 // READONLY gets its own wording (READ-5); other errors pass through.
 func WriteFailed(err error) flash.Message {
-	if strings.HasPrefix(err.Error(), "READONLY") {
+	if IsReadOnlyReplica(err) {
 		return fail("READONLY: this is a read-only replica")
 	}
 	return fail(err.Error())

@@ -182,13 +182,6 @@ const (
 	headerGap      = 3 // columns between the left block and the right column
 )
 
-// headerView is the header as screen lines joined by newlines (empty: no
-// header). It is the one place the header layout is chosen, and render sizes
-// the body from what it returns. It only reads the model: flash expiry happens
-// in Update. The flash is not here: it is in the frame's top border (see
-// topBorder). The (stale) mark is built here only, and stays on screen: the
-// header text is cut to leave room for it (HEAD-3). The 3-line layout cuts its
-// first column only, so the values stay visible.
 // lockMark is the header's padlock in read-only mode (READ-3, HEAD-4): the
 // emoji in Unicode, [RO] where the terminal cannot render it (ASCII mode).
 // It follows db<N> on the Server line; the header package places it before
@@ -203,6 +196,13 @@ func (m Model) lockMark() string {
 	return " 🔒"
 }
 
+// headerView is the header as screen lines joined by newlines (empty: no
+// header). It is the one place the header layout is chosen, and render sizes
+// the body from what it returns. It only reads the model: flash expiry happens
+// in Update. The flash is not here: it is in the frame's top border (see
+// topBorder). The (stale) mark is built here only, and stays on screen: the
+// header text is cut to leave room for it (HEAD-3). The 3-line layout cuts its
+// first column only, so the values stay visible.
 func (m Model) headerView() string {
 	var mark string
 	if m.hdr.state.Stale {
