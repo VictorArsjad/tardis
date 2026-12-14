@@ -34,9 +34,12 @@ type Cmd struct {
 	// database name (or "all") back (RAW-5). It is the one thing the NFR-10
 	// check exempts, and only for those two commands.
 	Confirmed bool
-	// Raw marks a command the user typed at the `:` prompt. A refusal of it
-	// says nothing about what tardis itself needs, so it is never recorded as
+	// Raw marks a command the user typed at the `:` prompt, including a
+	// bounded rewrite sent instead of the typed words. A refusal of it says
+	// nothing about what tardis itself needs, so it is never recorded as
 	// denied (Record.Denied): `:SCAN 0` refused must not end the session.
+	// Helper calls made for a raw command (COMMAND INFO, a size check) are
+	// Auto instead, and their refusals do count.
 	Raw bool
 }
 

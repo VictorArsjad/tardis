@@ -221,6 +221,11 @@ type wroteMsg struct {
 
 func (c confirmContent) send(exec executor.Executor, db int) tea.Cmd {
 	cmds := slices.Clone(c.cmds)
+	if c.raw { // a raw write is the user's typed command, never a capability denial
+		for i := range cmds {
+			cmds[i].Raw = true
+		}
+	}
 	return func() tea.Msg {
 		if c.verify != nil {
 			if err := c.verify(exec); err != nil {

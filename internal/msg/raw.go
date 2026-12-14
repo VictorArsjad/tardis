@@ -124,6 +124,12 @@ func RawBusy(cmd string) flash.Message {
 // RawSizeFailed heads the pane's line for a size check that failed.
 const RawSizeFailed = "size check failed, nothing sent"
 
+// RawSizeUnavailable is the pane's line when the server refused the size
+// command a guard check needs: the read is refused, never sent unbounded.
+func RawSizeUnavailable(cmd string) string {
+	return "size check not available on this instance; " + layout.EscapeName(strings.ToUpper(cmd)) + " refused"
+}
+
 // More refusals of the review round: reads whose reply or work grows with the
 // data or with a number the user types (VIEW-2, NFR-4).
 const (

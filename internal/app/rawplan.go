@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/caps"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/guard"
 	"github.com/VictorArsjad/tardis/internal/keys"
@@ -25,7 +26,10 @@ import (
 //	   │ └─NeedInfo ──▶ rawInfoMsg ──▶ classify again
 //
 // guard.Classify is the only place that knows which command takes which step;
-// this file only runs them. A step's reply carries the plan, and the plan the
+// this file only runs them. Provenance follows the same split: the typed
+// command and its bounded rewrite are Raw, while COMMAND INFO and the size
+// checks made for it are Auto, so only the helpers can mark a capability.
+// A step's reply carries the plan, and the plan the
 // generation of the session's `:db` switches, so a reply that comes after one
 // is dropped: the command was meant for the database it was typed in, and a
 // switch away and back is still a switch.
@@ -56,6 +60,36 @@ func (m Model) guard() guard.Guard {
 	return guard.Guard{DB: m.db, ReadOnly: m.opts.ReadOnly, Info: m.raw.info}
 }
 
+// infoUnavailable records that COMMAND INFO cannot answer for name, in a copy
+// of the session's table: the guard then falls back to its built-in tables.
+func (m Model) infoUnavailable(name string) Model {
+	info := maps.Clone(m.raw.info)
+	if info == nil {
+		info = map[string]guard.Info{}
+	}
+	info[name] = guard.Info{State: guard.InfoUnavailable}
+	m.raw.info = info
+	return m
+}
+
+// unavailableSizeCheck is the first command of a size check whose capability
+// the server has refused. A check that cannot run refuses the read; it never
+// skips the check or sends the unbounded form.
+func (m Model) unavailableSizeCheck(v guard.Verdict) (string, bool) {
+	if v.Check == nil {
+		return "", false
+	}
+	for _, args := range v.Check.Cmds {
+		if f, name, ok := caps.FeatureOf(args); ok && !m.cap.reg.Available(f) {
+			return name, true
+		}
+	}
+	if f, name, ok := caps.FeatureOf(v.Check.Exists); ok && !m.cap.reg.Available(f) {
+		return name, true
+	}
+	return "", false
+}
+
 // rawClassify takes the next step for p. late is true when a reply, not the
 // user's Enter, got us here: a dialog opened then waits out the grace period.
 func (m Model) rawClassify(p rawPlan, late bool) (Model, tea.Cmd) {
@@ -66,10 +100,16 @@ func (m Model) rawClassify(p rawPlan, late bool) (Model, tea.Cmd) {
 	}
 	switch v.Kind {
 	case guard.NeedInfo:
+		if !m.cap.reg.Available(caps.CommandInfo) { // refused before: the built-in table decides, with no new lookup
+			return m.infoUnavailable(v.Lookup).rawClassify(p, late)
+		}
 		return m, fetchInfo(m.exec, p, v.Lookup)
 	case guard.Refuse:
 		return m.rawRefused(p.typed, v)
 	case guard.SizeCheck:
+		if name, down := m.unavailableSizeCheck(v); down {
+			return m.rawRefused(p.typed, guard.Verdict{Kind: guard.Refuse, Reason: msg.RawSizeUnavailable(name)})
+		}
 		return m, sizeCheck(m.exec, p, v)
 	case guard.ConfirmWrite:
 		c := confirmContent{cmds: []executor.Cmd{{Args: toAny(v.Args)}}, raw: true, typed: typed}
@@ -103,7 +143,7 @@ func (m Model) rawDialog(c overlayContent, p rawPlan, late bool) (Model, tea.Cmd
 }
 
 func sendRaw(exec executor.Executor, args, typed []string) tea.Cmd {
-	cmd := executor.Cmd{Args: toAny(args)}
+	cmd := executor.Cmd{Args: toAny(args), Raw: true}
 	return func() tea.Msg {
 		return rawRepliedMsg{res: exec.Do(context.Background(), cmd), typed: typed}
 	}
@@ -161,6 +201,14 @@ func (m Model) rawSized(rep rawSizedMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	c := rep.v.Check
+	for _, r := range rep.res {
+		if r.Record.Denied() { // refused by the server: refuse the read in words, and send nothing on
+			name := deniedName(r.Record.Full())
+			e := raw.RenderError(r.Record.Err())
+			body := append([]string{msg.RawSizeUnavailable(name)}, e.Lines...)
+			return m.addLines([]string{msg.RawPrompt + clipEcho(executor.Quote(rep.plan.typed))}, body, true), nil
+		}
+	}
 	fail := func(r executor.Result) (Model, tea.Cmd) {
 		e := raw.RenderError(r.Record.Err())
 		body := append([]string{msg.RawSizeFailed}, e.Lines...)
@@ -213,7 +261,7 @@ func scanAll(exec executor.Executor, v guard.Verdict, typed []string) tea.Cmd {
 		var last executor.Result
 		var more, repeated bool
 		for {
-			last = exec.Do(context.Background(), executor.Cmd{Args: toAny(args)})
+			last = exec.Do(context.Background(), executor.Cmd{Args: toAny(args), Raw: true})
 			cursor, page, ok := scanPage(last.Value)
 			if last.Err != nil || !ok { // the error, or a reply that is not a page, as Redis said it
 				return rawRepliedMsg{res: last, typed: typed, shown: first, repeated: repeated}
@@ -273,6 +321,21 @@ func (m Model) rawLarge(c largeReadContent, p rawPlan) (Model, tea.Cmd) {
 	}
 	c.notBefore = m.opts.Clock.Now().Add(replyGrace)
 	return m.showOverlay(c), nil
+}
+
+// deniedName is the command a denied record names, for a refusal line.
+func deniedName(full string) string {
+	fields := strings.Fields(full)
+	if _, name, ok := caps.FeatureOf(fields); ok {
+		return name
+	}
+	if len(fields) >= 2 && strings.EqualFold(fields[0], "MEMORY") && strings.EqualFold(fields[1], "USAGE") {
+		return "MEMORY USAGE"
+	}
+	if len(fields) == 0 {
+		return "size command"
+	}
+	return strings.ToUpper(fields[0])
 }
 
 func sizeOf(r executor.Result) (int64, error) {
