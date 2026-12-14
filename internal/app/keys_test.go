@@ -381,10 +381,10 @@ func TestKEYS2_EmptyScanPageKeepsScanning(t *testing.T) {
 func TestKEYS2_ScanErrorIsShownAndListStaysUsable(t *testing.T) {
 	f := executor.NewFake(t)
 	scriptServer(f)
-	f.Script("SCAN", executor.Reply{Err: errString("NOPERM no permissions to run scan")}, 0)
+	f.Script("SCAN", executor.Reply{Err: errString("LOADING Redis is loading the dataset in memory")}, 0)
 	m := start(t, f)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	if b := topBorder(m); !strings.Contains(b, "✗ SCAN failed: NOPERM") {
+	if b := topBorder(m); !strings.Contains(b, "✗ SCAN failed: LOADING") {
 		t.Errorf("border = %q, want the SCAN error flash (HELP-5)", b)
 	}
 	press(t, m, "j", "G", "m") // no panic on an empty list
@@ -688,13 +688,13 @@ func holdFirstPage(t *testing.T, f *executor.Fake) (m tea.Model, page tea.Cmd) {
 func TestKEYS12_ScanErrorClearsScanning(t *testing.T) {
 	f := executor.NewFake(t)
 	scriptServer(f)
-	f.Script("SCAN", executor.Reply{Err: errString("NOPERM no permissions to run scan")}, 0)
+	f.Script("SCAN", executor.Reply{Err: errString("LOADING Redis is loading the dataset in memory")}, 0)
 	m, page := holdFirstPage(t, f)
 	if b := topBorder(m); !strings.Contains(b, "scanning…") {
 		t.Fatalf("loading: border = %q", b)
 	}
 	m, _ = run(t, m, page())
-	if b := topBorder(m); strings.Contains(b, "scanning…") || !strings.Contains(b, "✗ SCAN failed: NOPERM") {
+	if b := topBorder(m); strings.Contains(b, "scanning…") || !strings.Contains(b, "✗ SCAN failed: LOADING") {
 		t.Errorf("border = %q, want the error flash and no scanning…", b)
 	}
 }

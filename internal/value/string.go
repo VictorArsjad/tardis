@@ -16,18 +16,28 @@ type stringWindow struct {
 
 func (s stringWindow) end() int64 { return s.start + int64(len(s.data)) }
 
-func (s stringWindow) paged() bool { return s.start > 0 || s.end() < s.size }
+func (s stringWindow) paged() bool { return s.start > 0 || s.More() }
 
 func (s stringWindow) Title() string {
 	if s.paged() {
+		if s.size == SizeUnknown {
+			return fmt.Sprintf("GETRANGE %d-%d of ?", s.start, s.end()-1)
+		}
 		return fmt.Sprintf("GETRANGE %d-%d of %d", s.start, s.end()-1, s.size)
 	}
-	return fmt.Sprintf("STRLEN %d", s.size)
+	return sizeLabel("STRLEN", s.size)
 }
 
 func (s stringWindow) Empty() bool { return len(s.data) == 0 }
 
-func (s stringWindow) More() bool { return s.end() < s.size }
+// More: with the size known, bytes remain; without it (CAP-6) a full page may
+// be followed by more, and the next read says "end of value" if it was not.
+func (s stringWindow) More() bool {
+	if s.size == SizeUnknown {
+		return len(s.data) >= PageSize
+	}
+	return s.end() < s.size
+}
 
 func (s stringWindow) Detect() Format {
 	if s.paged() {
@@ -54,6 +64,14 @@ func openString(ctx context.Context, exec executor.Executor, key string) (Window
 	data := bytesOf(r.Value)
 	if len(data) == 0 && size > 0 {
 		return nil, ErrGone // it expired or was deleted after STRLEN, or shrank to nothing
+	}
+	if len(data) == 0 && size == SizeUnknown { // CAP-6: no STRLEN to compare with, so ask whether the key is still there
+		switch gone, err := isGone(ctx, exec, key); {
+		case err != nil && !executor.Denied(err):
+			return nil, err
+		case err == nil && gone:
+			return nil, ErrGone
+		}
 	}
 	return stringWindow{size: size, data: data}, nil
 }
@@ -98,5 +116,9 @@ func StringText(w Window) (data []byte, whole bool, size int64, ok bool) {
 	if !isStr {
 		return nil, false, 0, false
 	}
-	return s.data, !s.paged(), s.size, true
+	size = s.size
+	if size == SizeUnknown {
+		size = s.end() // the bytes read so far: all that is known
+	}
+	return s.data, !s.paged(), size, true
 }

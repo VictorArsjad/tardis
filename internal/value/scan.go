@@ -70,10 +70,32 @@ var (
 	setSpec  = scanSpec{"SCARD", "SSCAN", 1, 0, []string{"MEMBER"}, []bool{true}}
 )
 
+// SizeUnknown is the size of a key whose size command the server refuses
+// (CAP-6): the key opens with the same bounded reads, and its title says
+// "size ?".
+const SizeUnknown = -1
+
+type noSizeKey struct{}
+
+// WithoutSize returns a context under which the readers do not ask for a size
+// at all: the server refused that command before (CAP-1), so asking again
+// would only fail again.
+func WithoutSize(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noSizeKey{}, true)
+}
+
 // sizeOf asks for the key's size. A reply that is not a number is an error:
-// it is not the same as an empty key.
+// it is not the same as an empty key. When the server answers that it does not
+// serve the command, or the caller said not to ask (WithoutSize), the size is
+// SizeUnknown and the open goes on with its bounded reads (CAP-6).
 func sizeOf(ctx context.Context, exec executor.Executor, cmd, key string) (int64, error) {
+	if ctx.Value(noSizeKey{}) != nil {
+		return SizeUnknown, nil
+	}
 	r := exec.Do(ctx, executor.Cmd{Args: []any{cmd, key}})
+	if r.Record.Denied() {
+		return SizeUnknown, nil
+	}
 	if r.Err != nil {
 		return 0, r.Err
 	}
@@ -82,6 +104,14 @@ func sizeOf(ctx context.Context, exec executor.Executor, cmd, key string) (int64
 		return 0, fmt.Errorf("unexpected %s reply %v", cmd, r.Value)
 	}
 	return n, nil
+}
+
+// sizeLabel is the size part of a title: "HLEN 5", or "size ?" when unknown.
+func sizeLabel(cmd string, size int64) string {
+	if size == SizeUnknown {
+		return "size ?"
+	}
+	return fmt.Sprintf("%s %d", cmd, size)
 }
 
 // open reads the size first, then the first window. The elements are never
@@ -156,7 +186,7 @@ func (sp scanSpec) window(ctx context.Context, exec executor.Executor, key, curs
 			break
 		}
 	}
-	w := rowWindow{label: fmt.Sprintf("%s %d", sp.sizeCmd, size), offset: offset, header: sp.header, isValue: sp.isValue}
+	w := rowWindow{label: sizeLabel(sp.sizeCmd, size), offset: offset, header: sp.header, isValue: sp.isValue}
 	if cursor == "0" && len(rows) == 0 {
 		return rowWindow{}, ErrEnd
 	}

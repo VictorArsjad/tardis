@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/VictorArsjad/tardis/internal/caps"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/header"
@@ -25,8 +26,8 @@ type (
 	refreshTickMsg time.Time
 	flashTickMsg   time.Time
 	refreshedMsg   struct {
-		info, dbsize executor.Result
-		db           int // the database selected when the refresh started
+		info, dbsize *executor.Result // nil: not asked, the server does not serve it (CAP-3)
+		db           int              // the database selected when the refresh started
 	}
 )
 
@@ -42,17 +43,34 @@ func newHeaderState() headerState { return headerState{} }
 // not refresh while one is (HEAD-2). showOverlay sets the flag.
 func (m Model) dialogOpen() bool { return m.hdr.dialog }
 
-// refresh sends INFO and DBSIZE as auto commands in one pipeline. The reply
-// carries the database it was started under: after a `:db` a reply that comes
-// late describes the wrong database and is dropped.
+// refresh sends INFO and DBSIZE as auto commands in one pipeline, leaving out
+// the one the server refused (CAP-3): it is not asked again, and when both are
+// refused nothing is sent. The reply carries the database it was started
+// under: after a `:db` a reply that comes late describes the wrong database
+// and is dropped.
 func (m Model) refresh() tea.Cmd {
 	db := m.db
+	var cmds []executor.Cmd
+	wantInfo, wantSize := m.cap.reg.Available(caps.Info), m.cap.reg.Available(caps.DBSize)
+	if wantInfo {
+		cmds = append(cmds, executor.Cmd{Args: []any{"INFO"}, Auto: true})
+	}
+	if wantSize {
+		cmds = append(cmds, executor.Cmd{Args: []any{"DBSIZE"}, Auto: true})
+	}
+	if len(cmds) == 0 {
+		return nil
+	}
 	return func() tea.Msg {
-		rs := m.exec.Pipeline(context.Background(), []executor.Cmd{
-			{Args: []any{"INFO"}, Auto: true},
-			{Args: []any{"DBSIZE"}, Auto: true},
-		})
-		return refreshedMsg{rs[0], rs[1], db}
+		rs := m.exec.Pipeline(context.Background(), cmds)
+		out := refreshedMsg{db: db}
+		if wantInfo {
+			out.info, rs = &rs[0], rs[1:]
+		}
+		if wantSize {
+			out.dbsize = &rs[0]
+		}
+		return out
 	}
 }
 
@@ -113,7 +131,7 @@ func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		var err error
-		m.hdr.state, err = m.hdr.state.Apply(ev.info, ev.dbsize)
+		m.hdr.state, err = m.hdr.state.ApplyParts(ev.info, ev.dbsize)
 		var cmds []tea.Cmd
 		if err != nil {
 			var c tea.Cmd

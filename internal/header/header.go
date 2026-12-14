@@ -23,20 +23,36 @@ type State struct {
 // If either failed, the old values stay, the state is marked stale and the
 // error is returned for a flash message.
 func (s State) Apply(info, dbsize executor.Result) (State, error) {
-	if info.Err != nil {
+	return s.ApplyParts(&info, &dbsize)
+}
+
+// ApplyParts is Apply for a refresh that may have left a part out: a nil part
+// was not asked for because the server does not serve it (CAP-3), and a part
+// the server answered as not served (Record.Denied) counts the same. Such a
+// part keeps showing "-": it is not a failed refresh, so it makes neither a
+// stale mark nor an error.
+func (s State) ApplyParts(info, dbsize *executor.Result) (State, error) {
+	served := func(r *executor.Result) bool { return r != nil && !r.Record.Denied() }
+	if served(info) && info.Err != nil {
 		s.Stale = true
 		return s, fmt.Errorf("INFO: %w", info.Err)
 	}
-	if dbsize.Err != nil {
+	if served(dbsize) && dbsize.Err != nil {
 		s.Stale = true
 		return s, fmt.Errorf("DBSIZE: %w", dbsize.Err)
 	}
-	text, _ := info.Value.(string)
-	keys := ""
-	if n, ok := dbsize.Value.(int64); ok { // go-redis returns RESP integers as int64
-		keys = strconv.FormatInt(n, 10)
+	s.Stale = false
+	if served(info) {
+		text, _ := info.Value.(string)
+		s.Info = ParseInfo(text)
 	}
-	return State{Info: ParseInfo(text), Keys: keys}, nil
+	if served(dbsize) {
+		s.Keys = ""
+		if n, ok := dbsize.Value.(int64); ok { // go-redis returns RESP integers as int64
+			s.Keys = strconv.FormatInt(n, 10)
+		}
+	}
+	return s, nil
 }
 
 func dash(s string) string {

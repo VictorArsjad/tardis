@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/VictorArsjad/tardis/internal/caps"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 )
 
@@ -326,6 +327,134 @@ func TestEDIT3_EachTypeHasOneRowPerElementAction(t *testing.T) {
 			}
 			if want := slices.Contains(keymap.ElemActions(typ), a); (n == 1) != want || n > 1 {
 				t.Errorf("%s: action %v has %d rows, the type has it: %v", typ, a, n, want)
+			}
+		}
+	}
+}
+
+func rowFor(t *testing.T, v keymap.View, c keymap.Ctx, label string) keymap.Row {
+	t.Helper()
+	for _, r := range keymap.For(v, c) {
+		if r.Label == label {
+			return r
+		}
+	}
+	t.Fatalf("no %q row in %v under %+v", label, v, c)
+	return keymap.Row{}
+}
+
+// CAP-1: the shortcut rows carry the capability of their command. A row with
+// several commands is unavailable when ANY of those it needs is (a set's `e` is
+// SREM and SADD), and a row that works on several types (`a`) only when ALL of
+// them are.
+func TestCAP1_RowsAreUnavailableWhenTheirCommandIsRefused(t *testing.T) {
+	list := func(caps ...string) keymap.Ctx {
+		c := keymap.Ctx{Caps: map[string]string{}}
+		for _, k := range caps {
+			c.Caps[k] = "NOPERM " + k
+		}
+		return c
+	}
+	for _, tc := range []struct {
+		label string
+		caps  []string
+		want  bool // unavailable
+	}{
+		{"delete key", []string{"unlink"}, true},
+		{"delete key", []string{"expire", "persist"}, false},
+		{"set TTL", []string{"expire"}, true},
+		{"remove the TTL", []string{"persist"}, true},
+		{"rename key", []string{"renamenx"}, true},
+		{"rename key", []string{"rename"}, false}, // RENAME is only the overwrite step
+		{"add key", []string{"set"}, false},
+		{"add key", []string{"set", "hset", "rpush", "sadd"}, false},
+		{"add key", []string{"set", "hset", "rpush", "sadd", "zadd"}, true},
+		{"copy the key name", []string{"unlink", "expire", "persist", "renamenx"}, false},
+	} {
+		got := rowFor(t, keymap.KeysList, list(tc.caps...), tc.label).Unavailable != ""
+		if got != tc.want {
+			t.Errorf("%s with %v refused: unavailable = %v, want %v", tc.label, tc.caps, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		typ, label string
+		caps       []string
+		want       bool
+	}{
+		{"string", "edit value", []string{"set"}, true},
+		{"hash", "edit value", []string{"hset"}, true},
+		{"hash", "add field", []string{"hset"}, true},
+		{"hash", "delete field", []string{"hset"}, false},
+		{"hash", "delete field", []string{"hdel"}, true},
+		{"list", "edit item", []string{"lset"}, true},
+		{"list", "add item", []string{"rpush"}, true},
+		{"list", "delete item", []string{"lset"}, true},
+		{"list", "delete item", []string{"lrem"}, true},
+		{"list", "delete item", []string{"rpush"}, false},
+		{"set", "edit member", []string{"sadd"}, true},
+		{"set", "edit member", []string{"srem"}, true},
+		{"set", "add member", []string{"sadd"}, true},
+		{"set", "delete member", []string{"srem"}, true},
+		{"set", "delete member", []string{"sadd"}, false},
+		{"zset", "edit score", []string{"zadd"}, true},
+		{"zset", "add member", []string{"zadd"}, true},
+		{"zset", "delete member", []string{"zrem"}, true},
+	} {
+		c := list(tc.caps...)
+		c.ValueType = tc.typ
+		got := rowFor(t, keymap.ValuePane, c, tc.label).Unavailable != ""
+		if got != tc.want {
+			t.Errorf("%s %s with %v refused: unavailable = %v, want %v", tc.typ, tc.label, tc.caps, got, tc.want)
+		}
+	}
+}
+
+// CAP-4: a key whose row is unavailable does not route, and Blocked finds it so
+// the app can say why; a key that is simply not valid here is not blocked.
+func TestCAP4_BlockedFindsTheKeyOfAnUnavailableRow(t *testing.T) {
+	c := keymap.Ctx{Caps: map[string]string{"unlink": "NOPERM no unlink"}}
+	if _, ok := keymap.Match(keymap.KeysList, c, "d"); ok {
+		t.Error("an unavailable key routes")
+	}
+	b, why, ok := keymap.Blocked(keymap.KeysList, c, "d")
+	if !ok || why != "NOPERM no unlink" || b.Cap != "unlink" || b.Key != "d" {
+		t.Errorf("Blocked = %+v, %q, %v", b, why, ok)
+	}
+	for _, key := range []string{"t", "j", "ctrl+c", "?"} {
+		if _, _, ok := keymap.Blocked(keymap.KeysList, c, key); ok {
+			t.Errorf("%s is not blocked", key)
+		}
+	}
+	if _, _, ok := keymap.Blocked(keymap.KeysList, keymap.Ctx{}, "d"); ok {
+		t.Error("nothing is blocked when nothing is refused")
+	}
+}
+
+// `t` sends EXPIRE, or PERSIST for an empty answer: it needs both.
+func TestCAP1_SetTTLNeedsExpireAndPersist(t *testing.T) {
+	for _, f := range []caps.Feature{caps.Expire, caps.Persist} {
+		c := keymap.Ctx{Caps: map[string]string{string(f): "refused"}}
+		if rowFor(t, keymap.KeysList, c, "set TTL").Unavailable == "" {
+			t.Errorf("t is available with %s refused", f)
+		}
+	}
+}
+
+// S5: every capability a binding names is a feature the registry knows, so a
+// typo cannot make a row permanently available.
+func TestCAP1_EveryBindingCapIsAKnownFeature(t *testing.T) {
+	known := map[caps.Feature]bool{}
+	for _, f := range caps.All() {
+		known[f] = true
+	}
+	for _, v := range []keymap.View{keymap.KeysList, keymap.ValuePane, keymap.Log, keymap.Confirm, keymap.Editor, keymap.RawPane, keymap.Chooser} {
+		for _, typ := range []string{"", "string", "hash", "list", "set", "zset", "stream"} {
+			for _, r := range keymap.For(v, keymap.Ctx{ValueType: typ, Filter: true}) {
+				for _, f := range append(append([]caps.Feature{r.Cap}, r.Need...), r.OneOf...) {
+					if f != "" && !known[f] {
+						t.Errorf("%v %q: unknown capability %q", v, r.Label, f)
+					}
+				}
 			}
 		}
 	}

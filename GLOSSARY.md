@@ -65,3 +65,7 @@ _Avoid_: Compact mode, quiet mode
 
 **Unsupported type**:
 A data type tardis lists in the keyspace but cannot open in its value view.
+
+**Capability**:
+A feature tardis needs from the instance (a header field, the key count, a shortcut), named by the command that serves it. It is available until the first reply to that command is an unknown-command, NOPERM or disabled-command error (a **refused command**); then it is unavailable for the rest of the session, never flipped back. A guard refusal and a network fault are not a refused command.
+_Avoid_: Permission, feature flag

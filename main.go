@@ -74,8 +74,21 @@ func uiOptions(addr string, db int, env map[string]string) app.Options {
 }
 
 func startUI(ex executor.Executor, opts app.Options) error {
-	_, err := tea.NewProgram(app.New(ex, opts)).Run()
-	return err
+	final, err := tea.NewProgram(app.New(ex, opts)).Run()
+	return finish(final, err)
+}
+
+// finish is the error the program ends with: the program's own, or the reason
+// the UI could not go on (SCAN refused, CAP-5), so the exit code is 1 and the
+// reason stays in the terminal after the error screen is gone.
+func finish(final tea.Model, err error) error {
+	if err != nil {
+		return err
+	}
+	if m, ok := final.(app.Model); ok {
+		return m.Failure()
+	}
+	return nil
 }
 
 func environ() map[string]string {

@@ -163,12 +163,12 @@ func TestKEYS11_MissingExactKeyFlashesAndStillScans(t *testing.T) {
 
 func TestKEYS11_ExistsErrorFlashesAndSkipsScan(t *testing.T) {
 	m, f := started(t, testkit.Keyspace{})
-	f.ScriptFunc("EXISTS", func([]any) executor.Reply { return executor.Reply{Err: fmt.Errorf("NOPERM")} })
+	f.ScriptFunc("EXISTS", func([]any) executor.Reply { return executor.Reply{Err: fmt.Errorf("LOADING")} })
 	_, got, fl := setFilter(m, f, "user")
 	if !eq(got, "EXISTS user") {
 		t.Errorf("sent %v", got)
 	}
-	if len(fl) != 1 || fl[0].Level != flash.Error || fl[0].Text != "EXISTS failed: NOPERM" {
+	if len(fl) != 1 || fl[0].Level != flash.Error || fl[0].Text != "EXISTS failed: LOADING" {
 		t.Errorf("flashes = %v", fl)
 	}
 }
