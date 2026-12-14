@@ -11,6 +11,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/VictorArsjad/tardis/internal/executor"
 )
 
 // AC-7 for lists, sets and sorted sets, and the new-key wizard (ticket 17),
@@ -100,9 +102,9 @@ func TestAC7_AListItemThatMovedIsNotWrittenAgainstARealServer(t *testing.T) {
 	m = press(t, m, "d")
 	// The flash is cut to the room the border has at 100 columns, so the safety
 	// property is read from the trace: nothing that writes was sent.
-	for _, sent := range cmdsAfter(ex, n) {
+	for _, sent := range redisSentAfter(ex, n) {
 		if w, _, _ := strings.Cut(sent, " "); slices.Contains([]string{"LSET", "LREM", "MULTI", "EXEC"}, w) {
-			t.Errorf("sent %q after the item moved: %v", sent, cmdsAfter(ex, n))
+			t.Errorf("sent %q after the item moved: %v", sent, redisSentAfter(ex, n))
 		}
 	}
 	if hasDialog(m) || !strings.Contains(screen(m), "item chan") { // what survives the cut
@@ -251,4 +253,15 @@ func TestEDIT5_TheWizardNeverOverwritesOrAddsToAnExistingKeyAgainstARealServer(t
 	if v, _ := c.Get(ctx, key).Result(); v != "keep" || !strings.Contains(screen(m), "key already") {
 		t.Errorf("value %q:\n%s", v, screen(m))
 	}
+}
+
+// sentAfter is the display of every command sent after the first n records.
+func redisSentAfter(ex *executor.Redis, n int) []string {
+	var out []string
+	for _, r := range ex.Records()[n:] {
+		if r.Sent() {
+			out = append(out, r.Display())
+		}
+	}
+	return out
 }
