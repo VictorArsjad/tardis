@@ -21,7 +21,8 @@
 ││ 4) (empty array)                                                                                                   ││
 ││                                                                                                                    ││
 ││ : KEYS user:*                                                                                                      ││
-││ ✗ not available yet: raw commands are limited to read-only ones until guards land                                  ││
+││ ✗ KEYS scans the whole keyspace in one call and blocks the server                                                  ││
+││   Try: SCAN 0 MATCH user:* COUNT 200, or press / in the keys list                                                  ││
 ││ j/k scroll   : command   Esc close                                                                                 ││
 │└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘│
 │                                              │                                                                       │
@@ -34,7 +35,6 @@
 │                                              │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │
-│                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  a add  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit        
- KEYS user:*   ✗ refused: not available yet: raw commands are limited to read-only ones until guards land               
+ j/k move  Enter open  / filter  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit               
+ KEYS user:*   ✗ refused: KEYS scans the whole keyspace in one call and blocks the server                               

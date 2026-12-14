@@ -70,6 +70,11 @@ type confirmContent struct {
 	// notBefore is the time before which y is ignored; zero for a dialog the
 	// user asked for with a key (see replyGrace).
 	notBefore time.Time
+	// raw marks the write of a raw command (RAW-6): its reply, or its error,
+	// goes to the raw pane, not to a flash. typed is the command as the user
+	// typed it when tardis sends a rewritten one (DEL as UNLINK), else nil.
+	raw   bool
+	typed []string
 }
 
 // confirmFromReply opens c as the answer to a reply (the RENAME overwrite
@@ -198,6 +203,8 @@ type wroteMsg struct {
 	results []executor.Result
 	db      int
 	refused error // verify stopped the write: nothing was sent
+	raw     bool     // the reply of a raw command: see confirmContent.raw
+	typed   []string // raw: the command as typed, when it was rewritten
 }
 
 func (c confirmContent) send(exec executor.Executor, db int) tea.Cmd {
@@ -220,7 +227,7 @@ func (c confirmContent) send(exec executor.Executor, db int) tea.Cmd {
 				}
 			}
 		}
-		return wroteMsg{done: c.done, partial: c.partial, results: rs, db: db}
+		return wroteMsg{done: c.done, partial: c.partial, results: rs, db: db, raw: c.raw, typed: c.typed}
 	}
 }
 
@@ -242,6 +249,9 @@ func (m Model) wrote(w wroteMsg) (Model, tea.Cmd) {
 			return m.Show(msg.KeyExists())
 		}
 		return m.showFailure(w.refused, msg.ReadFailed)
+	}
+	if w.raw {
+		return m.rawWrote(w)
 	}
 	failed := slices.IndexFunc(w.results, func(r executor.Result) bool { return r.Err != nil })
 	if failed < 0 {

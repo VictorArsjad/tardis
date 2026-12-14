@@ -1,7 +1,11 @@
 package msg
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
 // The raw command pane (RAW-1, RAW-3). The reply labels are redis-cli's own.
@@ -58,3 +62,64 @@ const RawListRange = "a range from a negative start to a positive end cannot be 
 
 // RawSamples is why MEMORY USAGE with SAMPLES 0 (or a huge count) is refused.
 const RawSamples = "MEMORY USAGE needs SAMPLES between 1 and 1000: SAMPLES 0 walks the whole value"
+
+// The dialogs of the guarded commands (RAW-5, RAW-6).
+const (
+	// RawDelNote is the warning of the confirm dialog for a DEL (rewritten to UNLINK).
+	RawDelNote       = "DEL is sent as UNLINK: the server frees the keys in the background"
+	TypeBackTitle    = "Confirm flush"
+	LargeReadTitle   = "Large value"
+	LargeReadWarning = "Reading it all at once could block the server, so tardis does not send it."
+	LargeReadAsk     = "Open it in the paged view?  [y/n]"
+)
+
+// FlushWarning is the first line of the type-back dialog. name is FLUSHDB or
+// FLUSHALL as typed; db is the selected database's name (db0).
+func FlushWarning(name, db string) string {
+	if strings.EqualFold(name, "FLUSHALL") {
+		return strings.ToUpper(name) + " deletes every key in every database."
+	}
+	return strings.ToUpper(name) + " deletes every key in " + db + "."
+}
+
+// TypeBackSends names the exact command the dialog will send.
+func TypeBackSends(cmd string) string { return "Sends: " + cmd }
+
+// TypeBackAsk is the prompt of the type-back line; the text typed follows it.
+func TypeBackAsk(want string) string { return "Type " + want + " to confirm: " }
+
+// TooBig says how big a value is, in the large-read dialog. name is the key;
+// field is the hash field of an HGET or HMGET, empty for the whole key.
+func TooBig(name, field string, n int64, unit string) string {
+	subject := layout.EscapeName(name)
+	if field != "" {
+		subject = "field " + layout.EscapeName(field) + " of " + subject
+	}
+	if unit == "bytes" {
+		return subject + " is " + Thousands(n) + " bytes."
+	}
+	return subject + " has " + Thousands(n) + " " + unit + "."
+}
+
+// Thousands writes n with commas: 5,000,000.
+func Thousands(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	neg := strings.HasPrefix(s, "-")
+	s = strings.TrimPrefix(s, "-")
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	if neg {
+		s = "-" + s
+	}
+	return s
+}
+
+// RawBusy is flashed when a guarded command's dialog is ready but another
+// prompt or overlay has the screen: nothing was sent.
+func RawBusy(cmd string) flash.Message {
+	return warn("not run: the screen was busy when " + layout.EscapeName(cmd) + " was ready to confirm")
+}
+
+// RawSizeFailed heads the pane's line for a size check that failed.
+const RawSizeFailed = "size check failed, nothing sent"

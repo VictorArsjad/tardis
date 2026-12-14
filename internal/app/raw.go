@@ -55,10 +55,18 @@ type rawState struct {
 	bytes int
 	fetch namesFetch
 	names []string // upper-case names from COMMAND DOCS; nil: the built-in list serves
+	// info is what COMMAND INFO said of each command name typed so far
+	// (RAW-8), by lower-case name. It is replaced, never changed in place,
+	// so a copy of the model keeps the table it had.
+	info map[string]guard.Info
 }
 
-// rawRepliedMsg is a sent raw command's result.
-type rawRepliedMsg struct{ res executor.Result }
+// rawRepliedMsg is a sent raw command's result. typed is the command as the
+// user typed it when tardis sent another (DEL as UNLINK, GET as GETRANGE), else nil.
+type rawRepliedMsg struct {
+	res   executor.Result
+	typed []string
+}
 
 // namesMsg is the COMMAND DOCS reply.
 type namesMsg struct{ res executor.Result }
@@ -75,18 +83,17 @@ func (m Model) runRaw(line string) (Model, tea.Cmd) {
 	if executor.Redacts(args) {
 		m.cmd = m.cmd.Forget() // the log shows ***; ↑ must not show the password
 	}
-	argv := make([]any, len(args))
-	for i, a := range args {
-		argv[i] = a
-	}
-	cmd := executor.Cmd{Args: argv}
-	v := guard.Guard{DB: m.db}.Classify(args)
-	if v.Kind == guard.Allow {
-		return m, func() tea.Msg { return rawRepliedMsg{m.exec.Do(context.Background(), cmd)} }
-	}
+	return m.rawClassify(rawPlan{db: m.db, typed: args}, false)
+}
+
+// rawRefused shows a refusal in the pane: the record of the refusal, the reason,
+// then what to do instead.
+func (m Model) rawRefused(args []string, v guard.Verdict) (Model, tea.Cmd) {
+	cmd := executor.Cmd{Args: toAny(args)}
 	rec := m.exec.Refuse(cmd, v.Reason)
+	width := max(m.w-6-2-2, 8) // box inner width, minus the "✗ " column
 	var body []string
-	for i, l := range strings.Split(ansi.Wordwrap(rec.Err(), max(m.w-6-2-2, 8), ""), "\n") { // box inner width, minus the "✗ " column
+	for i, l := range strings.Split(ansi.Wordwrap(rec.Err(), width, ""), "\n") {
 		if i == 0 {
 			l = msg.RawRefusedLine(l)
 		} else {
@@ -94,7 +101,20 @@ func (m Model) runRaw(line string) (Model, tea.Cmd) {
 		}
 		body = append(body, l)
 	}
-	return m.addExchange(rec, body, true), nil
+	if v.Hint != "" {
+		for _, l := range strings.Split(ansi.Wordwrap(v.Hint, width, ""), "\n") {
+			body = append(body, "  "+l)
+		}
+	}
+	return m.addExchange(rec, nil, body, true), nil
+}
+
+func toAny(args []string) []any {
+	out := make([]any, len(args))
+	for i, a := range args {
+		out[i] = a
+	}
+	return out
 }
 
 // rawReplied draws a sent command's reply in the pane.
@@ -110,7 +130,7 @@ func (m Model) rawReplied(rep rawRepliedMsg) (Model, tea.Cmd) {
 	if r.Truncated {
 		body = append(slices.Clone(body), msg.RawTruncated)
 	}
-	return m.addExchange(rep.res.Record, body, false), nil
+	return m.addExchange(rep.res.Record, rep.typed, body, false), nil
 }
 
 // isTextCommand reports the commands whose reply is a text for people, not a
@@ -122,9 +142,21 @@ func isTextCommand(full string) bool {
 
 // addExchange keeps the exchange, drops what exceeds the limits, and shows the
 // pane with the new exchange at its top (the reply's end if it is short).
-func (m Model) addExchange(rec executor.Record, body []string, refused bool) Model {
-	echo := msg.RawPrompt + clipEcho(rec.Quoted())
-	e := exchange{lines: append([]string{echo}, body...), refused: refused}
+//
+// typed, when not nil, is the command the user typed: it is the echo, and the
+// record's command follows it as `→ command` (the one tardis sent).
+func (m Model) addExchange(rec executor.Record, typed, body []string, refused bool) Model {
+	echo := []string{msg.RawPrompt + clipEcho(rec.Quoted())}
+	if typed != nil {
+		echo = []string{msg.RawPrompt + clipEcho(executor.Quote(typed)), msg.RawRewritten + clipEcho(rec.Quoted())}
+	}
+	return m.addLines(echo, body, refused)
+}
+
+// addLines is addExchange for an echo that is not a record's: a command that
+// was never sent as such (a failed size check).
+func (m Model) addLines(echo, body []string, refused bool) Model {
+	e := exchange{lines: append(slices.Clone(echo), body...), refused: refused}
 	for _, l := range e.lines {
 		e.size += len(l)
 	}

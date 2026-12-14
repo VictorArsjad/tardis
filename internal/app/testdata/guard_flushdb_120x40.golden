@@ -1,0 +1,40 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204                                                                           
+ Version: Redis 7.4.1           Memory:  1.00M                                                                          
+ Role:    master                Clients: 3                                                                              
+╭─ KEYS  db0 ──────────────────────────────────┬─ VALUE ───────────────────────────────────────────────────────────────╮
+│ KEY                         TYPE   TTL       │ Enter opens the selected key                                          │
+│ session:1042                string -1 (none) │                                                                       │
+│ user:1042                   hash   7200 (2h) │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                       ┌─ Confirm flush ─────────────────────┐                                        │
+│                                       │                                     │                                        │
+│                                       │   FLUSHDB deletes every key in db0. │                                        │
+│                                       │                                     │                                        │
+│                                       │   Sends: FLUSHDB                    │                                        │
+│                                       │                                     │                                        │
+│                                       │   Type db0 to confirm: db█          │                                        │
+│                                       │                                     │                                        │
+│                                       │ Enter confirm   Esc cancel          │                                        │
+│                                       └─────────────────────────────────────┘                                        │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit               
+ PING   ✓ 1 item  0.0ms                                                                                                 

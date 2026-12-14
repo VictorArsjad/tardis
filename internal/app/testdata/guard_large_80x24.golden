@@ -1,0 +1,24 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204                                   
+ Version: Redis 7.4.1           Memory:  1.00M                                  
+ Role:    master                Clients: 3                                      
+╭─ KEYS  db0 ──────────────────────────────────────────────────────────────────╮
+│ KEY                                                         TYPE   TTL       │
+│ session:1042                                                string -1 (none) │
+│ user:1042                                                   hash   7200 (2h) │
+│   ┌─ Large value ───────────────────────────────────────────────────────┐    │
+│   │                                                                     │    │
+│   │   user:1042 has 5,000,000 fields.                                   │    │
+│   │   Reading it all at once could block the server, so tardis does not │    │
+│   │   send it.                                                          │    │
+│   │                                                                     │    │
+│   │   Open it in the paged view?  [y/n]                                 │    │
+│   │                                                                     │    │
+│   │ y / Enter open   n / Esc cancel                                     │    │
+│   └─────────────────────────────────────────────────────────────────────┘    │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  d delete  t ttl  : command  ? help  :q quit    
+ PING   ✓ 1 item  0.0ms                                                         

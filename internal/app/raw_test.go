@@ -80,9 +80,8 @@ func TestRAW4_QuotedArgumentsAreTokenisedLikeRedisCLI(t *testing.T) {
 	f.Script("ECHO", executor.Reply{Value: "x"}, 0)
 	n := len(f.Records())
 	m = rawRun(t, m, `ECHO "a b\x41"`)
-	recs := f.Records()[n:]
-	if len(recs) != 1 || recs[0].Full() != "ECHO a bA" {
-		t.Errorf("records = %v", recs)
+	if got := userSent(f, n); len(got) != 1 || got[0] != "ECHO a bA" {
+		t.Errorf("sent = %v", got)
 	}
 	_ = m
 }
@@ -171,15 +170,22 @@ func TestCMD1_BarShowsTheRawCommandsResult(t *testing.T) {
 func TestRAW5_RefusedCommandSendsNothingAndShowsWhy(t *testing.T) {
 	m, f := startKeys(t, &db{Names: numbered(1)})
 	n := len(f.Records())
-	for _, line := range []string{"SET k v", "KEYS *", "DEL k", "FLUSHALL", "HGETALL h", "CONFIG SET maxmemory 1"} {
+	lines := []string{"KEYS *", "FLUSHDB", "CONFIG SET maxmemory 1", "BLPOP l 0"}
+	for _, line := range lines[:1] {
 		m = rawRun(t, m, line)
 		out := screen(m)
 		flat := strings.Join(strings.Fields(strings.NewReplacer("│", " ", "┌", " ", "┐", " ").Replace(out)), " ")
-		if !strings.Contains(out, ": "+line) || !strings.Contains(flat, "✗ not available yet: raw commands are limited to read-only ones until guards land") {
+		if !strings.Contains(out, ": "+line) || !strings.Contains(flat, "✗ KEYS scans the whole keyspace") {
 			t.Errorf("%s: screen:\n%s", line, out)
 		}
-		if _, bar := bars(m); !strings.Contains(bar, line) || !strings.Contains(bar, "✗ refused: not available yet") {
+		if _, bar := bars(m); !strings.Contains(bar, line) || !strings.Contains(bar, "✗ refused: KEYS scans") {
 			t.Errorf("%s: command bar = %q", line, bar)
+		}
+	}
+	for _, line := range []string{"CONFIG SET maxmemory 1", "BLPOP l 0"} {
+		m = rawRun(t, m, line)
+		if out := screen(m); !strings.Contains(out, ": "+line) || !strings.Contains(out, "not available in tardis v1") {
+			t.Errorf("%s: screen:\n%s", line, out)
 		}
 	}
 	if got := sentRaw(f, n); len(got) != 0 {
@@ -191,8 +197,8 @@ func TestRAW5_RefusedCommandSendsNothingAndShowsWhy(t *testing.T) {
 			refused++
 		}
 	}
-	if refused != 6 {
-		t.Errorf("%d refused records, want 6", refused)
+	if refused != 3 {
+		t.Errorf("%d refused records, want 3", refused)
 	}
 }
 

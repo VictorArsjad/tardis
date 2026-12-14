@@ -61,9 +61,18 @@ func Forbidden(line string) bool {
 func ForbiddenIn(recs []Record) []string {
 	var out []string
 	for _, r := range recs {
-		if r.Sent() && Forbidden(r.Full()) {
+		if r.Sent() && Forbidden(r.Full()) && !(r.Confirmed && isFlush(r.args)) {
 			out = append(out, r.Display())
 		}
 	}
 	return out
+}
+
+// isFlush reports FLUSHDB or FLUSHALL: the commands a typed-back name confirms.
+func isFlush(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	n := strings.ToUpper(args[0])
+	return n == "FLUSHDB" || n == "FLUSHALL"
 }

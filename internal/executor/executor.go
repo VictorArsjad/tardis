@@ -30,6 +30,10 @@ const HistoryCap = 5000
 type Cmd struct {
 	Args []any
 	Auto bool
+	// Confirmed marks a FLUSHDB or FLUSHALL the user confirmed by typing the
+	// database name (or "all") back (RAW-5). It is the one thing the NFR-10
+	// check exempts, and only for those two commands.
+	Confirmed bool
 }
 
 // Reply is what Redis answered (or what a Fake is scripted to answer).
@@ -66,6 +70,8 @@ type Record struct {
 	// pipeline's total latency (one round trip), so a log must not sum them.
 	Latency time.Duration
 	Auto    bool
+	// Confirmed: the command was sent with Cmd.Confirmed (see there).
+	Confirmed bool
 	// Pipeline is shared by the records of one pipeline (one round trip);
 	// 0 means the command was sent alone.
 	Pipeline int
@@ -98,9 +104,12 @@ func (r Record) Full() string { return strings.Join(r.args, " ") }
 // or byte that is not valid UTF-8 is put in double quotes with redis-cli's
 // escapes (\" \\ \n \r \t \a \b, and \xNN for the other bytes). Full is the
 // plain join, which Forbidden parses again; Quoted is for people.
-func (r Record) Quoted() string {
-	parts := make([]string, len(r.args))
-	for i, a := range r.args {
+func (r Record) Quoted() string { return Quote(r.args) }
+
+// Quote is Record.Quoted for any arguments.
+func Quote(args []string) string {
+	parts := make([]string, len(args))
+	for i, a := range args {
 		parts[i] = quoteArg(a)
 	}
 	return strings.Join(parts, " ")
@@ -249,6 +258,8 @@ func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) R
 		Items:    countItems(rep.Value),
 		Latency:  latency,
 		Auto:     c.Auto,
+
+		Confirmed: c.Confirmed,
 	}
 	if rep.Err != nil {
 		rec.status, rec.err = StatusError, mask(rep.Err.Error(), secret)
