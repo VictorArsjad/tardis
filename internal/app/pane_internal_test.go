@@ -35,6 +35,8 @@ func (t stubTable) Cells(value.Format, bool) ([][]string, value.Note) {
 	return rows, value.NoteNone
 }
 func (stubTable) Element(int, int) ([]byte, bool) { return nil, true }
+func (stubTable) Offset() int                     { return 0 }
+func (stubTable) Index(int, []byte) (int, bool)   { return 0, false }
 func (stubTable) Caveat() value.Caveat            { return value.Caveat{} }
 
 func TestVIEW5_ATablePaneSaysWhichRowIsSelected(t *testing.T) {

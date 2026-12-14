@@ -357,7 +357,8 @@ func TestHELP2_EveryRowRoutesAndEveryRoutedKeyHasARow(t *testing.T) {
 func TestHELP2_AKeyWithoutARowDoesNothing(t *testing.T) {
 	for _, v := range []keymap.View{keymap.KeysList, keymap.ValuePane} {
 		for _, k := range []string{"x", "w", "z", "d", "e", "t", "a", "p", "r", "y", "f", "q", "L"} {
-			if _, ok := keymap.Match(v, keymap.Ctx{}, k); ok {
+			// The value pane of routeSetup holds a string: e is its edit key (ticket 16).
+			if _, ok := keymap.Match(v, keymap.Ctx{ValueType: "string"}, k); ok {
 				continue // a row exists: the test above covers it
 			}
 			m, f := routeSetup(t, v, false)

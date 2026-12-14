@@ -53,6 +53,13 @@ type confirmContent struct {
 	// the screen shows what the first ones changed (EDIT-11). Nil: only the
 	// header refreshes. The error is flashed either way.
 	partial writeDone
+	// back is the overlay n returns to (the editor, with its text), nil to just close.
+	back overlayContent
+	// abbrevArg, when not 0, is the index of the argument (of each command)
+	// that the dialog shows cut when it is long: the value of an edit write,
+	// which can be 64 KB. It is display only: the slice sent is cmds, whole.
+	// Argument 0 is the command name, so 0 means none.
+	abbrevArg int
 	// notBefore is the time before which y is ignored; zero for a dialog the
 	// user asked for with a key (see replyGrace).
 	notBefore time.Time
@@ -93,6 +100,28 @@ func dialogArg(a string) string {
 	return e
 }
 
+// maxDialogArg is how many runes of the value argument an abbreviating dialog shows.
+const maxDialogArg = 200
+
+// cmdTextShort is cmdText with argument at, the value, cut to maxDialogArg
+// runes and followed by its real size in bytes when it is longer.
+// This is the one place the dialog does not show the whole command: a text a
+// person typed into the editor can be 64 KB, and a dialog of that size cannot
+// be read. The keys, fields and every other argument are always whole, and the
+// command that is sent is never shortened.
+func cmdTextShort(c executor.Cmd, at int) string {
+	parts := make([]string, len(c.Args))
+	for i, a := range c.Args {
+		s := fmt.Sprint(a)
+		if r := []rune(s); i == at && len(r) > maxDialogArg {
+			parts[i] = dialogArg(string(r[:maxDialogArg])) + msg.Abbrev(len(s))
+			continue
+		}
+		parts[i] = dialogArg(s)
+	}
+	return strings.Join(parts, " ")
+}
+
 const confirmIndent = "  "
 
 // Rebuild is the dialog: the warning, if any, then each command, the last one
@@ -112,19 +141,30 @@ func (c confirmContent) Rebuild(m Model) overlay.Box {
 	}
 	for i, cmd := range c.cmds {
 		text := cmdText(cmd)
+		if c.abbrevArg > 0 {
+			text = cmdTextShort(cmd, c.abbrevArg)
+		}
 		if i == len(c.cmds)-1 {
 			text += " " + msg.ConfirmQuestion
 		}
 		add(text)
 	}
 	lines = append(lines, "")
-	return overlay.New(msg.ConfirmTitle, keymap.FooterLine(keymap.Confirm, m.keyCtx()), lines)
+	return overlay.New(msg.ConfirmTitle, keymap.FooterLine(keymap.Confirm, c.ctx(m)), lines)
+}
+
+// ctx is the keymap context of the dialog: the way back to the editor changes
+// the footer.
+func (c confirmContent) ctx(m Model) keymap.Ctx {
+	k := m.keyCtx()
+	k.BackToEditor = c.back != nil
+	return k
 }
 
 // Key: y sends the commands; n, Enter and Esc cancel; every other key does
 // nothing. y is ignored until notBefore, and while a write is in flight.
 func (c confirmContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
-	switch a, _ := keymap.Match(keymap.Confirm, m.keyCtx(), k.String()); a {
+	switch a, _ := keymap.Match(keymap.Confirm, c.ctx(m), k.String()); a {
 	case keymap.ConfirmYes:
 		if m.writing || m.opts.Clock.Now().Before(c.notBefore) {
 			return m, nil
@@ -132,6 +172,9 @@ func (c confirmContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.writing = true
 		return m.closeOverlay(), c.send(m.exec, m.db)
 	case keymap.ConfirmNo:
+		if c.back != nil {
+			return m.closeOverlay().showOverlay(c.back), nil
+		}
 		return m.closeOverlay(), nil
 	}
 	return m, nil

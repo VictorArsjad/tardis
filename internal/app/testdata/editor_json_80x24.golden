@@ -1,0 +1,24 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204                                   
+ Version: Redis 7.4.1           Memory:  1.00M                                  
+ Role:    master                Clients: 3                                      
+╭─ k  string  STRLEN 91  TTL 3412 (56m52s)  fmt json ──────────────────────────╮
+│┌─ Edit k (string) ──────────────────────────────────────────────────────────┐│
+││ {"user_id":1042,"roles":["admin","billing"],"csrf":"b7f3","created":"2024  ││
+││ -11-18T09:12:00Z"}                                                         ││
+││ {                                                                          ││
+││                                                                            ││
+││                                                                            ││
+││                                                                            ││
+││                                                                            ││
+││                                                                            ││
+││                                                                            ││
+││                                                                            ││
+││                                                                            ││
+││                                                                            ││
+││                                                                            ││
+││ not valid JSON (line 2), you can still save                                ││
+││ ctrl-s save   Esc cancel                                                   ││
+│└────────────────────────────────────────────────────────────────────────────┘│
+╰──────────────────────────────────────────────────────────────────────────────╯
+ j/k scroll  f format  m more  e edit  Esc back  : command  ? help  :q quit     
+ GETRANGE k 0 65535   ✓ 1 item  0.0ms                                           

@@ -152,6 +152,13 @@ func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
 		return m.ttlRead(ev)
 	case renamedMsg:
 		return m.renameRead(ev)
+	case tea.PasteMsg:
+		if m.over != nil { // only the editor takes pasted text
+			if p, ok := m.over.content.(pasteTaker); ok {
+				return p.Paste(m, ev.Content)
+			}
+		}
+		return m, nil
 	case tea.KeyPressMsg:
 		switch {
 		case ev.String() == "ctrl+c": // the one key outside the keymap: it quits in every state
@@ -194,6 +201,8 @@ func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
 		m = m.closeValue()
 	case keymap.Delete, keymap.SetTTL, keymap.Persist, keymap.Rename, keymap.CopyKey:
 		return m.keyAction(a)
+	case keymap.EditValue, keymap.AddElem, keymap.DeleteElem:
+		return m.editAct(a)
 	case keymap.ScrollDown, keymap.ScrollUp, keymap.ScrollTop, keymap.ScrollBottom, keymap.CycleFormat, keymap.ValueMore:
 		return m.valueAct(a)
 	default: // the keys list's own actions

@@ -33,7 +33,13 @@ type overlayState struct {
 
 // keyCtx is the mode and session facts the keymap's rows depend on. Read-only
 // mode and the missing capabilities join it with their tickets.
-func (m Model) keyCtx() keymap.Ctx { return keymap.Ctx{Filter: m.keys.Filter() != ""} }
+func (m Model) keyCtx() keymap.Ctx {
+	c := keymap.Ctx{Filter: m.keys.Filter() != ""}
+	if m.nav.deep() {
+		c.ValueType = m.val.info.Type
+	}
+	return c
+}
 
 // showOverlay opens content over the current view. With closeOverlay it is
 // the only code that sets the dialog flag, so the header refresh pauses for
@@ -56,7 +62,11 @@ func (m Model) closeOverlay() Model {
 func (m Model) fitOverlay() Model {
 	if m.over != nil {
 		o := *m.over
-		o.box = o.content.Rebuild(m).ScrollLike(o.box).Fit(overlay.Rect{W: m.w, H: m.h}, m.frameArea())
+		area := m.frameArea()
+		if p, ok := o.content.(overlayPlacer); ok {
+			area = p.Area(m)
+		}
+		o.box = o.content.Rebuild(m).ScrollLike(o.box).Fit(overlay.Rect{W: m.w, H: m.h}, area)
 		m.over = &o
 	}
 	return m

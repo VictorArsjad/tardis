@@ -32,6 +32,11 @@ type pane interface {
 	// (tickets 16 and 17); ok is false when no row is selected, always for a
 	// text pane.
 	selected() (row int, ok bool)
+	// place is where the view is: the selected row and the first row shown.
+	place() position
+	// placed puts the view at p, kept inside the window (an edit's re-read
+	// puts the view back where it was, EDIT-11).
+	placed(p position) pane
 	// caveat is what the user should be told about the window, if anything.
 	caveat() value.Caveat
 }
@@ -76,7 +81,13 @@ func (p textPane) reformat(f value.Format, manual bool) (pane, value.Note) {
 func (p textPane) resize(w int) pane     { return p.wrap(w) }
 func (p textPane) width() int            { return p.w }
 func (p textPane) selected() (int, bool) { return 0, false }
-func (p textPane) caveat() value.Caveat  { return value.Caveat{} }
+func (p textPane) place() position       { return position{top: p.top} }
+
+func (p textPane) placed(at position) pane {
+	p.top = max(0, min(at.top, max(0, len(p.rows)-1)))
+	return p
+}
+func (p textPane) caveat() value.Caveat { return value.Caveat{} }
 
 // wrap wraps the lines to a pane w cells wide, with one blank cell on each
 // side. It runs when the window or the format changes and when the width does

@@ -63,6 +63,13 @@ type Table interface {
 	// raw is only a prefix. An action must refuse an element that is not
 	// complete and never send a prefix as if it were the value.
 	Element(row, col int) (raw []byte, complete bool)
+	// Index is the first row whose complete cell in col equals raw: to find
+	// an element again after a re-read (ticket 16), or to see whether a
+	// name is in the window (a hash field being added). It finds only what
+	// this window holds; ok is false for a cell that was cut.
+	Index(col int, raw []byte) (row int, ok bool)
+	// Offset is how many rows lie before this window: 0 for the first page.
+	Offset() int
 	// Caveat is what the user should be told when the window arrives, or
 	// CaveatNone.
 	Caveat() Caveat
@@ -321,5 +328,16 @@ func (w rowWindow) Element(row, col int) ([]byte, bool) {
 	c := w.rows[row][col]
 	return c.b, c.complete
 }
+
+func (w rowWindow) Index(col int, raw []byte) (int, bool) {
+	for i, r := range w.rows {
+		if col < len(r) && r[col].complete && bytes.Equal(r[col].b, raw) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func (w rowWindow) Offset() int { return w.offset }
 
 func (w rowWindow) Caveat() Caveat { return w.caveat }

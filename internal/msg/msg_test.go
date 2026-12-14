@@ -117,3 +117,35 @@ func TestWriteTexts(t *testing.T) {
 		}
 	}
 }
+
+// The editor's wording (EDIT-3, 4, 9, 10), asserted as literals.
+func TestEDIT_EditorMessagesAreTheOnesTheTicketFixes(t *testing.T) {
+	for _, c := range []struct {
+		got  string
+		want string
+	}{
+		{msg.EditTitle("k", "string"), "Edit k (string)"},
+		{msg.EditFieldTitle("user:1", "e\x1b"), `Edit user:1 › e\x1b`},
+		{msg.Unchanged().Text, "unchanged"},
+		{msg.BinaryNoEdit().Text, "binary value: editing is not supported in v1"},
+		{msg.TooLargeToEdit(70000).Text, "value too large to edit (70000 bytes)"},
+		{msg.PartialNoEdit().Text, "value too large to edit (this view holds only the start of it)"},
+		{msg.FieldEmpty().Text, "field name is empty"},
+		{msg.JSONInvalid(3), "not valid JSON (line 3), you can still save"},
+		{msg.Abbrev(1000), "…(1000 bytes)"},
+		{msg.FieldPrompt, "field name: "},
+	} {
+		if c.got != c.want {
+			t.Errorf("got %q, want %q", c.got, c.want)
+		}
+	}
+	if msg.BinaryNoEdit().Level != flash.Warn || msg.FieldEmpty().Level != flash.Error || msg.Unchanged().Level != flash.Info {
+		t.Error("wrong levels")
+	}
+}
+
+func TestEDIT11_BackOnFirstPageIsAnInfo(t *testing.T) {
+	if f := msg.BackOnFirstPage(); f.Text != "view is back at the first page" || f.Level != flash.Info {
+		t.Errorf("%+v", f)
+	}
+}

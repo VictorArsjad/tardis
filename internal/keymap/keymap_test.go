@@ -205,3 +205,48 @@ func TestEDIT1_ConfirmViewKeys(t *testing.T) {
 		t.Errorf("footer = %q", got)
 	}
 }
+
+// e a d in the value pane apply to the open type, and are writes (EDIT-3, 4, 5,
+// READ-1); the editor's footer comes from its table (EDIT-9).
+func TestEDIT3_ElementKeysDependOnTheOpenType(t *testing.T) {
+	for _, c := range []struct {
+		typ  string
+		key  string
+		want keymap.Action
+		ok   bool
+	}{
+		{"string", "e", keymap.EditValue, true}, {"string", "a", 0, false}, {"string", "d", 0, false},
+		{"hash", "e", keymap.EditValue, true}, {"hash", "a", keymap.AddElem, true}, {"hash", "d", keymap.DeleteElem, true},
+		{"set", "e", 0, false}, {"set", "a", 0, false}, {"set", "d", 0, false},
+		{"", "e", 0, false}, {"list", "d", 0, false},
+	} {
+		a, ok := keymap.Match(keymap.ValuePane, keymap.Ctx{ValueType: c.typ}, c.key)
+		if ok != c.ok || ok && a != c.want {
+			t.Errorf("%q %s = %v, %v", c.typ, c.key, a, ok)
+		}
+		if _, ok := keymap.Match(keymap.ValuePane, keymap.Ctx{ValueType: c.typ, ReadOnly: true}, c.key); ok {
+			t.Errorf("%q %s matches in read-only mode", c.typ, c.key)
+		}
+	}
+	for _, r := range keymap.For(keymap.ValuePane, keymap.Ctx{ValueType: "hash"}) {
+		if (r.Action == keymap.EditValue || r.Action == keymap.AddElem || r.Action == keymap.DeleteElem) && !r.Write {
+			t.Errorf("%s is not marked Write", r.Key)
+		}
+	}
+}
+
+func TestEDIT9_EditorViewKeysAndFooter(t *testing.T) {
+	for key, want := range map[string]keymap.Action{"ctrl+s": keymap.EditSave, "esc": keymap.EditCancel} {
+		if a, ok := keymap.Match(keymap.Editor, keymap.Ctx{}, key); !ok || a != want {
+			t.Errorf("%s = %v, %v", key, a, ok)
+		}
+	}
+	for _, key := range []string{"y", "j", "enter", "a"} {
+		if _, ok := keymap.Match(keymap.Editor, keymap.Ctx{}, key); ok {
+			t.Errorf("%s is a command in the editor: it is typing", key)
+		}
+	}
+	if got := keymap.FooterLine(keymap.Editor, keymap.Ctx{}); got != "ctrl-s save   Esc cancel" {
+		t.Errorf("footer = %q", got)
+	}
+}

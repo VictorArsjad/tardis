@@ -73,7 +73,15 @@ func (p tablePane) reformat(f value.Format, manual bool) (pane, value.Note) {
 func (p tablePane) width() int { return p.w }
 
 func (p tablePane) selected() (int, bool) { return p.sel, len(p.cells) > 0 }
-func (p tablePane) caveat() value.Caveat  { return p.tab.Caveat() }
+func (p tablePane) place() position       { return position{sel: p.sel, top: p.top} }
+
+func (p tablePane) placed(at position) pane {
+	p.sel = max(0, min(at.sel, len(p.cells)-1))
+	p.top = max(0, min(at.top, p.sel))
+	return p
+}
+
+func (p tablePane) caveat() value.Caveat { return p.tab.Caveat() }
 
 // tableRow is one row's cells fitted to the columns.
 func (p tablePane) tableRow(cells []string) string {
