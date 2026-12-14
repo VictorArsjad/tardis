@@ -146,3 +146,109 @@ func TestKeyspaceSetHsetHdel(t *testing.T) {
 		t.Errorf("HSET on a string = %v, want WRONGTYPE", r.Value)
 	}
 }
+
+// The collection writes of ticket 17 answer with Redis's semantics.
+func TestKeyspaceCollectionWrites(t *testing.T) {
+	f := executor.NewFake(t)
+	k := &testkit.Keyspace{
+		Names: []string{"l", "s", "z"},
+		Lists: map[string][]string{"l": {"a", "b", "a", "c"}},
+		Sets:  map[string][]string{"s": {"x", "y"}},
+		ZSets: map[string][]testkit.ZMember{"z": {{Member: "m", Score: "1"}, {Member: "n", Score: "2"}}},
+	}
+	k.Install(f)
+
+	// Lists.
+	if r := do(f, "LINDEX", "l", 2); r.Value != "a" {
+		t.Errorf("LINDEX l 2 = %v", r.Value)
+	}
+	if r := do(f, "LINDEX", "l", 9); r.Value != nil || r.Err != nil {
+		t.Errorf("LINDEX out of range = %+v", r)
+	}
+	if r := do(f, "LSET", "l", 9, "x"); r.Err == nil || r.Err.Error() != "ERR index out of range" {
+		t.Errorf("LSET out of range = %+v", r)
+	}
+	if r := do(f, "LSET", "nope", 0, "x"); r.Err == nil || r.Err.Error() != "ERR no such key" {
+		t.Errorf("LSET of a missing key = %+v", r)
+	}
+	if r := do(f, "LSET", "l", 2, "T"); r.Value != "OK" || fmt.Sprint(k.Lists["l"]) != "[a b T c]" {
+		t.Errorf("LSET = %v, %v", r.Value, k.Lists["l"])
+	}
+	if r := do(f, "LREM", "l", 1, "a"); r.Value != int64(1) || fmt.Sprint(k.Lists["l"]) != "[b T c]" {
+		t.Errorf("LREM 1 a = %v, %v", r.Value, k.Lists["l"])
+	}
+	if r := do(f, "RPUSH", "l", "d", "e"); r.Value != int64(5) || fmt.Sprint(k.Lists["l"]) != "[b T c d e]" {
+		t.Errorf("RPUSH = %v, %v", r.Value, k.Lists["l"])
+	}
+	if r := do(f, "RPUSH", "newl", "v"); r.Value != int64(1) || !contains(k.Names, "newl") || k.TypeOf("newl") != "list" {
+		t.Errorf("RPUSH of a new key = %v, names %v", r.Value, k.Names)
+	}
+	if r := do(f, "LREM", "newl", 1, "v"); r.Value != int64(1) || contains(k.Names, "newl") {
+		t.Errorf("LREM of the last item = %v, names %v: an empty list is gone", r.Value, k.Names)
+	}
+	if r := do(f, "RPUSH", "s", "v"); r.Err == nil {
+		t.Errorf("RPUSH onto a set = %+v, want WRONGTYPE", r)
+	}
+
+	// Sets.
+	if r := do(f, "SADD", "s", "y", "w"); r.Value != int64(1) || fmt.Sprint(k.Sets["s"]) != "[x y w]" {
+		t.Errorf("SADD = %v, %v", r.Value, k.Sets["s"])
+	}
+	if r := do(f, "SREM", "s", "x", "nope"); r.Value != int64(1) || fmt.Sprint(k.Sets["s"]) != "[y w]" {
+		t.Errorf("SREM = %v, %v", r.Value, k.Sets["s"])
+	}
+	do(f, "SADD", "news", "m")
+	if k.TypeOf("news") != "set" || !contains(k.Names, "news") {
+		t.Errorf("SADD of a new key: type %s, names %v", k.TypeOf("news"), k.Names)
+	}
+
+	// Sorted sets.
+	if r := do(f, "ZADD", "z", "XX", "5", "m"); r.Value != int64(0) || fmt.Sprint(k.ZSets["z"]) != "[{n 2} {m 5}]" {
+		t.Errorf("ZADD XX = %v, %v", r.Value, k.ZSets["z"])
+	}
+	if r := do(f, "ZADD", "z", "XX", "5", "ghost"); r.Value != int64(0) || len(k.ZSets["z"]) != 2 {
+		t.Errorf("ZADD XX of a missing member = %v, %v", r.Value, k.ZSets["z"])
+	}
+	if r := do(f, "ZADD", "z", "NX", "9", "m"); r.Value != int64(0) || fmt.Sprint(k.ZSets["z"]) != "[{n 2} {m 5}]" {
+		t.Errorf("ZADD NX of an existing member = %v, %v", r.Value, k.ZSets["z"])
+	}
+	if r := do(f, "ZADD", "z", "-inf", "o"); r.Value != int64(1) || fmt.Sprint(k.ZSets["z"]) != "[{o -inf} {n 2} {m 5}]" {
+		t.Errorf("ZADD = %v, %v (rank order: by score, then member)", r.Value, k.ZSets["z"])
+	}
+	if r := do(f, "ZADD", "z", "junk", "p"); r.Err == nil || r.Err.Error() != "ERR value is not a valid float" {
+		t.Errorf("ZADD junk = %+v", r)
+	}
+	if r := do(f, "ZSCORE", "z", "m"); r.Value != "5" {
+		t.Errorf("ZSCORE m = %v", r.Value)
+	}
+	if r := do(f, "ZSCORE", "z", "ghost"); r.Value != nil || r.Err != nil {
+		t.Errorf("ZSCORE of a missing member = %+v, want nil", r)
+	}
+	if r := do(f, "ZREM", "z", "n", "ghost"); r.Value != int64(1) || len(k.ZSets["z"]) != 2 {
+		t.Errorf("ZREM = %v, %v", r.Value, k.ZSets["z"])
+	}
+	do(f, "ZADD", "newz", "1", "a")
+	if k.TypeOf("newz") != "zset" || !contains(k.Names, "newz") {
+		t.Errorf("ZADD of a new key: type %s", k.TypeOf("newz"))
+	}
+
+	// SET NX and XX.
+	if r := do(f, "SET", "l", "x", "NX"); r.Value != nil || r.Err != nil || k.TypeOf("l") != "list" {
+		t.Errorf("SET NX of an existing key = %+v, type %s", r, k.TypeOf("l"))
+	}
+	if r := do(f, "SET", "fresh", "x", "NX"); r.Value != "OK" || k.Values["fresh"] != "x" {
+		t.Errorf("SET NX of a new key = %+v", r)
+	}
+	if r := do(f, "SET", "ghost", "x", "XX"); r.Value != nil || contains(k.Names, "ghost") {
+		t.Errorf("SET XX of a missing key = %+v", r)
+	}
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}

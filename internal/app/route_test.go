@@ -76,6 +76,11 @@ var effects = map[keymap.Action]func(t *testing.T, before, after tea.Model, f *e
 			t.Errorf("r did not open the rename prompt:\n%s", screen(after))
 		}
 	},
+	keymap.AddKey: func(t *testing.T, _, after tea.Model, f *executor.Fake, n int) {
+		if !strings.Contains(screen(after), "new key name: █") || len(cmdsAfter(f, n)) != 0 {
+			t.Errorf("a did not open the key name prompt:\n%s", screen(after))
+		}
+	},
 	keymap.CopyKey: func(t *testing.T, _, after tea.Model, _ *executor.Fake, _ int) {
 		// The flash slot may still hold the filter's "does not exist" note, and
 		// "copied" waits behind it; TestEDIT8 reads the clipboard itself.

@@ -8,5 +8,5 @@
 │                                              │                                                   │
 │                                              │                                                   │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  d delete  t ttl  p persist  r rename  : command  ? help  :q quit
+ j/k move  Enter open  / filter  a add  d delete  t ttl  p persist  : command  ? help  :q quit
  PING   ✓ 1 item  1.0ms

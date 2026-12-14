@@ -36,5 +36,5 @@
 │                                              │ 1030   job01030                                                       │
 │                                              │ 1031   job01031                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
- j/k scroll  f format  m more  t ttl  p persist  r rename  y copy  Esc back  : command  ? help  :q quit
+ j/k scroll  f format  m more  e edit  a add  d delete  t ttl  p persist  r rename  Esc back  : command  ? help  :q quit
  LRANGE jobs 1000 1999   ✓ 1000 items  0.0ms

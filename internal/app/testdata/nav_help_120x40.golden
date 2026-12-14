@@ -7,7 +7,6 @@
 │ user:1042                   hash   7200 (2h) │                                                                       │
 │ user:1043                   hash   -1 (none) │                                                                       │
 │ zeta                        string -1 (none) │                                                                       │
-│                                              │                                                                       │
 │                         ┌─ Help: keys list ───────────────────────────────────────────────┐                          │
 │                         │ KEY      ACTION                REDIS COMMAND                    │                          │
 │                         │ j/k      move selection        none                             │                          │
@@ -16,6 +15,7 @@
 │                         │ /        filter keys           SCAN 0 MATCH <pattern> COUNT 200 │                          │
 │                         │ m        load more             SCAN <cursor> …                  │                          │
 │                         │ ctrl-r   refresh               SCAN 0 …                         │                          │
+│                         │ a        add key               SET NX, HSET, RPUSH, SADD, ZADD  │                          │
 │                         │ d        delete key            UNLINK key                       │                          │
 │                         │ t        set TTL               EXPIRE key n / PERSIST key       │                          │
 │                         │ p        remove the TTL        PERSIST key                      │                          │
@@ -36,5 +36,5 @@
 │                                              │                                                                       │
 │                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit               
+ j/k move  Enter open  / filter  a add  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit        
  PING   ✓ 1 item  0.0ms                                                                                                 

@@ -303,10 +303,15 @@ func TestHELP1_QuestionMarkOpensAModalOverTheDimmedViewAndEscClosesIt(t *testing
 	n := len(f.Records())
 	m = press(t, m, "?")
 	out := screen(m)
-	for _, want := range []string{"Help: keys list", "REDIS COMMAND", "SCAN 0 MATCH <pattern> COUNT 200", "SELECT n"} {
+	for _, want := range []string{"Help: keys list", "REDIS COMMAND", "SCAN 0 MATCH <pattern> COUNT 200"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("help lacks %q:\n%s", want, out)
 		}
+	}
+	// The table is longer than the box at 24 rows (ticket 17 added the `a` row):
+	// the last rows come into view by scrolling.
+	if s := screen(press(t, m, "j", "j", "j", "j", "j", "j")); !strings.Contains(s, "SELECT n") {
+		t.Errorf("help lacks %q after scrolling:\n%s", "SELECT n", s)
 	}
 	if rowWith(out, "│ alph") == "" || rowWith(out, "│ zeta") == "" || !hasLinePrefix(out, "│ KEY ") || !strings.Contains(out, "╭─ KEYS  db0") {
 		t.Errorf("the view must stay visible around the box:\n%s", out)

@@ -13,10 +13,11 @@ import (
 )
 
 // The element edits of the value pane (EDIT-3, 4, 5): `e` edits the open
-// string or the selected hash field's value, `a` adds a hash field, `d` deletes
-// one. Text goes through the editor (editor.go), then the confirm dialog
-// (confirm.go); the write is sent only after y. After it the open value is read
-// again (EDIT-11).
+// string or the selected element, `a` adds an element, `d` deletes one. Strings
+// and hashes are here; lists are in listedit.go, sets and sorted sets in
+// collections.go and new keys in addkey.go. Text goes through the editor
+// (editor.go), then the confirm dialog (confirm.go); the write is sent only
+// after y. After it the open value is read again (EDIT-11).
 //
 // Rules every edit keeps:
 //   - the text is UTF-8 and was read whole: a binary value, a string larger
@@ -34,11 +35,13 @@ type elemOps struct{ edit, add, del elemOp }
 
 // elemTable is the per-type table behind editAct. Its keys and the actions
 // each type has are the keymap's (keymap.ElemTypes, keymap.ElemActions), which
-// shows the rows and hints; edit_internal_test.go checks they agree. Ticket 17
-// adds list, set and zset entries.
+// shows the rows and hints; edit_internal_test.go checks they agree.
 var elemTable = map[string]elemOps{
 	"string": {edit: Model.editString},
 	"hash":   {edit: Model.editHashValue, add: Model.addHashField, del: Model.deleteHashField},
+	"list":   {edit: Model.editListItem, add: Model.addListItem, del: Model.deleteListItem},
+	"set":    {edit: Model.editSetMember, add: Model.addSetMember, del: Model.deleteSetMember},
+	"zset":   {edit: Model.editZScore, add: Model.addZMember, del: Model.deleteZMember},
 }
 
 // editAct routes e, a and d of the value pane through elemTable.
@@ -168,24 +171,31 @@ func (m Model) editHashValue(key string) (Model, tea.Cmd) {
 	})), nil
 }
 
-// addHashField is `a` on a hash: the field name is asked on the bottom line,
-// then the value in the editor (submitFieldName).
-func (m Model) addHashField(key string) (Model, tea.Cmd) {
-	m.ask = askState{NewPrompt(msg.FieldPrompt).Open(), keymap.AddElem, key}
+// askFieldThen is the field-name prompt followed by the editor for the field's
+// value: `a` on a hash and the first field of a new hash are the same two steps
+// with another title and another command. An empty name is an error; any other
+// text is the name as typed.
+func (m Model) askFieldThen(title func(field string) string, build func(m Model, field string, text []byte) confirmContent) (Model, tea.Cmd) {
+	m.ask = askState{Prompt: NewPrompt(msg.FieldPrompt).Open(), submit: func(m Model, name string) (Model, tea.Cmd) {
+		if name == "" {
+			return m.Show(msg.FieldEmpty())
+		}
+		return m.showOverlay(newEditor(m, editSpec{
+			Title: title(name),
+			Fresh: true,
+			Write: func(m Model, text []byte) confirmContent { return build(m, name, text) },
+		})), nil
+	}}
 	return m, nil
 }
 
-// submitFieldName is the answer of the `a` prompt: the editor for the new
-// field's value. An empty name is an error; any other text is the name as typed.
-func (m Model) submitFieldName(key, name string) (Model, tea.Cmd) {
-	if name == "" {
-		return m.Show(msg.FieldEmpty())
-	}
-	return m.showOverlay(newEditor(m, editSpec{
-		Title: msg.EditFieldTitle(key, name),
-		Fresh: true,
-		Write: hashWrite{key: key, field: []byte(name), add: true}.dialog,
-	})), nil
+// addHashField is `a` on a hash (EDIT-3).
+func (m Model) addHashField(key string) (Model, tea.Cmd) {
+	return m.askFieldThen(
+		func(field string) string { return msg.EditFieldTitle(key, field) },
+		func(m Model, field string, text []byte) confirmContent {
+			return hashWrite{key: key, field: []byte(field), add: true}.dialog(m, text)
+		})
 }
 
 // deleteHashField is `d` on a hash row: HDEL key field (EDIT-5).

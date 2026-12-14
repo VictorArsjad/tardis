@@ -27,6 +27,8 @@ const (
 	Editor
 	// RawPane is the raw command reply pane's view (raw.go has its table).
 	RawPane
+	// Chooser is the new-key wizard's type chooser (chooser.go has its table).
+	Chooser
 )
 
 func (v View) String() string {
@@ -41,6 +43,8 @@ func (v View) String() string {
 		return "editor"
 	case RawPane:
 		return "raw command"
+	case Chooser:
+		return "type chooser"
 	}
 	return "keys list"
 }
@@ -95,6 +99,12 @@ const (
 	PageDown
 	PageUp
 	CloseRaw
+	// Ticket 17: `a` in the keys list creates a key, and the type chooser's keys.
+	AddKey
+	ChooseDown
+	ChooseUp
+	ChooseOK
+	ChooseCancel
 )
 
 // Ctx is the mode and the session facts a binding may depend on (HELP-3).
@@ -161,6 +171,9 @@ func filterActive(c Ctx) bool { return c.Filter }
 var elemActions = map[string][]Action{
 	"string": {EditValue},
 	"hash":   {EditValue, AddElem, DeleteElem},
+	"list":   {EditValue, AddElem, DeleteElem},
+	"set":    {EditValue, AddElem, DeleteElem},
+	"zset":   {EditValue, AddElem, DeleteElem},
 }
 
 // ElemTypes is the key types that have element edits.
@@ -176,9 +189,12 @@ func ElemTypes() []string {
 // ElemActions is the element actions the value pane offers for key type typ.
 func ElemActions(typ string) []Action { return slices.Clone(elemActions[typ]) }
 
-// elemWhen is the validity of an element action's row: the open key's type has it.
-func elemWhen(a Action) func(Ctx) bool {
-	return func(c Ctx) bool { return slices.Contains(elemActions[c.ValueType], a) }
+// onType is the validity of an element action's row: the open key is of type
+// typ and that type has the action. Each type has its own rows, so the help
+// names what the key does there ("edit score" on a sorted set); a test holds
+// the rows and elemActions together.
+func onType(typ string, a Action) func(Ctx) bool {
+	return func(c Ctx) bool { return c.ValueType == typ && slices.Contains(elemActions[typ], a) }
 }
 
 func onStream(c Ctx) bool { return c.ValueType == "stream" }
@@ -194,6 +210,7 @@ var keysList = []Binding{
 	{Key: "Esc", Label: "clear the filter", Redis: "SCAN 0 COUNT 200", Hint: "clear filter", Keys: []string{"esc"}, Action: ClearFilter, When: filterActive},
 	{Key: "m", Label: "load more", Redis: "SCAN <cursor> …", Keys: []string{"m"}, Action: LoadMore},
 	{Key: "ctrl-r", Label: "refresh", Redis: "SCAN 0 …", Keys: []string{"ctrl+r"}, Action: Refresh},
+	{Key: "a", Label: "add key", Redis: "SET NX, HSET, RPUSH, SADD, ZADD", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddKey, Write: true},
 	{Key: "d", Label: "delete key", Redis: "UNLINK key", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: Delete, Write: true},
 	keyTTL, keyPersist, keyRename, keyCopy,
 }
@@ -216,11 +233,29 @@ var valuePane = []Binding{
 	{Key: "f", Label: "cycle format (text, json, hex)", Redis: "none", Hint: "format", Keys: []string{"f"}, Action: CycleFormat},
 	{Key: "m", Label: "load more", Redis: "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000 / LRANGE|ZRANGE key <start> <end> / XRANGE|XREVRANGE key <id> + COUNT 100", Hint: "more", Keys: []string{"m"}, Action: ValueMore},
 	{Key: "o", Label: "toggle order (oldest / newest first)", Redis: "XRANGE key - + COUNT 100 / XREVRANGE key + - COUNT 100", Hint: "order", Keys: []string{"o"}, Action: ToggleOrder, When: onStream},
-	{Key: "e", Label: "edit value", Redis: "SET key value KEEPTTL / HSET key field value", Hint: "edit", HintLow: true, Keys: []string{"e"}, Action: EditValue, Write: true, When: elemWhen(EditValue)},
-	{Key: "a", Label: "add field", Redis: "HSET key field value", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddElem, Write: true, When: elemWhen(AddElem)},
-	{Key: "d", Label: "delete field", Redis: "HDEL key field", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: DeleteElem, Write: true, When: elemWhen(DeleteElem)},
+	elem("string", "e", EditValue, "edit value", "SET key value KEEPTTL"),
+	elem("hash", "e", EditValue, "edit value", "HSET key field value"),
+	elem("list", "e", EditValue, "edit item", "LSET key index value"),
+	elem("set", "e", EditValue, "edit member", "SREM key old + SADD key new (MULTI)"),
+	elem("zset", "e", EditValue, "edit score", "ZADD key XX score member"),
+	elem("hash", "a", AddElem, "add field", "HSET key field value"),
+	elem("list", "a", AddElem, "add item", "RPUSH key value"),
+	elem("set", "a", AddElem, "add member", "SADD key member"),
+	elem("zset", "a", AddElem, "add member", "ZADD key score member"),
+	elem("hash", "d", DeleteElem, "delete field", "HDEL key field"),
+	elem("list", "d", DeleteElem, "delete item", "LSET key index tombstone, LREM key 1 tombstone"),
+	elem("set", "d", DeleteElem, "delete member", "SREM key member"),
+	elem("zset", "d", DeleteElem, "delete member", "ZREM key member"),
 	keyTTL, keyPersist, keyRename, keyCopy,
 	{Key: "Esc", Label: "back to the keys list", Redis: "none", Hint: "back", Keys: []string{"esc"}, Action: Back},
+}
+
+// elem is the row of element action a (key key) for key type typ: each type
+// has its own, so the help says what the key does there ("edit score" on a
+// sorted set). The hint is the action's, the same for every type.
+func elem(typ, key string, a Action, label, redis string) Binding {
+	hint := map[Action]string{EditValue: "edit", AddElem: "add", DeleteElem: "delete"}[a]
+	return Binding{Key: key, Label: label, Redis: redis, Hint: hint, HintLow: true, Keys: []string{key}, Action: a, Write: true, When: onType(typ, a)}
 }
 
 // global entries are valid in every view and come after the view's own.
@@ -241,6 +276,8 @@ func table(v View) []Binding {
 		return confirmTable
 	case Editor:
 		return editorTable
+	case Chooser:
+		return chooserTable
 	}
 	if v == RawPane {
 		return rawTable

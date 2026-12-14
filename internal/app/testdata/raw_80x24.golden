@@ -20,5 +20,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  d delete  t ttl  : command  ? help  :q quit    
+ j/k move  Enter open  / filter  a add  d delete  : command  ? help  :q quit    
  KEYS user:*   ✗ refused: not available yet: raw commands are limited to read-only ones until guards land

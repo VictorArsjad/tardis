@@ -30,6 +30,9 @@ _Avoid_: Kind, format
 One member of a collection value: a hash field, a list item, a set member, a sorted-set member with its score, or a stream entry.
 _Avoid_: Row, child
 
+**Tombstone**:
+The unique placeholder (`__tardis_del_` and 16 random bytes in hex) a list delete writes at the selected index with LSET, so that `LREM key 1 <tombstone>` removes that one item and not an equal value earlier in the list.
+
 **TTL**:
 The time left before Redis deletes a key, in seconds. -1 means it never expires. tardis shows it in Redis terms, with a human-readable hint next to it (e.g. `7200 (2h)`).
 _Avoid_: Expiry, "expires in"

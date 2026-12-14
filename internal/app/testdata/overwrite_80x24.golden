@@ -20,5 +20,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  d delete  t ttl  : command  ? help  :q quit    
+ j/k move  Enter open  / filter  a add  d delete  : command  ? help  :q quit    
  RENAMENX user:1042 session:9   ✓ 1 item  0.0ms                                 
