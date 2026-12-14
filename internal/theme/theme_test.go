@@ -90,9 +90,9 @@ func TestNFR16_FinishStripsColourButKeepsReverseAndBold(t *testing.T) {
 }
 
 func TestNFR5_FinishAsciiKeepsWidths(t *testing.T) {
-	in := "╭─ KEYS ─┬──╮\n│ a… › ↵ █ │\n├┤┼\n╰────┴──╯┌┐└┘"
+	in := "╭─ KEYS ─┬──╮\n│ a… › ↵ █ │\n├┤┼\n╰────┴──╯┌┐└┘\nrows 1–5 a␉b␡"
 	out := theme.Theme{ASCII: true}.Finish(in)
-	want := "+- KEYS -+--+\n| a~ > $ _ |\n+++\n+----+--+++++"
+	want := "+- KEYS -+--+\n| a~ > $ _ |\n+++\n+----+--+++++\nrows 1-5 a^b^"
 	if out != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
 	}

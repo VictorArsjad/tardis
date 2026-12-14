@@ -120,7 +120,12 @@ func (t Theme) Finish(screen string) string {
 		screen = stripColour(screen)
 	}
 	if t.ASCII {
-		screen = asciiRunes.Replace(screen)
+		screen = strings.Map(func(r rune) rune {
+			if r >= 0x2400 && r <= 0x2421 { // the control pictures the editor draws (␉, ␡ ...): one cell, kept as ^
+				return '^'
+			}
+			return r
+		}, asciiRunes.Replace(screen))
 	}
 	return screen
 }
@@ -130,7 +135,7 @@ var asciiRunes = strings.NewReplacer(
 	"─", "-", "│", "|", "━", "-", "┃", "|", "═", "-", "║", "|",
 	"╭", "+", "╮", "+", "╰", "+", "╯", "+", "┌", "+", "┐", "+", "└", "+", "┘", "+",
 	"┬", "+", "┴", "+", "├", "+", "┤", "+", "┼", "+",
-	"…", "~", "·", "-", "›", ">", "→", ">", "↵", "$", "█", "_", "▌", "|", "▲", "^", "▼", "v", "●", "*",
+	"…", "~", "·", "-", "–", "-", "›", ">", "→", ">", "↵", "$", "█", "_", "▌", "|", "▲", "^", "▼", "v", "●", "*",
 	"✓", "+", "✗", "x", "⚠", "!", "ℹ", "i",
 )
 

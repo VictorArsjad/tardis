@@ -84,6 +84,31 @@ func screens(t *testing.T, th theme.Theme, w, h int) map[string]tea.Model {
 	return out
 }
 
+// paneScreens are the screens of the value panes, the editor and the raw pane
+// (ASCII-only fixtures, apart from the control character the editor shows).
+func paneScreens(t *testing.T, th theme.Theme, w, h int) map[string]tea.Model {
+	t.Helper()
+	open := func(d *db, keys ...string) tea.Model {
+		m, _ := startThemed(t, d, th, w, h)
+		return press(t, m, append([]string{"enter"}, keys...)...)
+	}
+	out := map[string]tea.Model{
+		"list":          open(listDB("a", "b", "c")),
+		"zset":          open(zsetDB(testkit.ZMember{Member: "ada", Score: "10"}, testkit.ZMember{Member: "bob", Score: "7"})),
+		"stream":        open(streamDB(orders()...)),
+		"stream-newest": open(streamDB(orders()...), "o"),
+		"editor":        open(stringDB("hello\tworld"), "e"),
+		"stream-paged":  open(bigStream(250), "m"),
+		"hash-editor":   open(hashDB(profile()...), "e"),
+		"hash-confirm":  open(hashDB(profile()...), "e", "x", "ctrl+s"),
+	}
+	r, _ := startThemed(t, keysDB(), th, w, h)
+	r = rawRun(t, r, "PING")
+	r = rawRun(t, r, "KEYS user:*") // refused: the pane's failure style
+	out["raw"] = r
+	return out
+}
+
 func TestNFR16_NoColourMeansNoColourCodesOnEveryScreen(t *testing.T) {
 	// The check is not vacuous: the default theme does draw colour.
 	for name, m := range screens(t, theme.Theme{}, 80, 24) {
@@ -92,9 +117,12 @@ func TestNFR16_NoColourMeansNoColourCodesOnEveryScreen(t *testing.T) {
 		}
 	}
 	for _, size := range [][2]int{{80, 24}, {120, 40}} {
-		for name, m := range screens(t, theme.Theme{NoColor: true}, size[0], size[1]) {
-			if bad := colourCodes(raw(m)); len(bad) > 0 {
-				t.Errorf("%s %v: colour codes with NoColor: %v", name, size, bad)
+		th := theme.Theme{NoColor: true}
+		for _, set := range []map[string]tea.Model{screens(t, th, size[0], size[1]), paneScreens(t, th, size[0], size[1])} {
+			for name, m := range set {
+				if bad := colourCodes(raw(m)); len(bad) > 0 {
+					t.Errorf("%s %v: colour codes with NoColor: %v", name, size, bad)
+				}
 			}
 		}
 	}
@@ -102,9 +130,14 @@ func TestNFR16_NoColourMeansNoColourCodesOnEveryScreen(t *testing.T) {
 
 func TestAC20_WithoutColourTheSelectedRowIsReverseVideo(t *testing.T) {
 	for _, size := range [][2]int{{80, 24}, {120, 40}} {
-		for name, m := range screens(t, theme.Theme{NoColor: true}, size[0], size[1]) {
+		th := theme.Theme{NoColor: true}
+		all := screens(t, th, size[0], size[1])
+		for k, v := range paneScreens(t, th, size[0], size[1]) {
+			all[k] = v
+		}
+		for name, m := range all {
 			switch name {
-			case "keys", "log", "hash":
+			case "keys", "log", "hash", "list", "zset", "stream", "stream-newest", "editor": // the editor's cursor is reverse too
 				if !hasAttr(raw(m), "7") {
 					t.Errorf("%s %v: no reverse video, the selection is invisible:\n%q", name, size, raw(m))
 				}
@@ -154,6 +187,9 @@ func TestAC20_SplitViewFocusedAndUnfocusedSelectionsDiffer(t *testing.T) {
 func allScreens(t *testing.T, th theme.Theme, w, h int) map[string]tea.Model {
 	t.Helper()
 	out := screens(t, th, w, h)
+	for name, m := range paneScreens(t, th, w, h) {
+		out[name] = m
+	}
 	k, _ := startThemed(t, keysDB(), th, w, h)
 	out["string"] = press(t, k, "enter")
 	s, _ := startThemed(t, setDB("red", "green", "blue"), th, w, h)
