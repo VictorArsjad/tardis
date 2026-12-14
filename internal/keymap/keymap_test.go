@@ -39,7 +39,7 @@ func TestHELP3_OnlyKeysValidInTheViewAppear(t *testing.T) {
 
 func TestHELP2_HintLineIsGeneratedFromTheTable(t *testing.T) {
 	got := keymap.HintLine(keymap.KeysList, keymap.Ctx{}, 0)
-	want := "j/k move  Enter open  / filter  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit"
+	want := "j/k move  Enter open  / filter  a add  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit"
 	if got != want {
 		t.Errorf("hint line = %q, want %q", got, want)
 	}
@@ -217,8 +217,11 @@ func TestEDIT3_ElementKeysDependOnTheOpenType(t *testing.T) {
 	}{
 		{"string", "e", keymap.EditValue, true}, {"string", "a", 0, false}, {"string", "d", 0, false},
 		{"hash", "e", keymap.EditValue, true}, {"hash", "a", keymap.AddElem, true}, {"hash", "d", keymap.DeleteElem, true},
-		{"set", "e", 0, false}, {"set", "a", 0, false}, {"set", "d", 0, false},
-		{"", "e", 0, false}, {"list", "d", 0, false},
+		{"list", "e", keymap.EditValue, true}, {"list", "a", keymap.AddElem, true}, {"list", "d", keymap.DeleteElem, true},
+		{"set", "e", keymap.EditValue, true}, {"set", "a", keymap.AddElem, true}, {"set", "d", keymap.DeleteElem, true},
+		{"zset", "e", keymap.EditValue, true}, {"zset", "a", keymap.AddElem, true}, {"zset", "d", keymap.DeleteElem, true},
+		{"stream", "e", 0, false}, {"stream", "a", 0, false}, {"stream", "d", 0, false},
+		{"", "e", 0, false},
 	} {
 		a, ok := keymap.Match(keymap.ValuePane, keymap.Ctx{ValueType: c.typ}, c.key)
 		if ok != c.ok || ok && a != c.want {
@@ -286,6 +289,44 @@ func TestVIEW8_OIsBoundByTheTypeOfTheOpenKey(t *testing.T) {
 		_, got := keymap.Match(keymap.ValuePane, keymap.Ctx{ValueType: typ}, "o")
 		if got != want {
 			t.Errorf("o with type %q routes = %v, want %v", typ, got, want)
+		}
+	}
+}
+
+// `a` in the keys list creates a key (EDIT-5); it is a write, and the type
+// chooser has its own keys and footer.
+func TestEDIT5_AddKeyIsAWriteOfTheKeysListAndTheChooserHasItsOwnTable(t *testing.T) {
+	if a, ok := keymap.Match(keymap.KeysList, keymap.Ctx{}, "a"); !ok || a != keymap.AddKey {
+		t.Errorf("a in the keys list = %v, %v", a, ok)
+	}
+	if _, ok := keymap.Match(keymap.KeysList, keymap.Ctx{ReadOnly: true}, "a"); ok {
+		t.Error("a matches in read-only mode")
+	}
+	for key, want := range map[string]keymap.Action{"j": keymap.ChooseDown, "down": keymap.ChooseDown, "k": keymap.ChooseUp, "up": keymap.ChooseUp, "enter": keymap.ChooseOK, "esc": keymap.ChooseCancel} {
+		if a, ok := keymap.Match(keymap.Chooser, keymap.Ctx{}, key); !ok || a != want {
+			t.Errorf("%s in the chooser = %v, %v", key, a, ok)
+		}
+	}
+	if got := keymap.FooterLine(keymap.Chooser, keymap.Ctx{}); got != "j/k move   Enter choose   Esc cancel" {
+		t.Errorf("footer = %q", got)
+	}
+}
+
+// Every element action a type has is one row in the value pane for that type,
+// so the help names it ("edit score" on a sorted set); a type that lacks it
+// has none.
+func TestEDIT3_EachTypeHasOneRowPerElementAction(t *testing.T) {
+	for _, typ := range []string{"string", "hash", "list", "set", "zset", "stream"} {
+		for _, a := range []keymap.Action{keymap.EditValue, keymap.AddElem, keymap.DeleteElem} {
+			n := 0
+			for _, r := range keymap.For(keymap.ValuePane, keymap.Ctx{ValueType: typ}) {
+				if r.Action == a {
+					n++
+				}
+			}
+			if want := slices.Contains(keymap.ElemActions(typ), a); (n == 1) != want || n > 1 {
+				t.Errorf("%s: action %v has %d rows, the type has it: %v", typ, a, n, want)
+			}
 		}
 	}
 }

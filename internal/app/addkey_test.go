@@ -92,7 +92,7 @@ func TestEDIT5_AStringIsCreatedWithSETNX(t *testing.T) {
 		t.Fatalf("no editor:\n%s", screen(m))
 	}
 	m = ctrlS(t, typed(t, m, "hello"))
-	if lines := dialogLines(m); !slices.Equal(lines, []string{"SET fresh hello NX ?  [y/N]"}) {
+	if lines := dialogCmds(m); !slices.Equal(lines, []string{"SET fresh hello NX ?  [y/N]"}) {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -138,7 +138,7 @@ func TestEDIT5_AHashIsCreatedWithAFieldNameThenAValue(t *testing.T) {
 	m = typed(t, m, "f")
 	m = press(t, m, "enter")
 	m = ctrlS(t, typed(t, m, "v"))
-	if lines := dialogLines(m); !slices.Equal(lines, []string{"HSET h1 f v ?  [y/N]"}) {
+	if lines := dialogCmds(m); !slices.Equal(lines, []string{"HSET h1 f v ?  [y/N]"}) {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -157,7 +157,7 @@ func TestEDIT5_AListIsCreatedWithRPUSH(t *testing.T) {
 	m = typed(t, press(t, m, "a"), "l1")
 	m = chooseType(t, press(t, m, "enter"), 2)
 	m = ctrlS(t, typed(t, m, "first"))
-	if lines := dialogLines(m); !slices.Equal(lines, []string{"RPUSH l1 first ?  [y/N]"}) {
+	if lines := dialogCmds(m); !slices.Equal(lines, []string{"RPUSH l1 first ?  [y/N]"}) {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -173,7 +173,7 @@ func TestEDIT5_ASetIsCreatedWithSADD(t *testing.T) {
 	m = typed(t, press(t, m, "a"), "s1")
 	m = chooseType(t, press(t, m, "enter"), 3)
 	m = ctrlS(t, typed(t, m, "m"))
-	if lines := dialogLines(m); !slices.Equal(lines, []string{"SADD s1 m ?  [y/N]"}) {
+	if lines := dialogCmds(m); !slices.Equal(lines, []string{"SADD s1 m ?  [y/N]"}) {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -194,7 +194,7 @@ func TestEDIT5_ASortedSetIsCreatedWithAScoreThenAMember(t *testing.T) {
 	m = typed(t, m, "2.5")
 	m = press(t, m, "enter")
 	m = ctrlS(t, typed(t, m, "m"))
-	if lines := dialogLines(m); !slices.Equal(lines, []string{"ZADD z1 2.5 m ?  [y/N]"}) {
+	if lines := dialogCmds(m); !slices.Equal(lines, []string{"ZADD z1 2.5 m ?  [y/N]"}) {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -299,7 +299,7 @@ func TestEDIT5_EscAtEveryStepOfTheWizardSendsNothing(t *testing.T) {
 
 func TestEDIT5_TheWizardDoesNotChangeTheFilter(t *testing.T) {
 	m, _ := startAdd(t, existing(), 120, 30)
-	m = press(t, m, "/", "q", "enter")
+	m = press(t, m, "/", "q", "*", "enter")
 	m = typed(t, press(t, m, "a"), "zzz")
 	m = chooseType(t, press(t, m, "enter"), 2)
 	m = ctrlS(t, typed(t, m, "v"))

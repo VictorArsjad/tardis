@@ -154,6 +154,8 @@ func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
 		return m.moved(ev)
 	case wroteMsg:
 		return m.wrote(ev)
+	case itemCheckedMsg:
+		return m.itemChecked(ev)
 	case ttlReadMsg:
 		return m.ttlRead(ev)
 	case renamedMsg:
@@ -213,6 +215,8 @@ func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
 		return m.keyAction(a)
 	case keymap.EditValue, keymap.AddElem, keymap.DeleteElem:
 		return m.editAct(a)
+	case keymap.AddKey:
+		return m.addKey()
 	case keymap.ScrollDown, keymap.ScrollUp, keymap.ScrollTop, keymap.ScrollBottom, keymap.CycleFormat, keymap.ValueMore, keymap.ToggleOrder:
 		return m.valueAct(a)
 	default: // the keys list's own actions

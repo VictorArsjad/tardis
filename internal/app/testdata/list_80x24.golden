@@ -20,5 +20,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- j/k scroll  f format  m more  t ttl  Esc back  : command  ? help  :q quit
+ j/k scroll  f format  m more  e edit  Esc back  : command  ? help  :q quit
  LRANGE jobs 0 999   ✓ 4 items  0.0ms

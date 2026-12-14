@@ -36,5 +36,5 @@
 │                                              │                                                                       │
 │                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
- j/k scroll  f format  m more  t ttl  p persist  r rename  y copy  Esc back  : command  ? help  :q quit
+ j/k scroll  f format  m more  e edit  a add  d delete  t ttl  p persist  r rename  Esc back  : command  ? help  :q quit
  ZRANGE board 0 999 WITHSCORES   ✓ 6 items  0.0ms

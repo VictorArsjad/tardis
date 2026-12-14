@@ -10,15 +10,15 @@
 │     │ /        filter keys           SCAN 0 MATCH <pattern> COUNT 200 │      │
 │     │ m        load more             SCAN <cursor> …                  │      │
 │     │ ctrl-r   refresh               SCAN 0 …                         │      │
+│     │ a        add key               SET NX, HSET, RPUSH, SADD, ZADD  │      │
 │     │ d        delete key            UNLINK key                       │      │
 │     │ t        set TTL               EXPIRE key n / PERSIST key       │      │
 │     │ p        remove the TTL        PERSIST key                      │      │
 │     │ r        rename key            RENAMENX old new / RENAME        │      │
 │     │ y        copy the key name     none                             │      │
 │     │ :        raw command           the command you type             │      │
-│     │ :db <n>  switch database       SELECT n                         │      │
 │     │ j/k scroll   Esc close                                          │      │
 │     └─────────────────────────────────────────────────────────────────┘      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  d delete  t ttl  : command  ? help  :q quit    
+ j/k move  Enter open  / filter  a add  d delete  : command  ? help  :q quit    
  PING   ✓ 1 item  0.0ms                                                         

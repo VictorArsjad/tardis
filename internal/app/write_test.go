@@ -493,8 +493,8 @@ func TestEDIT1_TheDialogEscapesTheKeyNameAndKeepsTheLongCommandVisible(t *testin
 }
 
 // t p r y act on the open key in the hash and set panes too (ticket 11's
-// table panes). d is element delete there: HDEL on a hash (ticket 16), and
-// still free on a set (ticket 17).
+// table panes). d is element delete there: HDEL on a hash (ticket 16), SREM on
+// a set (ticket 17).
 func TestEDIT_TheKeyActionsActInTheHashAndSetPanes(t *testing.T) {
 	d := &db{
 		Names:  []string{"h", "s"},
@@ -508,7 +508,7 @@ func TestEDIT_TheKeyActionsActInTheHashAndSetPanes(t *testing.T) {
 		}
 		m = press(t, m, "enter")
 		dialog := dialogLines(press(t, m, "d"))
-		if key == "h" && !slices.Contains(dialog, "HDEL h f ?  [y/N]") || key == "s" && dialog != nil {
+		if key == "h" && !slices.Contains(dialog, "HDEL h f ?  [y/N]") || key == "s" && !slices.Contains(dialog, "SREM s a ?  [y/N]") {
 			t.Errorf("%s: d gave the dialog %q", key, dialog)
 		}
 		for act, want := range map[string]string{"p": "PERSIST " + key, "t": "", "r": ""} {

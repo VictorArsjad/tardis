@@ -13,10 +13,11 @@ import (
 )
 
 // The element edits of the value pane (EDIT-3, 4, 5): `e` edits the open
-// string or the selected hash field's value, `a` adds a hash field, `d` deletes
-// one. Text goes through the editor (editor.go), then the confirm dialog
-// (confirm.go); the write is sent only after y. After it the open value is read
-// again (EDIT-11).
+// string or the selected element, `a` adds an element, `d` deletes one. Strings
+// and hashes are here; lists are in listedit.go, sets and sorted sets in
+// collections.go and new keys in addkey.go. Text goes through the editor
+// (editor.go), then the confirm dialog (confirm.go); the write is sent only
+// after y. After it the open value is read again (EDIT-11).
 //
 // Rules every edit keeps:
 //   - the text is UTF-8 and was read whole: a binary value, a string larger
@@ -34,11 +35,13 @@ type elemOps struct{ edit, add, del elemOp }
 
 // elemTable is the per-type table behind editAct. Its keys and the actions
 // each type has are the keymap's (keymap.ElemTypes, keymap.ElemActions), which
-// shows the rows and hints; edit_internal_test.go checks they agree. Ticket 17
-// adds list, set and zset entries.
+// shows the rows and hints; edit_internal_test.go checks they agree.
 var elemTable = map[string]elemOps{
 	"string": {edit: Model.editString},
 	"hash":   {edit: Model.editHashValue, add: Model.addHashField, del: Model.deleteHashField},
+	"list":   {edit: Model.editListItem, add: Model.addListItem, del: Model.deleteListItem},
+	"set":    {edit: Model.editSetMember, add: Model.addSetMember, del: Model.deleteSetMember},
+	"zset":   {edit: Model.editZScore, add: Model.addZMember, del: Model.deleteZMember},
 }
 
 // editAct routes e, a and d of the value pane through elemTable.
@@ -171,7 +174,7 @@ func (m Model) editHashValue(key string) (Model, tea.Cmd) {
 // addHashField is `a` on a hash: the field name is asked on the bottom line,
 // then the value in the editor (submitFieldName).
 func (m Model) addHashField(key string) (Model, tea.Cmd) {
-	m.ask = askState{NewPrompt(msg.FieldPrompt).Open(), keymap.AddElem, key}
+	m.ask = askState{Prompt: NewPrompt(msg.FieldPrompt).Open(), kind: keymap.AddElem, name: key}
 	return m, nil
 }
 

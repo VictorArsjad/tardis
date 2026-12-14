@@ -34,12 +34,12 @@ func hasBox(m tea.Model, title string) bool { return boxLines(m, title) != nil }
 // tombstoneOf is the tombstone in the delete dialog's LSET line.
 func tombstoneOf(t *testing.T, m tea.Model) string {
 	t.Helper()
-	for _, l := range dialogLines(m) {
+	for _, l := range dialogCmds(m) {
 		if f := strings.Fields(l); len(f) == 4 && f[0] == "LSET" {
 			return f[3]
 		}
 	}
-	t.Fatalf("no LSET line in the dialog %q", dialogLines(m))
+	t.Fatalf("no LSET line in the dialog %q", dialogCmds(m))
 	return ""
 }
 
@@ -47,7 +47,7 @@ func abcd() *db { return listDB("a", "b", "c", "d") }
 
 func TestEDIT3_EOnAListItemEditsItWithLSET(t *testing.T) {
 	d := abcd()
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	m = press(t, m, "j") // b, index 1
 	n := len(f.Records())
 	m = press(t, m, "e")
@@ -59,7 +59,7 @@ func TestEDIT3_EOnAListItemEditsItWithLSET(t *testing.T) {
 	}
 	m = press(t, m, "!")
 	m = ctrlS(t, m)
-	if lines := dialogLines(m); !slices.Contains(lines, "LSET jobs 1 b! ?  [y/N]") {
+	if lines := dialogCmds(m); !slices.Contains(lines, "LSET jobs 1 b! ?  [y/N]") {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n = len(f.Records())
@@ -73,7 +73,7 @@ func TestEDIT3_EOnAListItemEditsItWithLSET(t *testing.T) {
 }
 
 func TestEDIT3_AnUnchangedListItemIsNotWritten(t *testing.T) {
-	m, f, _ := openEdit(t, abcd(), 120, 30)
+	m, f, _ := openEdit(t, abcd(), 90, 30)
 	n := len(f.Records())
 	m = ctrlS(t, press(t, m, "e"))
 	if got := elemWrites(f, n); len(got) != 0 || hasDialog(m) || !strings.Contains(screen(m), "unchanged") {
@@ -83,14 +83,14 @@ func TestEDIT3_AnUnchangedListItemIsNotWritten(t *testing.T) {
 
 func TestEDIT3_AAddsAListItemWithRPUSHAndSelectsIt(t *testing.T) {
 	d := abcd()
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	m = press(t, m, "a")
 	if !hasBox(m, "Add to jobs") {
 		t.Fatalf("no editor:\n%s", screen(m))
 	}
 	m = press(t, m, "n", "e", "w")
 	m = ctrlS(t, m)
-	if lines := dialogLines(m); !slices.Contains(lines, "RPUSH jobs new ?  [y/N]") {
+	if lines := dialogCmds(m); !slices.Contains(lines, "RPUSH jobs new ?  [y/N]") {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -107,7 +107,7 @@ func TestEDIT3_AAddsAListItemWithRPUSHAndSelectsIt(t *testing.T) {
 // item with the same value.
 func TestEDIT3_AC7_DeletingAListItemRemovesTheSelectedIndexNotAnEarlierDuplicate(t *testing.T) {
 	d := listDB("x", "y", "x", "z")
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	m = press(t, m, "j", "j") // the second x, index 2
 	n := len(f.Records())
 	m = press(t, m, "d")
@@ -116,7 +116,7 @@ func TestEDIT3_AC7_DeletingAListItemRemovesTheSelectedIndexNotAnEarlierDuplicate
 		t.Errorf("tombstone %q is not the prefix and 16 random bytes in hex", tomb)
 	}
 	want := []string{"LSET jobs 2 " + tomb, "LREM jobs 1 " + tomb + " ?  [y/N]"}
-	if lines := dialogLines(m); !slices.Equal(lines, want) {
+	if lines := dialogCmds(m); !slices.Equal(lines, want) {
 		t.Fatalf("dialog = %q, want both commands in one dialog %q", lines, want)
 	}
 	if got := elemWrites(f, n); len(got) != 0 {
@@ -135,7 +135,7 @@ func TestEDIT3_AC7_DeletingAListItemRemovesTheSelectedIndexNotAnEarlierDuplicate
 }
 
 func TestEDIT3_EachListDeleteUsesItsOwnTombstone(t *testing.T) {
-	m, _, _ := openEdit(t, abcd(), 120, 30)
+	m, _, _ := openEdit(t, abcd(), 90, 30)
 	a := tombstoneOf(t, press(t, m, "d"))
 	b := tombstoneOf(t, press(t, press(t, m, "d", "n"), "d"))
 	if a == b {
@@ -145,7 +145,7 @@ func TestEDIT3_EachListDeleteUsesItsOwnTombstone(t *testing.T) {
 
 func TestEDIT3_NOnTheListDeleteSendsNothing(t *testing.T) {
 	d := abcd()
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	n := len(f.Records())
 	m = press(t, m, "d", "n")
 	if got := elemWrites(f, n); len(got) != 0 || hasDialog(m) || len(d.Lists["jobs"]) != 4 {
@@ -178,13 +178,13 @@ func TestEDIT3_ALREMFailingAfterLSETSaysWhereTheTombstoneIsLeft(t *testing.T) {
 	f.Script("LREM", executor.Reply{Err: errors.New("ERR boom")}, 0)
 	m = press(t, m, "y")
 	scr := screen(m)
-	if !strings.Contains(scr, "index 2") || !strings.Contains(scr, tomb) {
-		t.Errorf("the message does not say the tombstone %q is left at index 2:\n%s", tomb, scr)
+	if top, _ := borders(m); !strings.Contains(top, "index 2 keeps "+tomb) {
+		t.Errorf("the flash does not say the tombstone %q is left at index 2:\n%s", tomb, scr)
 	}
 	if d.Lists["jobs"][2] != tomb {
 		t.Errorf("list = %v", d.Lists["jobs"])
 	}
-	if !hasCells(m, "2", tomb) {
+	if !strings.Contains(strings.Join(bodyLines(m), "\n"), "2      "+tomb) {
 		t.Errorf("the pane was not read again, it shows the item that is gone:\n%s", scr)
 	}
 }
@@ -250,7 +250,7 @@ func TestEDIT3_ABinaryListItemCannotBeEdited(t *testing.T) {
 
 func TestEDIT9_EscInTheListEditorSendsNothing(t *testing.T) {
 	d := abcd()
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	n := len(f.Records())
 	m = press(t, m, "e", "x", "esc")
 	m = press(t, m, "a", "x", "esc")
@@ -263,10 +263,10 @@ func TestEDIT9_EscInTheListEditorSendsNothing(t *testing.T) {
 
 func TestEDIT4_AAddsASetMemberWithSADD(t *testing.T) {
 	d := setDB("red", "green")
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	m = press(t, m, "a", "b", "l", "u", "e")
 	m = ctrlS(t, m)
-	if lines := dialogLines(m); !slices.Contains(lines, "SADD tags blue ?  [y/N]") {
+	if lines := dialogCmds(m); !slices.Contains(lines, "SADD tags blue ?  [y/N]") {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -277,19 +277,19 @@ func TestEDIT4_AAddsASetMemberWithSADD(t *testing.T) {
 }
 
 func TestEDIT4_AAddingAMemberThatIsThereSaysSo(t *testing.T) {
-	m, _, _ := openEdit(t, setDB("red", "green"), 120, 30)
+	m, _, _ := openEdit(t, setDB("red", "green"), 90, 30)
 	m = press(t, m, "a", "r", "e", "d")
 	m = ctrlS(t, m)
-	if text := strings.Join(dialogLines(m), "\n"); !strings.Contains(text, "already in the set") {
-		t.Errorf("dialog = %q", dialogLines(m))
+	if text := strings.Join(dialogCmds(m), "\n"); !strings.Contains(text, "already in the set") {
+		t.Errorf("dialog = %q", dialogCmds(m))
 	}
 }
 
 func TestEDIT5_DDeletesTheSelectedSetMemberWithSREM(t *testing.T) {
 	d := setDB("red", "green", "blue")
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	m = press(t, m, "j", "d")
-	if lines := dialogLines(m); !slices.Equal(lines, []string{"SREM tags green ?  [y/N]"}) {
+	if lines := dialogCmds(m); !slices.Equal(lines, []string{"SREM tags green ?  [y/N]"}) {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -301,7 +301,7 @@ func TestEDIT5_DDeletesTheSelectedSetMemberWithSREM(t *testing.T) {
 
 func TestEDIT4_EOnASetMemberIsOneAtomicDialogOfSREMAndSADD(t *testing.T) {
 	d := setDB("red", "green", "blue")
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	m = press(t, m, "j", "e")
 	if lines := boxLines(m, "Edit tags"); len(lines) == 0 || lines[0] != "green" {
 		t.Fatalf("editor = %q", lines)
@@ -309,7 +309,7 @@ func TestEDIT4_EOnASetMemberIsOneAtomicDialogOfSREMAndSADD(t *testing.T) {
 	m = press(t, m, "!")
 	m = ctrlS(t, m)
 	want := []string{"SREM tags green", "SADD tags green! ?  [y/N]"}
-	if lines := dialogLines(m); !slices.Equal(lines, want) {
+	if lines := dialogCmds(m); !slices.Equal(lines, want) {
 		t.Fatalf("dialog = %q, want %q", lines, want)
 	}
 	n := len(f.Records())
@@ -323,7 +323,7 @@ func TestEDIT4_EOnASetMemberIsOneAtomicDialogOfSREMAndSADD(t *testing.T) {
 }
 
 func TestEDIT4_AnUnchangedSetMemberSendsNothing(t *testing.T) {
-	m, f, _ := openEdit(t, setDB("red"), 120, 30)
+	m, f, _ := openEdit(t, setDB("red"), 90, 30)
 	n := len(f.Records())
 	m = ctrlS(t, press(t, m, "e"))
 	if got := cmdsAfter(f, n); len(got) != 0 || hasDialog(m) {
@@ -332,17 +332,17 @@ func TestEDIT4_AnUnchangedSetMemberSendsNothing(t *testing.T) {
 }
 
 func TestEDIT4_RenamingToAMemberThatExistsSaysTheOldOneIsJustRemoved(t *testing.T) {
-	m, _, _ := openEdit(t, setDB("red", "green"), 120, 30)
+	m, _, _ := openEdit(t, setDB("red", "green"), 90, 30)
 	m = press(t, m, "e", "backspace", "backspace", "backspace")
 	m = press(t, m, "g", "r", "e", "e", "n")
 	m = ctrlS(t, m)
-	if text := strings.Join(dialogLines(m), "\n"); !strings.Contains(text, "already in the set; the old member will just be removed") {
-		t.Errorf("dialog = %q", dialogLines(m))
+	if text := strings.Join(dialogCmds(m), "\n"); !strings.Contains(text, "already in the set; the old member will just be removed") {
+		t.Errorf("dialog = %q", dialogCmds(m))
 	}
 }
 
 func TestEDIT4_ABinarySetMemberCannotBeEdited(t *testing.T) {
-	m, _, _ := openEdit(t, setDB("\xff\xfe"), 120, 30)
+	m, _, _ := openEdit(t, setDB("\xff\xfe"), 90, 30)
 	m = press(t, m, "e")
 	if hasEditor(m) || !strings.Contains(screen(m), "binary value") {
 		t.Errorf("screen:\n%s", screen(m))
@@ -357,13 +357,13 @@ func board() *db {
 
 func TestEDIT3_EOnAZSetMemberPromptsForTheScoreAndSendsZADDXX(t *testing.T) {
 	d := board()
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	m = press(t, m, "j", "e")
 	if _, cmd := bars(m); !strings.Contains(screen(m), "score for bob: 20.5█") {
 		t.Fatalf("no prefilled score prompt (%q):\n%s", cmd, screen(m))
 	}
-	m = press(t, m, "backspace", "backspace", "backspace", "5", "0", "enter")
-	if lines := dialogLines(m); !slices.Equal(lines, []string{"ZADD board XX 50 bob ?  [y/N]"}) {
+	m = press(t, m, "backspace", "backspace", "backspace", "backspace", "5", "0", "enter")
+	if lines := dialogCmds(m); !slices.Equal(lines, []string{"ZADD board XX 50 bob ?  [y/N]"}) {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -379,11 +379,11 @@ func TestEDIT3_EOnAZSetMemberPromptsForTheScoreAndSendsZADDXX(t *testing.T) {
 func TestEDIT3_AScoreIsSentAsTypedAndInfIsAccepted(t *testing.T) {
 	for _, score := range []string{"inf", "-inf", "+inf", "1e3", "-0.5", "007"} {
 		d := board()
-		m, f, _ := openEdit(t, d, 120, 30)
+		m, f, _ := openEdit(t, d, 90, 30)
 		m = press(t, m, "e", "ctrl+u")
 		m = press(t, m, strings.Split(score, "")...)
 		m = press(t, m, "enter")
-		if lines := dialogLines(m); !slices.Equal(lines, []string{"ZADD board XX " + score + " ada ?  [y/N]"}) {
+		if lines := dialogCmds(m); !slices.Equal(lines, []string{"ZADD board XX " + score + " ada ?  [y/N]"}) {
 			t.Errorf("%s: dialog = %q\n%s", score, lines, screen(m))
 			continue
 		}
@@ -414,7 +414,7 @@ func TestEDIT3_AJunkScoreIsRefusedBeforeAnyDialog(t *testing.T) {
 }
 
 func TestEDIT3_AnUnchangedScoreSendsNothing(t *testing.T) {
-	m, f, _ := openEdit(t, board(), 120, 30)
+	m, f, _ := openEdit(t, board(), 90, 30)
 	n := len(f.Records())
 	m = press(t, m, "e", "enter")
 	if got := cmdsAfter(f, n); len(got) != 0 || hasDialog(m) || !strings.Contains(screen(m), "unchanged") {
@@ -424,7 +424,7 @@ func TestEDIT3_AnUnchangedScoreSendsNothing(t *testing.T) {
 
 func TestEDIT3_AAddsAZSetMemberThroughTheScorePromptThenTheEditor(t *testing.T) {
 	d := board()
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	m = press(t, m, "a")
 	if !strings.Contains(screen(m), "score: █") {
 		t.Fatalf("no score prompt:\n%s", screen(m))
@@ -435,7 +435,7 @@ func TestEDIT3_AAddsAZSetMemberThroughTheScorePromptThenTheEditor(t *testing.T) 
 	}
 	m = press(t, m, "d", "a", "n")
 	m = ctrlS(t, m)
-	if lines := dialogLines(m); !slices.Equal(lines, []string{"ZADD board 7 dan ?  [y/N]"}) {
+	if lines := dialogCmds(m); !slices.Equal(lines, []string{"ZADD board 7 dan ?  [y/N]"}) {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -446,11 +446,11 @@ func TestEDIT3_AAddsAZSetMemberThroughTheScorePromptThenTheEditor(t *testing.T) 
 }
 
 func TestEDIT3_AAddingAMemberThatIsThereSaysItsScoreWillChange(t *testing.T) {
-	m, _, _ := openEdit(t, board(), 120, 30)
+	m, _, _ := openEdit(t, board(), 90, 30)
 	m = press(t, m, "a", "1", "enter", "a", "d", "a")
 	m = ctrlS(t, m)
-	if text := strings.Join(dialogLines(m), "\n"); !strings.Contains(text, "already in the sorted set") {
-		t.Errorf("dialog = %q", dialogLines(m))
+	if text := strings.Join(dialogCmds(m), "\n"); !strings.Contains(text, "already in the sorted set") {
+		t.Errorf("dialog = %q", dialogCmds(m))
 	}
 }
 
@@ -464,9 +464,9 @@ func TestEDIT3_AAddingAZSetMemberWithABadScoreOpensNoEditor(t *testing.T) {
 
 func TestEDIT5_DDeletesTheSelectedZSetMemberWithZREM(t *testing.T) {
 	d := board()
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	m = press(t, m, "j", "d")
-	if lines := dialogLines(m); !slices.Equal(lines, []string{"ZREM board bob ?  [y/N]"}) {
+	if lines := dialogCmds(m); !slices.Equal(lines, []string{"ZREM board bob ?  [y/N]"}) {
 		t.Fatalf("dialog = %q", lines)
 	}
 	n := len(f.Records())
@@ -477,7 +477,7 @@ func TestEDIT5_DDeletesTheSelectedZSetMemberWithZREM(t *testing.T) {
 }
 
 func TestEDIT9_EscAtEveryStepOfAZSetEditSendsNothing(t *testing.T) {
-	m, f, _ := openEdit(t, board(), 120, 30)
+	m, f, _ := openEdit(t, board(), 90, 30)
 	n := len(f.Records())
 	m = press(t, m, "e", "esc")                    // the score prompt
 	m = press(t, m, "a", "esc")                    // the score prompt of an add
@@ -492,7 +492,7 @@ func TestEDIT9_EscAtEveryStepOfAZSetEditSendsNothing(t *testing.T) {
 
 func TestEDIT11_AfterAListEditTheViewIsReadAgainFromTheServer(t *testing.T) {
 	d := abcd()
-	m, f, _ := openEdit(t, d, 120, 30)
+	m, f, _ := openEdit(t, d, 90, 30)
 	m = press(t, m, "j", "e", "!")
 	m = ctrlS(t, m)
 	n := len(f.Records())
@@ -504,7 +504,7 @@ func TestEDIT11_AfterAListEditTheViewIsReadAgainFromTheServer(t *testing.T) {
 }
 
 func TestEDIT1_AListDeleteIsSentOnceWhateverTheNumberOfYs(t *testing.T) {
-	m, f, _ := openEdit(t, abcd(), 120, 30)
+	m, f, _ := openEdit(t, abcd(), 90, 30)
 	m = press(t, m, "d")
 	n := len(f.Records())
 	press(t, m, "y", "y", "y")
@@ -527,4 +527,16 @@ func TestEDIT1_AListDeleteDialogOpenedByAReplyIgnoresYForTheGracePeriod(t *testi
 	if got := elemWrites(f, n); len(got) != 2 {
 		t.Errorf("y after the grace period sent %v", got)
 	}
+}
+
+// dialogCmds is dialogLines without the blank rows and the footer: the commands
+// and the notes.
+func dialogCmds(m tea.Model) []string {
+	var out []string
+	for _, l := range dialogLines(m) {
+		if l != "" && !strings.HasPrefix(l, "y confirm") {
+			out = append(out, l)
+		}
+	}
+	return out
 }

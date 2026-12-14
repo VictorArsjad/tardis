@@ -26,6 +26,9 @@ type askState struct {
 	Prompt
 	kind keymap.Action // SetTTL or Rename
 	name string        // the key the answer is for
+	// submit, when set, takes the answer instead of kind (ticket 17's
+	// prompts: a score, a key name). The prompt is closed when it runs.
+	submit func(Model, string) (Model, tea.Cmd)
 }
 
 // target is the key a key action acts on.
@@ -48,9 +51,9 @@ func (m Model) keyAction(a keymap.Action) (Model, tea.Cmd) {
 	case keymap.Persist:
 		return m.showOverlay(m.persistDialog(e.Name)), nil
 	case keymap.SetTTL:
-		m.ask = askState{NewPrompt(msg.TTLPrompt(e.Name)).Open(), a, e.Name}
+		m.ask = askState{Prompt: NewPrompt(msg.TTLPrompt(e.Name)).Open(), kind: a, name: e.Name}
 	case keymap.Rename:
-		m.ask = askState{NewPrompt(msg.RenamePrompt(e.Name)).Open(), a, e.Name}
+		m.ask = askState{Prompt: NewPrompt(msg.RenamePrompt(e.Name)).Open(), kind: a, name: e.Name}
 	case keymap.CopyKey:
 		return m.copyText(e.Name, msg.KeyNameTooLong(len(e.Name)))
 	}
@@ -63,6 +66,9 @@ func (m Model) askKey(k tea.KeyPressMsg) (Model, tea.Cmd) {
 	m.ask.Prompt, res = m.ask.Update(k, nil)
 	if res.Event != PromptSubmitted {
 		return m, nil
+	}
+	if m.ask.submit != nil {
+		return m.ask.submit(m, res.Text)
 	}
 	switch m.ask.kind {
 	case keymap.AddElem:
