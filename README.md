@@ -8,7 +8,7 @@ Supported servers: Redis 6.0+ and Valkey 7.2+, standalone instances only (manage
 
 ### Release binaries
 
-Each release will publish `tar.gz` archives for linux and darwin on amd64 and arm64, plus a `checksums.txt` (SHA-256) covering them, once docs/followup/release.yml is installed as .github/workflows/release.yml:
+Each release publishes `tar.gz` archives for linux and darwin on amd64 and arm64, plus a `checksums.txt` (SHA-256) covering them:
 
 ```sh
 sha256sum -c checksums.txt   # macOS: shasum -a 256 -c checksums.txt
@@ -20,7 +20,7 @@ The archive contains the `tardis` binary and this README. There are no runtime d
 
 ### Container image
 
-A multi-arch image will be published to `ghcr.io/victorarsjad/tardis` (distroless, no shell) once docs/followup/release.yml is installed as .github/workflows/release.yml. Run it against a Redis reachable *from the container*: `127.0.0.1` inside a container is the container's own loopback, not your host's, so on Linux use `--network host` to reach a Redis listening on the host:
+A multi-arch image is published to `ghcr.io/victorarsjad/tardis` (distroless, no shell). Run it against a Redis reachable *from the container*: `127.0.0.1` inside a container is the container's own loopback, not your host's, so on Linux use `--network host` to reach a Redis listening on the host:
 
 ```sh
 docker run --rm -it --network host ghcr.io/victorarsjad/tardis:<tag> -h 127.0.0.1 -p 6379
@@ -191,4 +191,4 @@ Inside dialogs and overlays the keys are:
 
 ## Development
 
-`docs/PRD.md` is the v1 specification (requirement IDs such as `KEYS-11`, acceptance criteria `AC-n`), `GLOSSARY.md` the shared vocabulary, and `docs/adr/` the architecture decisions. `make check` is the gate: vet, staticcheck, race-tested unit/model/golden tests and govulncheck. Release artifacts are built with [GoReleaser](https://goreleaser.com) from `.goreleaser.yaml` (`goreleaser release --snapshot --clean` builds everything locally without publishing); once docs/followup/release.yml is installed as .github/workflows/release.yml, pushing a `v*` tag will run it to publish the GitHub Release and the multi-arch container image. Until then, no workflow in the merged tree publishes anything.
+`docs/PRD.md` is the v1 specification (requirement IDs such as `KEYS-11`, acceptance criteria `AC-n`), `GLOSSARY.md` the shared vocabulary, and `docs/adr/` the architecture decisions. `make check` is the gate: vet, staticcheck, race-tested unit/model/golden tests and govulncheck. Release artifacts are built with [GoReleaser](https://goreleaser.com) from `.goreleaser.yaml` (`goreleaser release --snapshot --clean` builds everything locally without publishing); pushing a `v*` tag runs `.github/workflows/release.yml` to publish the GitHub Release and the multi-arch container image.

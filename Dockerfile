@@ -1,8 +1,8 @@
 # tardis container image (PRD A3, A8): a static, CGO_ENABLED=0 binary on
 # gcr.io/distroless/static-debian12 (CA certificates included, no shell), so
 # it can run as a `kubectl debug` ephemeral container sharing a Redis pod's
-# network namespace. Once docs/followup/release.yml is installed as
-# .github/workflows/release.yml, it publishes the image multi-arch to ghcr.io.
+# network namespace. .github/workflows/release.yml publishes the image
+# multi-arch to ghcr.io on a v* tag push.
 #
 # VERSION is injected at build time WITHOUT the leading v: release.yml strips
 # it from the v* tag (${GITHUB_REF_NAME#v}), and version.Text re-adds the v in
