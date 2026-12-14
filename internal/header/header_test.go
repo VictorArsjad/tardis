@@ -178,7 +178,7 @@ func TestCAP3_UnservedPartsShowDashAndAreNotStale(t *testing.T) {
 				t.Fatalf("err = %v, stale = %v; want neither", err, s.Stale)
 			}
 			want := " h:1  db0  -  -  keys 12  mem -  clients -"
-			if got := strings.TrimRight(s.View("h:1", 0), " "); got != want {
+			if got := strings.TrimRight(s.View("h:1", 0, ""), " "); got != want {
 				t.Errorf("view = %q\nwant   %q", got, want)
 			}
 		})
@@ -186,8 +186,8 @@ func TestCAP3_UnservedPartsShowDashAndAreNotStale(t *testing.T) {
 	// the other part still updates, and a real failure of it is still stale
 	s, _ := header.State{}.ApplyParts(nil, &dbs)
 	s, err := s.ApplyParts(nil, ptr(bad("LOADING")))
-	if err == nil || !s.Stale || !strings.Contains(s.View("h:1", 0), "keys 12") {
-		t.Errorf("err = %v, stale = %v, view = %q", err, s.Stale, s.View("h:1", 0))
+	if err == nil || !s.Stale || !strings.Contains(s.View("h:1", 0, ""), "keys 12") {
+		t.Errorf("err = %v, stale = %v, view = %q", err, s.Stale, s.View("h:1", 0, ""))
 	}
 }
 
