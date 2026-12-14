@@ -102,7 +102,7 @@ func TestStatusTexts(t *testing.T) {
 	for got, want := range map[string]string{
 		msg.Scanning: "scanning…", msg.Loading: "loading…", msg.Empty: "(empty)",
 		msg.UnsupportedLabel: "unsupported type", msg.TTLGone: "(gone)",
-		msg.RawTruncated: "… truncated at 1,000 items", msg.RawNotYet: "not available yet: raw commands are limited to read-only ones until guards land",
+		msg.RawTruncated: "… truncated at 1,000 items",
 		msg.RawTitle: "raw command", msg.RawNil: "(nil)", msg.RawEmptyList: "(empty array)", msg.RawInteger: "(integer) ", msg.RawError: "(error) ",
 		msg.NoCommands: "(no commands)", msg.Refused: "refused", msg.Auto: "auto",
 	} {

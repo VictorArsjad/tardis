@@ -4,18 +4,18 @@
 
 **Blocked by:** 15 (Write foundation: confirm dialog and key actions), 18 (Raw commands)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `KEYS` refused with a hint to use `SCAN 0 MATCH <pattern>` or `/` (AC-13).
-- [ ] `DEL k…` rewritten to `UNLINK k…`, shown in the command bar and the dialog (AC-13).
-- [ ] `FLUSHDB` requires typing the database name (e.g. `db0`); `FLUSHALL` requires `all` (AC-13).
-- [ ] `HGETALL`, `SMEMBERS`, `LRANGE k 0 -1`, `ZRANGE k 0 -1`, `XRANGE k - +` and `GET` check size first; over the threshold a dialog shows the size and offers the paged view.
-- [ ] Excluded admin commands refused with "not available in tardis v1" (AC-14). Blocking commands refused (RAW-9).
-- [ ] Write detection uses `COMMAND INFO` flags, falling back to a built-in write list; unknown commands count as writes (RAW-8).
-- [ ] Raw writes go through the EDIT-1 confirmation (RAW-6).
-- [ ] The test guard (the `executor` forbidden-command check that `NewFake(t)` from ticket 06 registers automatically) treats `FLUSHDB` as forbidden. Add an explicit exemption for a confirmed `FLUSHDB`, meaning the user typed the database name back. An unconfirmed `FLUSHDB` must still fail the test. A test covers both cases.
-- [ ] The guard classifier has table-driven tests; the ticket-18 allowlist is removed.
-- [ ] `make check` passes.
+- [x] `KEYS` refused with a hint to use `SCAN 0 MATCH <pattern>` or `/` (AC-13).
+- [x] `DEL k…` rewritten to `UNLINK k…`, shown in the command bar and the dialog (AC-13).
+- [x] `FLUSHDB` requires typing the database name (e.g. `db0`); `FLUSHALL` requires `all` (AC-13).
+- [x] `HGETALL`, `SMEMBERS`, `LRANGE k 0 -1`, `ZRANGE k 0 -1`, `XRANGE k - +` and `GET` check size first; over the threshold a dialog shows the size and offers the paged view.
+- [x] Excluded admin commands refused with "not available in tardis v1" (AC-14). Blocking commands refused (RAW-9).
+- [x] Write detection uses `COMMAND INFO` flags, falling back to a built-in write list; unknown commands count as writes (RAW-8).
+- [x] Raw writes go through the EDIT-1 confirmation (RAW-6).
+- [x] The test guard (the `executor` forbidden-command check that `NewFake(t)` from ticket 06 registers automatically) treats `FLUSHDB` as forbidden. Add an explicit exemption for a confirmed `FLUSHDB`, meaning the user typed the database name back. An unconfirmed `FLUSHDB` must still fail the test. A test covers both cases.
+- [x] The guard classifier has table-driven tests; the ticket-18 allowlist is removed.
+- [x] `make check` passes.
 
 ## Notes from ticket 18
 
@@ -23,3 +23,7 @@
 - `HGET`, `HMGET` and `LINDEX` were left off the allowlist: one element can be of any size. Size-check them (`HSTRLEN`, or an `LINDEX` bound) before allowing them.
 - The raw reply of a confirmed write must go to the raw pane (`rawReplied`), not to `wrote()`'s flash.
 - `SELECT`, `MULTI`/`WATCH`, `HELLO`, `CLIENT SETNAME` and `SUBSCRIBE` change the state of a pooled connection; keep them refused (or pin a connection first).
+
+## Notes for ticket 20
+
+`app.Options.ReadOnly` feeds `guard.Guard.ReadOnly`; the raw prompt already refuses every write verdict (DEL, FLUSHDB, FLUSHALL, anything COMMAND INFO or the built-in list calls a write) with `msg.RawReadOnly`. Ticket 20's job here is one line: set `Options.ReadOnly` from `--readonly` in main.

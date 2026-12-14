@@ -69,7 +69,7 @@ func TestRAW3_RealServerAllowlistedCommandsRenderLikeRedisCLI(t *testing.T) {
 	}
 }
 
-func TestRAW5_RealServerRefusedCommandsNeverReachRedis(t *testing.T) {
+func TestRAW5_RealServerRefusedAndUnconfirmedCommandsNeverReachRedis(t *testing.T) {
 	key := rawKey(t, "keep")
 	c := rawClient(t, 0)
 	if err := c.Set(context.Background(), key, "v", 0).Err(); err != nil {
@@ -77,11 +77,25 @@ func TestRAW5_RealServerRefusedCommandsNeverReachRedis(t *testing.T) {
 	}
 	m, ex := realApp(t, 0)
 	n := len(ex.Records())
-	for _, line := range []string{"SET " + key + " changed", "DEL " + key, "KEYS t18:*", "FLUSHDB", "UNLINK " + key} {
-		m = rawRun(t, m, line)
-		if out := screen(m); !strings.Contains(out, "✗ not available yet") {
-			t.Errorf("%s:\n%s", line, out)
+	m = rawRun(t, m, "KEYS t18:*")
+	if out := screen(m); !strings.Contains(out, "✗ KEYS scans") || !strings.Contains(out, "Try: SCAN 0 MATCH t18:* COUNT 200") {
+		t.Errorf("KEYS:\n%s", out)
+	}
+	// A write and a DEL stop at their dialog; n cancels. FLUSHDB stops at the
+	// type-back and Esc cancels (the type-back itself runs on the fake: no test
+	// may FLUSHDB a shared database).
+	for _, tc := range []struct{ line, want, cancel string }{
+		{"SET " + key + " changed", "Confirm write", "n"},
+		{"UNLINK " + key, "Confirm write", "n"},
+		{"DEL " + key, "UNLINK " + key, "n"},
+		{"FLUSHDB", "Type db0 to confirm", "esc"},
+	} {
+		m = rawRun(t, m, tc.line)
+		m = settle(t, m)
+		if out := screen(m); !strings.Contains(out, tc.want) {
+			t.Errorf("%s:\n%s", tc.line, out)
 		}
+		m = press(t, m, tc.cancel)
 	}
 	for _, r := range ex.Records()[n:] {
 		if r.Sent() && !r.Auto {

@@ -59,6 +59,15 @@ func (m Model) open() (Model, tea.Cmd) {
 	if !ok {
 		return m, cmd
 	}
+	return m.openEntry(e)
+}
+
+// openEntry pushes the value pane for e and starts reading it. A value pane
+// that is already open is replaced, not stacked.
+func (m Model) openEntry(e keys.Entry) (Model, tea.Cmd) {
+	for m.nav.deep() {
+		m.nav = m.nav.pop()
+	}
 	m = m.closeValue() // a new generation: replies for the key shown before are dropped
 	m.val.loading = true
 	m.nav = m.nav.push(page{view: keymap.ValuePane, entry: e})

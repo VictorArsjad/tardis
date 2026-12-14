@@ -3,6 +3,7 @@ package executor_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -430,5 +431,74 @@ func TestRAW2_RedactsReportsACredentialInTheArguments(t *testing.T) {
 		if got := executor.Redacts(strings.Fields(line)); got != want {
 			t.Errorf("Redacts(%q) = %v, want %v", line, got, want)
 		}
+	}
+}
+
+// A FLUSHDB or FLUSHALL the user confirmed by typing the database name (or
+// "all") back is the one thing the NFR-10 check lets through (ticket 19).
+func TestNFR10_ConfirmedFlushIsExemptAndUnconfirmedFails(t *testing.T) {
+	type tb = quietTB
+	f := executor.NewFake(&tb{})
+	ctx := context.Background()
+	f.Do(ctx, executor.Cmd{Args: []any{"FLUSHDB"}, Confirmed: true})
+	f.Do(ctx, executor.Cmd{Args: []any{"flushall", "ASYNC"}, Confirmed: true})
+	if got := executor.ForbiddenIn(f.Records()); len(got) != 0 {
+		t.Errorf("confirmed flushes flagged: %v", got)
+	}
+	f.Do(ctx, executor.Cmd{Args: []any{"FLUSHDB"}})
+	if got := executor.ForbiddenIn(f.Records()); len(got) != 1 || got[0] != "FLUSHDB" {
+		t.Errorf("an unconfirmed FLUSHDB must still be flagged: %v", got)
+	}
+	// Confirmation covers the flushes only: KEYS and DEL stay forbidden, however sent.
+	g := executor.NewFake(&tb{})
+	g.Do(ctx, executor.Cmd{Args: []any{"DEL", "k"}, Confirmed: true})
+	g.Do(ctx, executor.Cmd{Args: []any{"KEYS", "*"}, Confirmed: true})
+	g.Do(ctx, executor.Cmd{Args: []any{"SHUTDOWN"}, Confirmed: true})
+	if got := executor.ForbiddenIn(g.Records()); len(got) != 3 {
+		t.Errorf("Confirmed exempts only FLUSHDB and FLUSHALL: %v", got)
+	}
+}
+
+// The check is armed in NewFake: an unconfirmed FLUSHDB fails the test at cleanup.
+func TestNFR10_NewFakeFailsTheTestOnAnUnconfirmedFlushdb(t *testing.T) {
+	r := &recordingTB{}
+	f := executor.NewFake(r)
+	f.Do(context.Background(), executor.Cmd{Args: []any{"FLUSHDB"}})
+	r.runCleanups()
+	if len(r.errs) != 1 {
+		t.Errorf("errors = %v", r.errs)
+	}
+	r = &recordingTB{}
+	f = executor.NewFake(r)
+	f.Do(context.Background(), executor.Cmd{Args: []any{"FLUSHDB"}, Confirmed: true})
+	r.runCleanups()
+	if len(r.errs) != 0 {
+		t.Errorf("a confirmed FLUSHDB failed the test: %v", r.errs)
+	}
+}
+
+type recordingTB struct {
+	cleanups []func()
+	errs     []string
+}
+
+func (r *recordingTB) Helper()          {}
+func (r *recordingTB) Cleanup(f func()) { r.cleanups = append(r.cleanups, f) }
+func (r *recordingTB) Errorf(format string, a ...any) {
+	r.errs = append(r.errs, fmt.Sprintf(format, a...))
+}
+func (r *recordingTB) runCleanups() {
+	for _, f := range r.cleanups {
+		f()
+	}
+}
+
+func TestNFR12_RedactArgsMasksCredentialsForDisplay(t *testing.T) {
+	got := executor.RedactArgs([]string{"MIGRATE", "h", "6379", "k", "0", "1000", "AUTH", "hunter2"})
+	if got[len(got)-1] != "***" || got[0] != "MIGRATE" {
+		t.Errorf("RedactArgs = %v", got)
+	}
+	if plain := executor.RedactArgs([]string{"SET", "k", "v"}); plain[2] != "v" {
+		t.Errorf("a plain command changed: %v", plain)
 	}
 }

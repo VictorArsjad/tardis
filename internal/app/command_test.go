@@ -262,7 +262,7 @@ func TestRAW4_CtrlCQuitsWhileThePromptIsOpen(t *testing.T) {
 }
 
 // `:q` takes no arguments: `:q extra` is not an internal command, so it is a
-// raw command (RAW-4): refused until the guards land, never a quit.
+// raw command (RAW-4): an unknown command is a write, so it is confirmed; never a quit.
 func TestRAW4_QWithArgumentsIsNotQuit(t *testing.T) {
 	m, _ := startKeys(t, &db{Names: numbered(3)})
 	m = press(t, m, ":", "q", " ", "x")
@@ -270,7 +270,7 @@ func TestRAW4_QWithArgumentsIsNotQuit(t *testing.T) {
 	if quit {
 		t.Error(":q extra must not quit")
 	}
-	if out := screen(m); !strings.Contains(out, ": q x") || !strings.Contains(out, "✗ not available yet") {
+	if out := screen(m); !strings.Contains(out, "Confirm write") || !strings.Contains(out, "q x ?") {
 		t.Errorf("screen:\n%s", out)
 	}
 }
@@ -331,11 +331,11 @@ func TestCONN6_StaleHeaderRefreshIsDroppedAfterDbSwitch(t *testing.T) {
 func TestRAW4_OtherInputIsARawCommand(t *testing.T) {
 	m, f := startKeys(t, &db{Names: numbered(3)})
 	n := len(f.Records())
-	m = press(t, m, ":", "g", "e", "t", " ", "f", "o", "o", "enter")
-	if out := screen(m); !strings.Contains(out, ": get foo") || !strings.Contains(out, "✗ not available yet") { // GET is not on the allowlist
+	m = press(t, m, ":", "g", "e", "t", " ", "k", "e", "y", ":", "0", "0", "0", "0", "1", "enter")
+	if out := screen(m); !strings.Contains(out, ": get key:00001") || !strings.Contains(out, "→ GETRANGE key:00001 0 65535") { // sent in its bounded form (VIEW-2)
 		t.Errorf("screen:\n%s", out)
 	}
-	if got := cmdsAfter(f, n); len(got) != 0 {
+	if got := cmdsAfter(f, n); !slices.Equal(got, []string{"STRLEN key:00001", "EXISTS key:00001", "GETRANGE key:00001 0 65535"}) {
 		t.Errorf("sent %v", got)
 	}
 	if hint, _ := bars(m); strings.Contains(hint, "█") {

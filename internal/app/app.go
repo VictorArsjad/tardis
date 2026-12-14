@@ -50,6 +50,10 @@ type Options struct {
 	// glyphs. The zero value is the full look. Without colour the view behind
 	// an overlay is left undimmed.
 	Theme theme.Theme
+
+	// ReadOnly is read-only mode (READ-4). Ticket 20 sets it from --readonly;
+	// the raw prompt's guard already refuses writes when it is on (RAW-7).
+	ReadOnly bool
 }
 
 // Model is the root model.
@@ -169,6 +173,10 @@ func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case rawRepliedMsg:
 		return m.rawReplied(ev)
+	case rawInfoMsg:
+		return m.rawInfoRead(ev)
+	case rawSizedMsg:
+		return m.rawSized(ev)
 	case namesMsg:
 		return m.namesLoaded(ev)
 	case tea.KeyPressMsg:

@@ -111,6 +111,16 @@ func paneScreens(t *testing.T, th theme.Theme, w, h int) map[string]tea.Model {
 	r = rawRun(t, r, "PING")
 	r = rawRun(t, r, "KEYS user:*") // refused: the pane's failure style
 	out["raw"] = r
+	// The guarded raw commands: the DEL rewrite, the type-back and the
+	// large-read dialogs, and a rewritten read in the pane.
+	g, _ := startThemed(t, keysDB(), th, w, h)
+	out["guard-del"] = rawRun(t, g, "DEL a")
+	out["guard-flush"] = press(t, rawRun(t, g, "FLUSHDB"), "d", "b")
+	big, bf := startThemed(t, setDB("red", "green"), th, w, h)
+	bf.Script("SCARD", executor.Reply{Value: int64(2500)}, 0)
+	out["guard-large"] = rawRun(t, big, "SMEMBERS tags")
+	sm, _ := startThemed(t, setDB("red", "green"), th, w, h)
+	out["guard-rewritten"] = rawRun(t, sm, "SMEMBERS tags")
 	return out
 }
 

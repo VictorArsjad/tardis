@@ -29,6 +29,10 @@ const (
 	RawPane
 	// Chooser is the new-key wizard's type chooser (chooser.go has its table).
 	Chooser
+	// TypeBack is the type-the-name dialog of FLUSHDB and FLUSHALL (RAW-5).
+	TypeBack
+	// LargeRead is the dialog that offers the paged view for a raw read of a big value (RAW-5).
+	LargeRead
 )
 
 func (v View) String() string {
@@ -45,6 +49,10 @@ func (v View) String() string {
 		return "raw command"
 	case Chooser:
 		return "type chooser"
+	case TypeBack:
+		return "confirm flush"
+	case LargeRead:
+		return "large value"
 	}
 	return "keys list"
 }
@@ -278,6 +286,10 @@ func table(v View) []Binding {
 		return editorTable
 	case Chooser:
 		return chooserTable
+	case TypeBack:
+		return typeBackTable
+	case LargeRead:
+		return largeReadTable
 	}
 	if v == RawPane {
 		return rawTable
