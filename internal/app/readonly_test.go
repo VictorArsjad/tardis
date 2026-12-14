@@ -64,7 +64,7 @@ func TestREAD1_WriteKeysAreHiddenAndFlashInTheKeysList(t *testing.T) {
 	// e has no row in the keys list: nothing to flash, and nothing sent.
 	m, f := startGuard(t, writeDB(), true)
 	n := len(f.Records())
-	m = press(t, m, "e")
+	press(t, m, "e")
 	if got := userSent(f, n); len(got) != 0 {
 		t.Errorf("e sent %v", got)
 	}
