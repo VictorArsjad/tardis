@@ -73,8 +73,8 @@ func TestAC15_RealServerNothingChangesInReadOnlyMode(t *testing.T) {
 	if ttl, err := c.TTL(ctx, str).Result(); err != nil || ttl <= 0 || ttl > time.Hour {
 		t.Errorf("t20:k TTL = %v, %v; want (0, 1h] from the seed", ttl, err)
 	}
-	if got, err := c.HGetAll(ctx, h).Result(); err != nil || len(got) != 2 || got["name"] != "ada" {
-		t.Errorf("t20:h = %v, %v; want the seeded hash", got, err)
+	if got, err := c.HGetAll(ctx, h).Result(); err != nil || len(got) != 1 || got["name"] != "ada" {
+		t.Errorf("t20:h = %v, %v; want map[name:ada] (the one seeded field)", got, err)
 	}
 	if n, err := c.Exists(ctx, "t20:new").Result(); err != nil || n != 0 {
 		t.Errorf("t20:new exists = %d, %v; want 0", n, err)
