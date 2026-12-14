@@ -29,10 +29,9 @@ func TestRAW5_ReadCommandsAreAllowedAsTyped(t *testing.T) {
 		"PING", "ping", "ECHO hi", "TYPE k", "TTL k", "PTTL k", "EXISTS a b", "STRLEN k", "HLEN k",
 		"LLEN k", "SCARD k", "ZCARD k", "XLEN k", "DBSIZE", "INFO", "INFO memory", "TIME",
 		"OBJECT ENCODING k", "object freq k", "OBJECT IDLETIME k", "OBJECT REFCOUNT k", "MEMORY USAGE k", "MEMORY USAGE k SAMPLES 5",
-		"GETRANGE k 0 100", "HEXISTS h f", "SISMEMBER s m", "ZSCORE z m", "ZRANK z m", "MGET a b", "SUNION a b",
-		"SCAN 0", "SCAN 0 MATCH a* COUNT 100", "HSCAN h 0", "SSCAN s 0", "ZSCAN z 0", "SCAN 0 COUNT 1", "scan 0 count 1000",
+		"GETRANGE k 0 100", "HEXISTS h f", "SISMEMBER s m", "ZSCORE z m", "ZRANK z m", "SCAN 0", "SCAN 0 MATCH a* COUNT 100", "HSCAN h 0", "SSCAN s 0", "ZSCAN z 0", "SCAN 0 COUNT 1", "scan 0 count 1000",
 		"HSCAN h 0 MATCH a* COUNT 10 NOVALUES", "SCAN 0 MATCH COUNT COUNT 5",
-		"COMMAND DOCS get hget", "COMMAND INFO get", "COMMAND COUNT", "COMMAND", "COMMAND DOCS",
+		"COMMAND DOCS get hget", "COMMAND INFO get", "COMMAND COUNT",
 		"CLIENT GETNAME", "client id", "CLIENT LIST", "CONFIG GET maxmemory", "config get *",
 		"XINFO STREAM s", "XREAD COUNT 10 STREAMS s 0", "LRANGE l 0 99", "LRANGE l -100 -1",
 		"ZRANGE z 0 999", "ZRANGE z 0 10 WITHSCORES", "XRANGE s - + COUNT 100", "HGETALL_NOT_A_COMMAND_BUT_READ_BY_TABLE",
@@ -157,25 +156,28 @@ func TestRAW8_WriteDetectionFollowsTheServerFlagsThenTheBuiltInList(t *testing.T
 			t.Errorf("%q: %+v, want kind %v", line, v, want)
 		}
 	}
-	// A name never looked up asks for COMMAND INFO, once, by name.
-	v := g.Classify(args("Lpush l a"))
-	if v.Kind != guard.NeedInfo || v.Lookup != "lpush" {
-		t.Errorf("LPUSH: %+v", v)
+	// A name the built-in list does not know asks for COMMAND INFO, once, by name.
+	v := g.Classify(args("Zznew l a"))
+	if v.Kind != guard.NeedInfo || v.Lookup != "zznew" {
+		t.Errorf("ZZNEW: %+v", v)
 	}
-	// A server flag beats the built-in list (the server knows its version).
+	// The server may promote an unknown command to a write; it never demotes a
+	// command the list knows as one (review S3: see review_test.go).
 	g.Info["lpush"] = guard.Info{State: guard.InfoOK, Write: false}
-	if v := g.Classify(args("LPUSH l a")); v.Kind != guard.Allow {
-		t.Errorf("flags say read: %+v", v)
+	if v := g.Classify(args("LPUSH l a")); v.Kind != guard.ConfirmWrite {
+		t.Errorf("a flag that says read must not demote LPUSH: %+v", v)
 	}
 }
 
 func TestRAW8_BuiltInFallbackAndUnknownCommands(t *testing.T) {
 	for line, want := range map[string]guard.Kind{
 		"SET k v": guard.ConfirmWrite, "LPUSH l a": guard.ConfirmWrite, "EXPIRE k 1": guard.ConfirmWrite, "ZADD z 1 a": guard.ConfirmWrite,
-		"XADD s * a b": guard.ConfirmWrite, "XGROUP CREATE s g $": guard.ConfirmWrite, "SORT l STORE d": guard.ConfirmWrite, "PUBLISH c m": guard.ConfirmWrite,
-		"RESTORE k 0 x": guard.ConfirmWrite, "FLUSHFOO": guard.ConfirmWrite, "XGROUP NEWSUB": guard.ConfirmWrite, "OBJECT NEWSUB k": guard.ConfirmWrite,
-		"GET_WRONG": guard.ConfirmWrite, "COPY a b": guard.ConfirmWrite, "SWAPDB 0 1": guard.ConfirmWrite, "MEMORY PURGE": guard.ConfirmWrite,
-		"MGET a": guard.Allow, "LLEN l": guard.Allow, "XINFO STREAM s": guard.Allow, "OBJECT ENCODING k": guard.Allow, "SORT_RO l": guard.Allow, "LPOS l a": guard.Allow,
+		"XADD s * a b": guard.ConfirmWrite, "XGROUP CREATE s g $": guard.ConfirmWrite, "SORT l STORE d": guard.Refuse, "PUBLISH c m": guard.ConfirmWrite,
+		"RESTORE k 0 x": guard.ConfirmWrite, "FLUSHFOO": guard.ConfirmWrite, "XGROUP NEWSUB": guard.ConfirmWrite, "OBJECT NEWSUB k": guard.Refuse,
+		"XGROUP": guard.ConfirmWrite, "XGROUP CREATECONSUMER s g c": guard.ConfirmWrite, "XGROUP DELCONSUMER s g c": guard.ConfirmWrite,
+		"XGROUP DESTROY s g": guard.ConfirmWrite, "XGROUP SETID s g $": guard.ConfirmWrite, "XGROUP HELP": guard.Allow,
+		"GET_WRONG": guard.ConfirmWrite, "COPY a b": guard.ConfirmWrite, "SWAPDB 0 1": guard.ConfirmWrite, "MEMORY PURGE": guard.Refuse,
+		"MGET a": guard.SizeCheck, "LLEN l": guard.Allow, "XINFO STREAM s": guard.Allow, "OBJECT ENCODING k": guard.Allow, "SORT_RO l": guard.Refuse, "LPOS l a": guard.SizeCheck,
 	} {
 		if v := classify(guard.Guard{}, line); v.Kind != want {
 			t.Errorf("%q: %+v, want kind %v", line, v, want)
@@ -192,7 +194,7 @@ func TestRAW8_BuiltInListAgreesWithTheServersWriteFlags(t *testing.T) {
 		if c.write && v.Kind != guard.ConfirmWrite && v.Kind != guard.TypeBack && v.Kind != guard.Refuse {
 			t.Errorf("%s is a write command but the fallback says %+v", c.name, v)
 		}
-		if !c.write && v.Kind == guard.ConfirmWrite {
+		if !c.write && v.Kind == guard.ConfirmWrite && !containers[c.name] {
 			t.Errorf("%s is a read command but the fallback says write", c.name)
 		}
 	}
@@ -255,8 +257,8 @@ func TestVIEW2_WholeValueReadsAreSizeCheckedAndBounded(t *testing.T) {
 		{"ZREVRANGE z 0 -1", []string{"ZCARD z"}, 1000, "members", "ZREVRANGE z 0 999"},
 		{"ZRANGE z -inf +inf BYSCORE", []string{"ZCARD z"}, 1000, "members", "ZRANGE z -inf +inf BYSCORE LIMIT 0 1000"},
 		{"ZRANGEBYSCORE z -inf +inf LIMIT 0 -1", []string{"ZCARD z"}, 1000, "members", "ZRANGEBYSCORE z -inf +inf LIMIT 0 1000"},
-		{"XRANGE s - +", []string{"XLEN s"}, 1000, "entries", "XRANGE s - + COUNT 100"},
-		{"XREVRANGE s + - COUNT 99999", []string{"XLEN s"}, 1000, "entries", "XREVRANGE s + - COUNT 100"},
+		{"XRANGE s - +", []string{"XLEN s"}, 1000, "entries", "XRANGE s - + COUNT 1000"},
+		{"XREVRANGE s + - COUNT 99999", []string{"XLEN s"}, 1000, "entries", "XREVRANGE s + - COUNT 1000"},
 		{"HGET h f", []string{"HSTRLEN h f"}, 64 << 10, "bytes", "HGET h f"},
 		{"HMGET h a b", []string{"HSTRLEN h a", "HSTRLEN h b"}, 64 << 10, "bytes", "HMGET h a b"},
 		{"LINDEX l 0", []string{"MEMORY USAGE l SAMPLES 1"}, 64 << 10, "bytes", "LINDEX l 0"},
@@ -336,6 +338,10 @@ func TestParseInfoReadsTheServersCommandInfoReply(t *testing.T) {
 		t.Errorf("flags as a set: %+v", got)
 	}
 }
+
+// containers are bare names of commands with subcommands: with no subcommand
+// the fallback cannot tell, so it confirms (a bare XGROUP is a write on 6.0).
+var containers = map[string]bool{"OBJECT": true, "MEMORY": true, "XINFO": true, "PUBSUB": true}
 
 type command struct {
 	name  string

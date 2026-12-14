@@ -52,7 +52,36 @@ var subs = map[string]map[string]bool{
 	"ACL":     set("LIST", "USERS", "GETUSER", "WHOAMI", "CAT", "GENPASS", "DRYRUN", "HELP"),
 	"SLOWLOG": set("GET", "LEN", "HELP"),
 	"LATENCY": set("LATEST", "HISTORY", "GRAPH", "DOCTOR", "HISTOGRAM", "HELP"),
+	// OBJECT HELP and MEMORY DOCTOR/PURGE are left out: tardis asks for what a key
+	// is, not for the server's own advice. COMMAND is limited to named commands.
+	"OBJECT":  set("ENCODING", "FREQ", "IDLETIME", "REFCOUNT"),
+	"MEMORY":  set("USAGE", "STATS", "MALLOC-STATS"),
+	"COMMAND": set("COUNT", "INFO", "DOCS", "GETKEYS", "GETKEYSANDFLAGS"),
 }
+
+// form is the number of words (the name included) a subcommand takes: exactly
+// n, or at least n when open (the words are names the user lists).
+type form struct {
+	n    int
+	open bool
+}
+
+func (f form) fits(words int) bool { return words == f.n || f.open && words > f.n }
+
+// arity are the exact forms of the subcommands whose reply is bounded only
+// when they have the shape the server documents: an extra word is refused
+// here, not left for the server to read as an option.
+var arity = map[string]map[string]form{
+	"OBJECT":  {"ENCODING": {3, false}, "FREQ": {3, false}, "IDLETIME": {3, false}, "REFCOUNT": {3, false}},
+	"MEMORY":  {"STATS": {2, false}, "MALLOC-STATS": {2, false}},
+	"COMMAND": {"COUNT": {2, false}, "INFO": {3, true}, "DOCS": {3, true}, "GETKEYS": {3, true}, "GETKEYSANDFLAGS": {3, true}},
+	"CLIENT":  {"GETNAME": {2, false}, "ID": {2, false}, "INFO": {2, false}, "TRACKINGINFO": {2, false}, "GETREDIR": {2, false}},
+}
+
+// heavy commands do work or use memory that grows with the values, whatever
+// their reply: LCS and STRALGO are O(N*M) in time and memory, SORT sorts the
+// whole key, and LOLWUT draws as big a picture as its arguments say.
+var heavy = set("LCS", "STRALGO", "SORT", "SORT_RO", "LOLWUT")
 
 // subState are the subcommands of subs' commands that change the connection
 // instead of the server.
@@ -76,12 +105,21 @@ func (g Guard) refused(name string, args []string) (Verdict, bool) {
 		return refuse(msg.RawAdmin), true
 	case scripts[name]:
 		return refuse(msg.RawScript), true
+	case heavy[name]:
+		return refuse(msg.RawHeavy), true
 	case blocking[name]:
 		return refuse(msg.RawBlocking), true
 	case connState[name]:
 		return refuse(msg.RawConnState), true
-	case (name == "XREAD" || name == "XREADGROUP") && hasBlock(args):
-		return refuse(msg.RawBlocking), true
+	case name == "XREAD" || name == "XREADGROUP":
+		_, block, _, ok := streamOpts(args, name == "XREADGROUP")
+		switch {
+		case !ok:
+			return refuse(msg.RawStreamArgs), true
+		case block:
+			return refuse(msg.RawBlocking), true
+		}
+		return Verdict{}, false
 	}
 	if ok, found := subs[name]; found {
 		sub := ""
@@ -90,24 +128,16 @@ func (g Guard) refused(name string, args []string) (Verdict, bool) {
 		}
 		switch {
 		case ok[sub]:
+			if f, has := arity[name][sub]; has && !f.fits(len(args)) {
+				return refuse(msg.RawArity), true
+			}
 			return Verdict{}, false
 		case subState[name][sub]:
 			return refuse(msg.RawConnState), true
+		case name == "COMMAND":
+			return refuse(msg.RawCommandDump), true
 		}
 		return refuse(msg.RawAdmin), true
 	}
 	return Verdict{}, false
-}
-
-// hasBlock reports a BLOCK option before STREAMS (after it come key names).
-func hasBlock(args []string) bool {
-	for _, a := range args[1:] {
-		switch strings.ToUpper(a) {
-		case "BLOCK":
-			return true
-		case "STREAMS":
-			return false
-		}
-	}
-	return false
 }

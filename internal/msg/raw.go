@@ -123,3 +123,20 @@ func RawBusy(cmd string) flash.Message {
 
 // RawSizeFailed heads the pane's line for a size check that failed.
 const RawSizeFailed = "size check failed, nothing sent"
+
+// More refusals of the review round: reads whose reply or work grows with the
+// data or with a number the user types (VIEW-2, NFR-4).
+const (
+	RawEmpty       = "empty command"
+	RawDelNoKey    = "DEL needs at least one key"
+	RawStreamArgs  = "XREAD and XREADGROUP take their options (GROUP, COUNT, BLOCK, NOACK) before STREAMS; this one could not be read"
+	RawArity       = "wrong number of arguments for this form"
+	RawCommandDump = "name the commands you want, for example COMMAND INFO get: a full dump of COMMAND is not sent from tardis"
+	RawTooManyKeys = "too many keys: 20 at most, so each can be size-checked first"
+	RawCountRange  = "the count must be between 1 and 1,000 (a negative count repeats members and a huge one is as large as the data)"
+	RawXinfoFull   = "XINFO STREAM FULL needs COUNT between 1 and 100"
+	RawHeavy       = RawAdmin + ": its work or memory grows with the size of the values (O(N*M) or a whole sort)"
+	RawNumKeys     = "the number of keys must be a whole number that matches the keys given, so each can be size-checked first"
+	RawPending     = "XPENDING with a range needs a COUNT of at most 1,000"
+	RawBoundedMore = "bounded view: more elements exist than were read"
+)

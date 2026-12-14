@@ -45,6 +45,13 @@ type Verdict struct {
 	Reason string // Refuse: why, in the user's words
 	Hint   string // Refuse: what to do instead, may be empty
 
+	// After is what follows a SizeCheck that finds the value small: Allow
+	// (send Args) or ConfirmWrite (the command writes: ask first).
+	After Kind
+	// Shape is how the reply of a bounded scan is drawn: as the command the
+	// user typed would have (see Shape).
+	Shape Shape
+
 	TypeBack string // TypeBack: the text to type
 	Check    *Check // SizeCheck
 	Lookup   string // NeedInfo: the lower-case command name for COMMAND INFO
@@ -56,10 +63,16 @@ type Check struct {
 	Key string // the key the check is about
 	// Field is the hash field of an HGET or HMGET; empty for the whole key.
 	Field string
+	// Keys are the keys of a read over several (SUNION a b): their sizes add up.
+	// Empty for one key.
+	Keys []string
 	// Cmds are the size commands (STRLEN, HLEN, ...). Their answers are added up.
-	Cmds  [][]string
-	Limit int64  // the largest size that is read in place
-	Unit  string // what the size counts: bytes, fields, members, items, entries
+	Cmds [][]string
+	// Exists, when set, is run with the size commands: a key that is gone
+	// shows (nil), as the typed command would, not an empty read.
+	Exists []string
+	Limit  int64  // the largest size that is read in place
+	Unit   string // what the size counts: bytes, fields, members, items, entries
 }
 
 // Guard is what the classifier needs to know about the session.
@@ -92,7 +105,7 @@ func equal(a, b []string) bool {
 // Classify judges a command (name first, then arguments).
 func (g Guard) Classify(args []string) Verdict {
 	if len(args) == 0 {
-		return refuse(msg.RawAdmin)
+		return refuse(msg.RawEmpty)
 	}
 	name := strings.ToUpper(args[0])
 	if v, ok := g.refused(name, args); ok {
@@ -100,6 +113,9 @@ func (g Guard) Classify(args []string) Verdict {
 	}
 	switch name {
 	case "DEL":
+		if len(args) < 2 {
+			return refuse(msg.RawDelNoKey)
+		}
 		out := append([]string{"UNLINK"}, args[1:]...) // DEL frees the values in the server's thread
 		return g.write(send(ConfirmWrite, args, out))
 	case "FLUSHDB":
@@ -111,11 +127,21 @@ func (g Guard) Classify(args []string) Verdict {
 		v.TypeBack = "all"
 		return g.write(v)
 	}
-	if v, ok := sized(name, args); ok {
+	if v, ok := rewrite(name, args); ok {
+		isWrite := writes[name]
+		switch {
+		case v.Kind == Allow && isWrite:
+			return g.write(send(ConfirmWrite, args, v.Args))
+		case v.Kind == SizeCheck && isWrite:
+			if g.ReadOnly {
+				return refuse(msg.RawReadOnly)
+			}
+			v.After = ConfirmWrite
+		}
 		return v
 	}
-	if v, ok := bounded(name, args); ok {
-		return v
+	if in, ok := g.Info[strings.ToLower(name)]; ok && in.State == InfoOK && in.Blocking {
+		return refuse(msg.RawBlocking) // the server says it blocks (flag since Redis 6.2)
 	}
 	w, v := g.isWrite(name, args)
 	switch {
@@ -134,3 +160,17 @@ func (g Guard) write(v Verdict) Verdict {
 	}
 	return v
 }
+
+// Shape is how the answer of a bounded scan is shown, so that it looks like
+// the reply of the command the user typed.
+type Shape int
+
+const (
+	// ShapeRaw: as Redis answered.
+	ShapeRaw Shape = iota
+	// The scan is repeated to cursor 0, and its elements shown as...
+	ShapeHGetAll  // HGETALL: field, value, field, value...
+	ShapeHKeys    // HKEYS: the fields
+	ShapeHVals    // HVALS: the values
+	ShapeSMembers // SMEMBERS: the members
+)

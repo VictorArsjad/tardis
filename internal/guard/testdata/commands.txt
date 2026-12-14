@@ -1,6 +1,7 @@
 # Redis 7.4 commands and their `write` flag, transcribed by hand from the command
-# reference (commands/*.json). Containers are listed by their bare name: they carry no
-# write flag; their subcommands are checked in guard_test.go. Format: name write|read.
+# reference (commands/*.json), not recorded from a server. XGROUP is a write here because
+# Redis 6.0 flags the whole command; containers of Redis 7 (OBJECT, MEMORY, ...) are listed
+# by their bare name. The integration drift test is the recorded check. Format: name write|read.
 # The integration test compares the same tables with a live server.
 APPEND write
 BITFIELD write
@@ -100,6 +101,7 @@ ZREMRANGEBYLEX write
 ZREMRANGEBYRANK write
 ZREMRANGEBYSCORE write
 ZUNIONSTORE write
+XGROUP write
 ACL read
 BITCOUNT read
 BITFIELD_RO read

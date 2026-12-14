@@ -38,6 +38,8 @@ var writes = set(
 var sideEffects = set("PUBLISH", "SPUBLISH")
 
 // reads are the commands without the `write` flag that take no subcommand.
+// PFCOUNT is in it as the servers flag it: `readonly` (it may rewrite the
+// HyperLogLog's cached cardinality, which is not a change of the data).
 var reads = set(
 	"BITCOUNT", "BITFIELD_RO", "BITPOS", "DBSIZE", "DUMP", "ECHO", "EXISTS", "EXPIRETIME", "GEODIST", "GEOHASH",
 	"GEOPOS", "GEORADIUS_RO", "GEORADIUSBYMEMBER_RO", "GEOSEARCH", "GET", "GETBIT", "GETRANGE", "HEXISTS",
@@ -54,9 +56,11 @@ var reads = set(
 // do not write. A subcommand not listed is a write (or a new one): the tables
 // of tables.go's subs are merged in by init.
 var containerReads = map[string]map[string]bool{
-	"OBJECT":  set("ENCODING", "FREQ", "IDLETIME", "REFCOUNT", "HELP"),
-	"MEMORY":  set("USAGE", "STATS", "DOCTOR", "MALLOC-STATS", "HELP"),
-	"XINFO":   set("STREAM", "GROUPS", "CONSUMERS", "HELP"),
+	"OBJECT": set("ENCODING", "FREQ", "IDLETIME", "REFCOUNT", "HELP"),
+	"MEMORY": set("USAGE", "STATS", "DOCTOR", "MALLOC-STATS", "HELP"),
+	"XINFO":  set("STREAM", "GROUPS", "CONSUMERS", "HELP"),
+	// XGROUP: only HELP is a read. CREATE, CREATECONSUMER, DELCONSUMER, DESTROY
+	// and SETID write (Redis 6.0 flags the whole command `write`).
 	"XGROUP":  set("HELP"),
 	"PUBSUB":  set("CHANNELS", "NUMSUB", "NUMPAT", "SHARDCHANNELS", "SHARDNUMSUB", "HELP"),
 	"COMMAND": set("COUNT", "DOCS", "GETKEYS", "GETKEYSANDFLAGS", "INFO", "LIST", "HELP"),
@@ -70,16 +74,17 @@ func init() {
 
 // builtinWrite is RAW-8's fallback: write when the command is on the write
 // list, when it is not on the read list, or when it is a container's
-// subcommand that is not known to be a read.
+// subcommand that is not known to be a read. A container with no subcommand is
+// a write too: Redis 6.0 flags XGROUP as one command, and the fallback cannot
+// tell which subcommand will be meant.
 func builtinWrite(name string, args []string) bool {
 	if writes[name] || sideEffects[name] {
 		return true
 	}
 	if ok, found := containerReads[name]; found {
-		return len(args) > 1 && !ok[strings.ToUpper(args[1])]
+		return len(args) < 2 || !ok[strings.ToUpper(args[1])]
 	}
 	return !reads[name]
 }
 
 // alwaysWrite are the commands confirmed whatever the server's flags say.
-func alwaysWrite(name string) bool { return sideEffects[name] }
