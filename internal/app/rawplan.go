@@ -359,6 +359,9 @@ func (m Model) rawWrote(w wroteMsg) (Model, tea.Cmd) {
 			// After a timeout or a dropped connection nobody knows whether Redis ran it.
 			return m.Show(msg.WriteUncertain(res.Record.Display(), f))
 		}
+		if msg.IsReadOnlyReplica(res.Err) { // a replica (READ-5): the pane shows the error, and the flash names it
+			return m.Show(msg.WriteFailed(res.Err))
+		}
 		return m, nil
 	}
 	var load tea.Cmd

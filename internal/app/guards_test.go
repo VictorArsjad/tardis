@@ -483,7 +483,8 @@ func TestREAD2_AWriteIsRefusedInReadOnlyMode(t *testing.T) {
 	n := len(f.Records())
 	for _, line := range []string{"SET k v", "DEL k", "FLUSHDB", "FLUSHALL", "LPUSH l a"} {
 		m = rawRun(t, m, line)
-		if out := flat(m); !strings.Contains(out, "✗ read-only mode: this command would change data") || strings.Contains(out, "Confirm") || strings.Contains(out, "Type ") {
+		name, _, _ := strings.Cut(line, " ")
+		if out := flat(m); !strings.Contains(out, "✗ read-only mode: "+name+" would change data") || strings.Contains(out, "Confirm") || strings.Contains(out, "Type ") {
 			t.Errorf("%s:\n%s", line, screen(m))
 		}
 	}

@@ -164,8 +164,8 @@ func TestREAD1_EDIT_KeyActionsAreWriteKeysAndHiddenInReadOnlyMode(t *testing.T) 
 		if a, ok := keymap.Match(c.view, keymap.Ctx{}, c.key); !ok || a != c.want {
 			t.Errorf("%v %s = %v, %v", c.view, c.key, a, ok)
 		}
-		if a, ok := keymap.Match(c.view, keymap.Ctx{ReadOnly: true}, c.key); ok {
-			t.Errorf("%v %s matches %v in read-only mode", c.view, c.key, a)
+		if a, ok := keymap.Match(c.view, keymap.Ctx{ReadOnly: true}, c.key); !ok || a != keymap.ReadOnlyBlocked {
+			t.Errorf("%v %s in read-only mode = %v, %v; want ReadOnlyBlocked", c.view, c.key, a, ok)
 		}
 		found := false
 		for _, r := range keymap.For(c.view, keymap.Ctx{}) {
@@ -228,8 +228,10 @@ func TestEDIT3_ElementKeysDependOnTheOpenType(t *testing.T) {
 		if ok != c.ok || ok && a != c.want {
 			t.Errorf("%q %s = %v, %v", c.typ, c.key, a, ok)
 		}
-		if _, ok := keymap.Match(keymap.ValuePane, keymap.Ctx{ValueType: c.typ, ReadOnly: true}, c.key); ok {
-			t.Errorf("%q %s matches in read-only mode", c.typ, c.key)
+		if a, ok := keymap.Match(keymap.ValuePane, keymap.Ctx{ValueType: c.typ, ReadOnly: true}, c.key); ok && a != keymap.ReadOnlyBlocked {
+			t.Errorf("%q %s in read-only mode = %v; want the real action gone (ReadOnlyBlocked at most)", c.typ, c.key, a)
+		} else if c.ok && !ok {
+			t.Errorf("%q %s: a write key of this type must flash (ReadOnlyBlocked) in read-only mode", c.typ, c.key)
 		}
 	}
 	for _, r := range keymap.For(keymap.ValuePane, keymap.Ctx{ValueType: "hash"}) {
@@ -300,8 +302,8 @@ func TestEDIT5_AddKeyIsAWriteOfTheKeysListAndTheChooserHasItsOwnTable(t *testing
 	if a, ok := keymap.Match(keymap.KeysList, keymap.Ctx{}, "a"); !ok || a != keymap.AddKey {
 		t.Errorf("a in the keys list = %v, %v", a, ok)
 	}
-	if _, ok := keymap.Match(keymap.KeysList, keymap.Ctx{ReadOnly: true}, "a"); ok {
-		t.Error("a matches in read-only mode")
+	if a, ok := keymap.Match(keymap.KeysList, keymap.Ctx{ReadOnly: true}, "a"); !ok || a != keymap.ReadOnlyBlocked {
+		t.Errorf("a in read-only mode = %v, %v; want ReadOnlyBlocked", a, ok)
 	}
 	for key, want := range map[string]keymap.Action{"j": keymap.ChooseDown, "down": keymap.ChooseDown, "k": keymap.ChooseUp, "up": keymap.ChooseUp, "enter": keymap.ChooseOK, "esc": keymap.ChooseCancel} {
 		if a, ok := keymap.Match(keymap.Chooser, keymap.Ctx{}, key); !ok || a != want {

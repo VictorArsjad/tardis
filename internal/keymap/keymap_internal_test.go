@@ -29,8 +29,8 @@ func TestREAD1_WriteKeysAreHiddenInReadOnlyModeAndDoNothing(t *testing.T) {
 	if got := keyList(rowsOf(fake, c)); got != "x,s" {
 		t.Errorf("read-only rows = %s", got)
 	}
-	if _, ok := matchIn(fake, c, "d"); ok {
-		t.Error("a write key must not match in read-only mode")
+	if a, ok := matchIn(fake, c, "d"); !ok || a != ReadOnlyBlocked {
+		t.Errorf("a write key in read-only mode = %v, %v; want ReadOnlyBlocked (the flash)", a, ok)
 	}
 	if a, ok := matchIn(fake, Ctx{}, "d"); !ok || a != Filter {
 		t.Errorf("write key outside read-only: %v %v", a, ok)

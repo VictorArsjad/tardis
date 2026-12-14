@@ -230,6 +230,8 @@ func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
 	case keymap.Back:
 		m.nav = m.nav.pop()
 		m = m.closeValue()
+	case keymap.ReadOnlyBlocked: // a write key in read-only mode (READ-1)
+		return m.Show(msg.ReadOnlyBlocked())
 	case keymap.Delete, keymap.SetTTL, keymap.Persist, keymap.Rename, keymap.CopyKey:
 		return m.keyAction(a)
 	case keymap.EditValue, keymap.AddElem, keymap.DeleteElem:

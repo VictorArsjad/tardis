@@ -182,6 +182,20 @@ const (
 	headerGap      = 3 // columns between the left block and the right column
 )
 
+// lockMark is the header's padlock in read-only mode (READ-3, HEAD-4): the
+// emoji in Unicode, [RO] where the terminal cannot render it (ASCII mode).
+// It follows db<N> on the Server line; the header package places it before
+// the columns are joined, so its cell width cannot misalign them.
+func (m Model) lockMark() string {
+	if !m.opts.ReadOnly {
+		return ""
+	}
+	if m.opts.Theme.ASCII {
+		return " [RO]"
+	}
+	return " 🔒"
+}
+
 // headerView is the header as screen lines joined by newlines (empty: no
 // header). It is the one place the header layout is chosen, and render sizes
 // the body from what it returns. It only reads the model: flash expiry happens
@@ -194,6 +208,7 @@ func (m Model) headerView() string {
 	if m.hdr.state.Stale {
 		mark = m.sty.Stale.Render("(stale)")
 	}
+	lock := m.lockMark()
 	if m.h < fullHeaderRows {
 		// Fallback: one line on a short terminal. Until ticket 24 (minimal
 		// mode), this fallback keeps the border, so the flash stays in
@@ -201,14 +216,14 @@ func (m Model) headerView() string {
 		if mark != "" {
 			mark = " " + mark
 		}
-		line := m.sty.Header.Render(m.hdr.state.View(m.opts.Addr, m.db))
+		line := m.sty.Header.Render(m.hdr.state.View(m.opts.Addr, m.db, lock))
 		return ansi.Truncate(line, max(m.w-ansi.StringWidth(mark), 0), "…") + mark
 	}
 	budget := m.w // columns for the left block
 	if mark != "" {
 		budget -= headerGap + ansi.StringWidth(mark)
 	}
-	left := m.hdr.state.Rows(m.opts.Addr, m.db, budget)
+	left := m.hdr.state.Rows(m.opts.Addr, m.db, budget, lock)
 	for i, row := range left {
 		// Rows cannot cut its second column; this holds on a very narrow screen.
 		left[i] = m.sty.Header.Render(ansi.Truncate(row, budget, "…"))

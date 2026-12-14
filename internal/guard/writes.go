@@ -87,4 +87,14 @@ func builtinWrite(name string, args []string) bool {
 	return !reads[name]
 }
 
+// IsWrite reports whether args (name first) is a write command by the
+// built-in tables above: the classifier the command-trace tests check the
+// recorded commands against (AC-15).
+func IsWrite(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	return builtinWrite(strings.ToUpper(args[0]), args)
+}
+
 // alwaysWrite are the commands confirmed whatever the server's flags say.

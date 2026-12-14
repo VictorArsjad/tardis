@@ -96,6 +96,12 @@ const (
 	Persist // p: PERSIST
 	Rename  // r: prompt for the new name, RENAMENX
 	CopyKey // y: copy the key name
+	// ReadOnlyBlocked is a write key pressed in read-only mode (READ-1): the
+	// root model flashes "read-only mode" and sends nothing. Precedence:
+	// read-only wins over capabilities — in read-only mode this is always the
+	// answer for a write key, even when a capability it needs is also
+	// missing; caps never pre-empt the mode.
+	ReadOnlyBlocked
 	// The confirm dialog's actions (confirm.go in package app has its table).
 	ConfirmYes
 	ConfirmNo
@@ -313,13 +319,22 @@ func table(v View) []Binding {
 	return append(append([]Binding(nil), own...), global...)
 }
 
+// readOnlyBlocked reports whether b is a write binding that read-only mode
+// hides (READ-1): the one predicate state and Match share, so they cannot
+// drift. Precedence: read-only wins over capabilities — a write binding is
+// blocked by the mode whether or not a capability it needs is also missing;
+// missing only decides availability outside read-only mode.
+func (b Binding) readOnlyBlocked(c Ctx) bool {
+	return c.ReadOnly && b.Write && (b.When == nil || b.When(c))
+}
+
 // state reports whether b is usable under c: hidden (write key in read-only
 // mode, or When is false), or unavailable with a reason.
 func (b Binding) state(c Ctx) (shown bool, unavailable string) {
 	if b.When != nil && !b.When(c) {
 		return false, ""
 	}
-	if b.Write && c.ReadOnly {
+	if b.readOnlyBlocked(c) {
 		return false, ""
 	}
 	return true, b.missing(c)
@@ -369,6 +384,18 @@ func matchIn(tbl []Binding, c Ctx, key string) (Action, bool) {
 		for _, k := range b.Keys {
 			if k == key {
 				return b.Action, true
+			}
+		}
+	}
+	// A write key of this view pressed in read-only mode (READ-1). Read-only
+	// wins over capabilities (see readOnlyBlocked): always ReadOnlyBlocked.
+	for _, b := range tbl {
+		if b.HardWired || !b.readOnlyBlocked(c) {
+			continue
+		}
+		for _, k := range b.Keys {
+			if k == key {
+				return ReadOnlyBlocked, true
 			}
 		}
 	}

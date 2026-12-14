@@ -33,10 +33,19 @@ const (
 	RawScript      = RawAdmin + ": server-side scripts and functions are not run from tardis"
 	RawBlocking    = RawAdmin + ": a blocking command would freeze the screen"
 	RawConnState   = RawAdmin + ": it changes the state of the connection tardis shares"
-	RawReadOnly    = "read-only mode: this command would change data"
 	RawRewritten   = "→ " // before the command tardis sends instead of the one typed
 	RawCancelled   = "cancelled"
 )
+
+// RawReadOnlyFor is the refusal of a write in read-only mode (READ-2): the
+// command's name, as typed in upper case.
+func RawReadOnlyFor(name string) string { return "read-only mode: " + name + " would change data" }
+
+// ReadOnlyBlocked is the flash for a write key pressed in read-only mode (READ-1).
+func ReadOnlyBlocked() flash.Message { return warn("read-only mode") }
+
+// ReadOnlyHelpNote is the one line the help modal shows in read-only mode (READ-1).
+const ReadOnlyHelpNote = "read-only mode: write keys are off"
 
 // RawKeysHint is the hint under a refused KEYS; pattern is the one typed.
 func RawKeysHint(pattern string) string {
