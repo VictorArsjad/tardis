@@ -146,8 +146,20 @@ var conservative = map[string]string{
 // command; before it the name is missing on the server and that is fine.
 var since = map[string]int{
 	"blmove": 602, "failover": 602, "reset": 602,
+	"quit": 700, // Redis 6.x does not list QUIT in COMMAND (it is handled before the command table); 7.0 does
 	"eval_ro": 700, "evalsha_ro": 700, "fcall": 700, "fcall_ro": 700, "function": 700, "sort_ro": 700, "lcs": 700,
 	"blmpop": 700, "bzmpop": 700, "ssubscribe": 700, "sunsubscribe": 700, "waitaof": 702,
+}
+
+// containers are the commands whose meaning is in their subcommand. Their bare
+// name carries no subcommand, so the built-in list confirms it (a bare XGROUP is
+// a write on 6.0): the one-word comparison would only log noise for them, and the
+// subcommand walk below is the real one. The dangerous check still applies to
+// the bare name: XGROUP on 6.0, flagged write as a whole, must stay confirmed.
+var containers = map[string]bool{
+	"object": true, "memory": true, "xinfo": true, "xgroup": true, "pubsub": true, "command": true, "config": true,
+	"client": true, "cluster": true, "acl": true, "slowlog": true, "latency": true, "module": true, "script": true,
+	"function": true, "debug": true,
 }
 
 // removedIn are refused commands the server dropped: STRALGO went in 7.0 (LCS replaced it).
@@ -226,7 +238,7 @@ func TestRAW8_RealServerWriteFlagsAgreeWithTheBuiltInList(t *testing.T) {
 			t.Errorf("%s has the write flag but the built-in list says %+v", name, v)
 		case info.Blocking && v.Kind != guard.Refuse:
 			t.Errorf("%s has the blocking flag but is not refused: %+v", name, v)
-		case !info.Write && v.Kind == guard.ConfirmWrite:
+		case !info.Write && v.Kind == guard.ConfirmWrite && !containers[name] && !hasSubs(fields):
 			if _, ok := conservative[name]; !ok {
 				t.Logf("%s is not a write on this server but the built-in list confirms it (add it to conservative, or to the read table)", name)
 			}
@@ -261,4 +273,13 @@ func TestRAW8_RealServerWriteFlagsAgreeWithTheBuiltInList(t *testing.T) {
 			t.Errorf("%q is in a refused table but this server (%d) has no such command: a typo, or add it to since/removedIn", name, ver)
 		}
 	}
+}
+
+// hasSubs reports a COMMAND entry that lists subcommands (Redis 7 and later).
+func hasSubs(fields []any) bool {
+	if len(fields) <= 9 {
+		return false
+	}
+	subs, _ := fields[9].([]any)
+	return len(subs) > 0
 }
