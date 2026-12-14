@@ -60,6 +60,7 @@ type Record struct {
 	status Status
 	err    string
 	fault  Fault // what the failure means for the UI (Classify)
+	denied bool  // Redis replied that it does not serve the command (Denied)
 	// Seq numbers the records of one executor 1, 2, 3, ...: it only grows and
 	// stays with the record when the ring drops the older ones, so a screen can
 	// find its selected record again.
@@ -92,6 +93,11 @@ func (r Record) Refused() bool { return r.status == StatusRefused }
 // Fault is what a failed call means for the UI: a timeout or a network error
 // (FaultNone for success and for an error Redis replied with).
 func (r Record) Fault() Fault { return r.fault }
+
+// Denied reports that Redis answered that it does not serve the command: an
+// unknown command, no permission, a disabled command (CAP-1). A refused record
+// is not: tardis never sent it.
+func (r Record) Denied() bool { return r.denied }
 
 // Err is Redis's error text, or for a refused command the reason; empty when OK.
 func (r Record) Err() string { return r.err }
@@ -181,6 +187,10 @@ type Executor interface {
 	// timeout and to notice a lost connection (NFR-15, NFR-17). It keeps the
 	// most recent few only.
 	FaultsSince(seq uint64) []Record
+	// DeniedSince is the records newer than seq that Redis answered with an
+	// unknown-command, NOPERM or disabled-command error (Record.Denied),
+	// oldest first: the capability registry reads it after every message (CAP-1).
+	DeniedSince(seq uint64) []Record
 }
 
 // recorder is shared by every implementation so they record identically.
@@ -194,6 +204,7 @@ type recorder struct {
 	hasUsr bool
 	seq    uint64
 	faults []Record         // the newest maxFaults records with a Fault
+	denied []Record         // the newest maxFaults denied records
 	now    func() time.Time // nil: time.Now; tests stamp records with their own
 }
 
@@ -205,6 +216,19 @@ func (r *recorder) FaultsSince(seq uint64) []Record {
 	for _, f := range r.faults {
 		if f.Seq > seq {
 			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// DeniedSince returns the denied records newer than seq.
+func (r *recorder) DeniedSince(seq uint64) []Record {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []Record
+	for _, d := range r.denied {
+		if d.Seq > seq {
+			out = append(out, d)
 		}
 	}
 	return out
@@ -264,6 +288,7 @@ func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) R
 	if rep.Err != nil {
 		rec.status, rec.err = StatusError, mask(rep.Err.Error(), secret)
 		rec.fault = Classify(rep.Err)
+		rec.denied = Denied(rep.Err)
 	}
 	return Result{Reply: rep, Record: r.store(rec)}
 }
@@ -309,6 +334,12 @@ func (r *recorder) store(rec Record) Record {
 		r.faults = append(r.faults, rec)
 		if len(r.faults) > maxFaults {
 			r.faults = r.faults[len(r.faults)-maxFaults:]
+		}
+	}
+	if rec.denied {
+		r.denied = append(r.denied, rec)
+		if len(r.denied) > maxFaults {
+			r.denied = r.denied[len(r.denied)-maxFaults:]
 		}
 	}
 	if len(r.recs) < HistoryCap {
