@@ -130,13 +130,55 @@ func TestVIEW2_RealServerGetReadsOnePageOfAGrowingString(t *testing.T) {
 	}
 }
 
+// conservative are the commands the built-in list confirms (or refuses) though
+// the server does not flag them `write`: the safe direction (one more
+// confirmation, never one less), kept here so a new one shows in the log. Each
+// holds on Redis 6.0, 7.4 and Valkey 7.2 and 8.
+var conservative = map[string]string{
+	"host:":    "Redis's cross-protocol guard: a command that only answers an error, not a write; unknown to the list, so confirmed",
+	"post":     "the same guard, for HTTP POST",
+	"publish":  "deliberate: it acts on every subscriber though it is not flagged write (writes.go: sideEffects)",
+	"spublish": "the same, for sharded channels",
+}
+
+// since is the first Redis version (as major*100+minor of INFO's redis_version,
+// which Valkey also reports as its compatibility version) that has a refused
+// command; before it the name is missing on the server and that is fine.
+var since = map[string]int{
+	"blmove": 602, "failover": 602, "reset": 602,
+	"eval_ro": 700, "evalsha_ro": 700, "fcall": 700, "fcall_ro": 700, "function": 700, "sort_ro": 700, "lcs": 700,
+	"blmpop": 700, "bzmpop": 700, "ssubscribe": 700, "sunsubscribe": 700, "waitaof": 702,
+}
+
+// removedIn are refused commands the server dropped: STRALGO went in 7.0 (LCS replaced it).
+var removedIn = map[string]int{"stralgo": 700}
+
+func serverVersion(t *testing.T, ex *executor.Redis) int {
+	t.Helper()
+	res := ex.Do(context.Background(), executor.Cmd{Args: []any{"INFO", "server"}, Auto: true})
+	text, _ := res.Value.(string)
+	for _, l := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "redis_version:"); ok {
+			var maj, min int
+			if _, err := fmt.Sscanf(v, "%d.%d", &maj, &min); err == nil {
+				return maj*100 + min
+			}
+		}
+	}
+	t.Fatalf("no redis_version in INFO: %q", text)
+	return 0
+}
+
 // RAW-8 against the real server: COMMAND INFO exists since Redis 2.8, so every
-// supported server answers it, and its `write` flag agrees with the built-in
-// list for the commands the list knows. A write the list would take for a read
-// fails the test (that is the dangerous drift); a read it takes for a write is
-// only logged, as it costs a confirmation, not data.
+// supported server answers it, and its flags agree with the built-in tables.
+// Only the dangerous direction fails: a command the server flags `write` (or
+// `blocking`) that the tables would let through as a read. The other direction
+// is the `conservative` list above; a name that is not on it is only logged.
+// The refused tables are checked the other way: each name exists on the server,
+// or is older/newer than it (since, removedIn).
 func TestRAW8_RealServerWriteFlagsAgreeWithTheBuiltInList(t *testing.T) {
 	_, ex := realApp(t, 0)
+	ver := serverVersion(t, ex)
 	res := ex.Do(context.Background(), executor.Cmd{Args: []any{"COMMAND", "INFO", "set", "get", "lpush", "nosuchcommand"}, Auto: true})
 	if res.Err != nil {
 		t.Fatal(res.Err)
@@ -158,21 +200,65 @@ func TestRAW8_RealServerWriteFlagsAgreeWithTheBuiltInList(t *testing.T) {
 	if len(cmds) < 100 {
 		t.Fatalf("COMMAND listed %d commands", len(cmds))
 	}
+	onServer := map[string]bool{}
+	classify := func(words ...string) guard.Verdict {
+		g := guard.Guard{Info: map[string]guard.Info{strings.ToLower(words[0]): {State: guard.InfoUnavailable}}}
+		return g.Classify(words)
+	}
+	safe := func(v guard.Verdict) bool {
+		return v.Kind == guard.ConfirmWrite || v.Kind == guard.TypeBack || v.Kind == guard.Refuse
+	}
 	for _, e := range cmds {
 		fields, _ := e.([]any)
 		if len(fields) == 0 {
 			continue
 		}
 		name := strings.ToLower(fmt.Sprint(fields[0]))
+		onServer[name] = true
 		info := guard.ParseInfo([]any{e})
-		g := guard.Guard{Info: map[string]guard.Info{name: {State: guard.InfoUnavailable}}}
-		v := g.Classify([]string{name})
-		builtinWrite := v.Kind == guard.ConfirmWrite
+		if info.State != guard.InfoOK {
+			t.Errorf("%s: COMMAND's own entry is not understood: %v", name, e)
+			continue
+		}
+		v := classify(name)
 		switch {
-		case info.State == guard.InfoOK && info.Write && !builtinWrite && v.Kind != guard.Refuse && v.Kind != guard.TypeBack:
+		case info.Write && !safe(v):
 			t.Errorf("%s has the write flag but the built-in list says %+v", name, v)
-		case info.State == guard.InfoOK && !info.Write && builtinWrite:
-			t.Logf("%s is not a write on this server but the built-in list confirms it", name)
+		case info.Blocking && v.Kind != guard.Refuse:
+			t.Errorf("%s has the blocking flag but is not refused: %+v", name, v)
+		case !info.Write && v.Kind == guard.ConfirmWrite:
+			if _, ok := conservative[name]; !ok {
+				t.Logf("%s is not a write on this server but the built-in list confirms it (add it to conservative, or to the read table)", name)
+			}
+		}
+		// Redis 7 containers: walk the subcommands the entry lists.
+		if len(fields) > 9 {
+			subs, _ := fields[9].([]any)
+			for _, k := range subs {
+				kf, _ := k.([]any)
+				if len(kf) == 0 {
+					continue
+				}
+				_, sub, _ := strings.Cut(strings.ToLower(fmt.Sprint(kf[0])), "|")
+				ki := guard.ParseInfo([]any{k})
+				kv := classify(name, sub)
+				switch {
+				case ki.State != guard.InfoOK:
+					t.Errorf("%s %s: entry not understood: %v", name, sub, k)
+				case ki.Write && !safe(kv):
+					t.Errorf("%s %s has the write flag but the built-in list says %+v", name, sub, kv)
+				case !ki.Write && kv.Kind == guard.ConfirmWrite:
+					t.Logf("%s %s is not a write on this server but the built-in list confirms it", name, sub)
+				}
+			}
+		}
+	}
+	for _, name := range guard.RefusedNames() {
+		switch {
+		case onServer[name]:
+		case since[name] > ver, removedIn[name] != 0 && ver >= removedIn[name]:
+		default:
+			t.Errorf("%q is in a refused table but this server (%d) has no such command: a typo, or add it to since/removedIn", name, ver)
 		}
 	}
 }

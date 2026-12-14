@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/VictorArsjad/tardis/internal/msg"
@@ -140,4 +141,18 @@ func (g Guard) refused(name string, args []string) (Verdict, bool) {
 		return refuse(msg.RawAdmin), true
 	}
 	return Verdict{}, false
+}
+
+// RefusedNames are the lower-case names of the commands refused whatever their
+// arguments (KEYS and the admin, script, heavy, blocking and connection-state
+// tables), for a test that checks each exists on the servers tardis supports.
+func RefusedNames() []string {
+	var out []string
+	for _, t := range []map[string]bool{admin, scripts, heavy, blocking, connState, set("KEYS")} {
+		for n := range t {
+			out = append(out, strings.ToLower(n))
+		}
+	}
+	sort.Strings(out)
+	return out
 }
