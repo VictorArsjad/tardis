@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/VictorArsjad/tardis/internal/caps"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 )
 
@@ -426,5 +427,35 @@ func TestCAP4_BlockedFindsTheKeyOfAnUnavailableRow(t *testing.T) {
 	}
 	if _, _, ok := keymap.Blocked(keymap.KeysList, keymap.Ctx{}, "d"); ok {
 		t.Error("nothing is blocked when nothing is refused")
+	}
+}
+
+// `t` sends EXPIRE, or PERSIST for an empty answer: it needs both.
+func TestCAP1_SetTTLNeedsExpireAndPersist(t *testing.T) {
+	for _, f := range []caps.Feature{caps.Expire, caps.Persist} {
+		c := keymap.Ctx{Caps: map[string]string{string(f): "refused"}}
+		if rowFor(t, keymap.KeysList, c, "set TTL").Unavailable == "" {
+			t.Errorf("t is available with %s refused", f)
+		}
+	}
+}
+
+// S5: every capability a binding names is a feature the registry knows, so a
+// typo cannot make a row permanently available.
+func TestCAP1_EveryBindingCapIsAKnownFeature(t *testing.T) {
+	known := map[caps.Feature]bool{}
+	for _, f := range caps.All() {
+		known[f] = true
+	}
+	for _, v := range []keymap.View{keymap.KeysList, keymap.ValuePane, keymap.Log, keymap.Confirm, keymap.Editor, keymap.RawPane, keymap.Chooser} {
+		for _, typ := range []string{"", "string", "hash", "list", "set", "zset", "stream"} {
+			for _, r := range keymap.For(v, keymap.Ctx{ValueType: typ, Filter: true}) {
+				for _, f := range append(append([]caps.Feature{r.Cap}, r.Need...), r.OneOf...) {
+					if f != "" && !known[f] {
+						t.Errorf("%v %q: unknown capability %q", v, r.Label, f)
+					}
+				}
+			}
+		}
 	}
 }

@@ -342,3 +342,20 @@ func TestVIEW7_TheConnectionSpeaksRESP2(t *testing.T) {
 		t.Errorf("Protocol = %d, want 2", opts.Protocol)
 	}
 }
+
+// CAP-1, N5: INFO refused with NOPERM (an ACL, not an unknown command) at
+// connect still connects, and the refusal is in the trace for the registry.
+func TestCAP1_NopermInfoStillConnects(t *testing.T) {
+	n := &node{errs: map[string]string{"INFO": "NOPERM this user has no permissions to run the 'info' command"}}
+	cfg := cfgFor(t, serveNode(t, n))
+	cfg.DB = 3
+	ex, err := connection.Dial(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("a user without INFO must connect: %v", err)
+	}
+	defer ex.Close()
+	got := ex.DeniedSince(0)
+	if len(got) != 1 || got[0].Display() != "INFO cluster" {
+		t.Errorf("denied records = %v", got)
+	}
+}

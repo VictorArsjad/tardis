@@ -10,6 +10,8 @@ package keymap
 import (
 	"slices"
 	"strings"
+
+	"github.com/VictorArsjad/tardis/internal/caps"
 )
 
 // View is a screen the user can be in; each has its own table.
@@ -156,9 +158,9 @@ type Binding struct {
 	// Need lists further capabilities the key needs as well (every one is
 	// required), OneOf alternatives of which one is enough (`a` creates a key
 	// of any type: it is unavailable only when every type's command is).
-	Cap   string
-	Need  []string
-	OneOf []string
+	Cap   caps.Feature
+	Need  []caps.Feature
+	OneOf []caps.Feature
 	When  func(Ctx) bool // nil: always valid in its view
 }
 
@@ -225,17 +227,17 @@ var keysList = []Binding{
 	{Key: "Esc", Label: "clear the filter", Redis: "SCAN 0 COUNT 200", Hint: "clear filter", Keys: []string{"esc"}, Action: ClearFilter, When: filterActive},
 	{Key: "m", Label: "load more", Redis: "SCAN <cursor> …", Keys: []string{"m"}, Action: LoadMore},
 	{Key: "ctrl-r", Label: "refresh", Redis: "SCAN 0 …", Keys: []string{"ctrl+r"}, Action: Refresh},
-	{Key: "a", Label: "add key", Redis: "SET NX, HSET, RPUSH, SADD, ZADD", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddKey, Write: true, OneOf: []string{"set", "hset", "rpush", "sadd", "zadd"}},
-	{Key: "d", Label: "delete key", Redis: "UNLINK key", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: Delete, Write: true, Cap: "unlink"},
+	{Key: "a", Label: "add key", Redis: "SET NX, HSET, RPUSH, SADD, ZADD", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddKey, Write: true, OneOf: []caps.Feature{caps.Set, caps.HSet, caps.RPush, caps.SAdd, caps.ZAdd}},
+	{Key: "d", Label: "delete key", Redis: "UNLINK key", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: Delete, Write: true, Cap: caps.Unlink},
 	keyTTL, keyPersist, keyRename, keyCopy,
 }
 
 // The key actions shared by the keys list and the value pane: they act on the
 // selected key and on the open one.
 var (
-	keyTTL     = Binding{Key: "t", Label: "set TTL", Redis: "EXPIRE key n / PERSIST key", Hint: "ttl", HintLow: true, Keys: []string{"t"}, Action: SetTTL, Write: true, Cap: "expire"}
-	keyPersist = Binding{Key: "p", Label: "remove the TTL", Redis: "PERSIST key", Hint: "persist", HintLow: true, Keys: []string{"p"}, Action: Persist, Write: true, Cap: "persist"}
-	keyRename  = Binding{Key: "r", Label: "rename key", Redis: "RENAMENX old new / RENAME", Hint: "rename", HintLow: true, Keys: []string{"r"}, Action: Rename, Write: true, Cap: "renamenx"}
+	keyTTL     = Binding{Key: "t", Label: "set TTL", Redis: "EXPIRE key n / PERSIST key", Hint: "ttl", HintLow: true, Keys: []string{"t"}, Action: SetTTL, Write: true, Cap: caps.Expire, Need: []caps.Feature{caps.Persist}}
+	keyPersist = Binding{Key: "p", Label: "remove the TTL", Redis: "PERSIST key", Hint: "persist", HintLow: true, Keys: []string{"p"}, Action: Persist, Write: true, Cap: caps.Persist}
+	keyRename  = Binding{Key: "r", Label: "rename key", Redis: "RENAMENX old new / RENAME", Hint: "rename", HintLow: true, Keys: []string{"r"}, Action: Rename, Write: true, Cap: caps.RenameNX}
 	keyCopy    = Binding{Key: "y", Label: "copy the key name", Redis: "none", Hint: "copy", HintLow: true, Keys: []string{"y"}, Action: CopyKey}
 )
 
@@ -248,19 +250,19 @@ var valuePane = []Binding{
 	{Key: "f", Label: "cycle format (text, json, hex)", Redis: "none", Hint: "format", Keys: []string{"f"}, Action: CycleFormat},
 	{Key: "m", Label: "load more", Redis: "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000 / LRANGE|ZRANGE key <start> <end> / XRANGE|XREVRANGE key <id> + COUNT 100", Hint: "more", Keys: []string{"m"}, Action: ValueMore},
 	{Key: "o", Label: "toggle order (oldest / newest first)", Redis: "XRANGE key - + COUNT 100 / XREVRANGE key + - COUNT 100", Hint: "order", Keys: []string{"o"}, Action: ToggleOrder, When: onStream},
-	elem("string", "e", EditValue, "edit value", "SET key value KEEPTTL", "set"),
-	elem("hash", "e", EditValue, "edit value", "HSET key field value", "hset"),
-	elem("list", "e", EditValue, "edit item", "LSET key index value", "lset"),
-	elem("set", "e", EditValue, "edit member", "SREM key old + SADD key new (MULTI)", "srem", "sadd"),
-	elem("zset", "e", EditValue, "edit score", "ZADD key XX score member", "zadd"),
-	elem("hash", "a", AddElem, "add field", "HSET key field value", "hset"),
-	elem("list", "a", AddElem, "add item", "RPUSH key value", "rpush"),
-	elem("set", "a", AddElem, "add member", "SADD key member", "sadd"),
-	elem("zset", "a", AddElem, "add member", "ZADD key score member", "zadd"),
-	elem("hash", "d", DeleteElem, "delete field", "HDEL key field", "hdel"),
-	elem("list", "d", DeleteElem, "delete item", "LSET key index tombstone, LREM key 1 tombstone", "lset", "lrem"),
-	elem("set", "d", DeleteElem, "delete member", "SREM key member", "srem"),
-	elem("zset", "d", DeleteElem, "delete member", "ZREM key member", "zrem"),
+	elem("string", "e", EditValue, "edit value", "SET key value KEEPTTL", caps.Set),
+	elem("hash", "e", EditValue, "edit value", "HSET key field value", caps.HSet),
+	elem("list", "e", EditValue, "edit item", "LSET key index value", caps.LSet),
+	elem("set", "e", EditValue, "edit member", "SREM key old + SADD key new (MULTI)", caps.SRem, caps.SAdd),
+	elem("zset", "e", EditValue, "edit score", "ZADD key XX score member", caps.ZAdd),
+	elem("hash", "a", AddElem, "add field", "HSET key field value", caps.HSet),
+	elem("list", "a", AddElem, "add item", "RPUSH key value", caps.RPush),
+	elem("set", "a", AddElem, "add member", "SADD key member", caps.SAdd),
+	elem("zset", "a", AddElem, "add member", "ZADD key score member", caps.ZAdd),
+	elem("hash", "d", DeleteElem, "delete field", "HDEL key field", caps.HDel),
+	elem("list", "d", DeleteElem, "delete item", "LSET key index tombstone, LREM key 1 tombstone", caps.LSet, caps.LRem),
+	elem("set", "d", DeleteElem, "delete member", "SREM key member", caps.SRem),
+	elem("zset", "d", DeleteElem, "delete member", "ZREM key member", caps.ZRem),
 	keyTTL, keyPersist, keyRename, keyCopy,
 	{Key: "Esc", Label: "back to the keys list", Redis: "none", Hint: "back", Keys: []string{"esc"}, Action: Back},
 }
@@ -269,11 +271,11 @@ var valuePane = []Binding{
 // has its own, so the help says what the key does there ("edit score" on a
 // sorted set). The hint is the action's, the same for every type.
 //
-// caps are the capabilities its command(s) need: the first is the binding's
+// feats are the capabilities its command(s) need: the first is the binding's
 // Cap, the rest its Need (a set's `e` sends SREM and SADD, both required).
-func elem(typ, key string, a Action, label, redis string, caps ...string) Binding {
+func elem(typ, key string, a Action, label, redis string, feats ...caps.Feature) Binding {
 	hint := map[Action]string{EditValue: "edit", AddElem: "add", DeleteElem: "delete"}[a]
-	return Binding{Key: key, Label: label, Redis: redis, Hint: hint, HintLow: true, Keys: []string{key}, Action: a, Write: true, When: onType(typ, a), Cap: caps[0], Need: caps[1:]}
+	return Binding{Key: key, Label: label, Redis: redis, Hint: hint, HintLow: true, Keys: []string{key}, Action: a, Write: true, When: onType(typ, a), Cap: feats[0], Need: feats[1:]}
 }
 
 // global entries are valid in every view and come after the view's own.
@@ -327,17 +329,17 @@ func (b Binding) state(c Ctx) (shown bool, unavailable string) {
 // capability it refused, or, when it has alternatives, of the first one if all
 // are refused. Empty when the binding works.
 func (b Binding) missing(c Ctx) string {
-	if why := c.Caps[b.Cap]; why != "" {
+	if why := c.Caps[string(b.Cap)]; why != "" {
 		return why
 	}
 	for _, n := range b.Need {
-		if why := c.Caps[n]; why != "" {
+		if why := c.Caps[string(n)]; why != "" {
 			return why
 		}
 	}
 	first := ""
 	for _, o := range b.OneOf {
-		why := c.Caps[o]
+		why := c.Caps[string(o)]
 		if why == "" {
 			return ""
 		}

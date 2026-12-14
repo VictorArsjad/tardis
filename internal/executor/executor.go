@@ -34,6 +34,10 @@ type Cmd struct {
 	// database name (or "all") back (RAW-5). It is the one thing the NFR-10
 	// check exempts, and only for those two commands.
 	Confirmed bool
+	// Raw marks a command the user typed at the `:` prompt. A refusal of it
+	// says nothing about what tardis itself needs, so it is never recorded as
+	// denied (Record.Denied): `:SCAN 0` refused must not end the session.
+	Raw bool
 }
 
 // Reply is what Redis answered (or what a Fake is scripted to answer).
@@ -203,8 +207,12 @@ type recorder struct {
 	user   Record // newest non-Auto record
 	hasUsr bool
 	seq    uint64
-	faults []Record         // the newest maxFaults records with a Fault
-	denied []Record         // the newest maxFaults denied records
+	faults []Record // the newest maxFaults records with a Fault
+	// denied is the newest maxFaults denied records. The app reads it after
+	// every message, so it holds what happened since the last one; a single
+	// pipeline of more denied replies than that (a page of TYPEs) keeps its last
+	// 64, which still name the feature, and that is all the registry needs.
+	denied []Record
 	now    func() time.Time // nil: time.Now; tests stamp records with their own
 }
 
@@ -288,7 +296,7 @@ func (r *recorder) recordIn(pipe int, c Cmd, rep Reply, latency time.Duration) R
 	if rep.Err != nil {
 		rec.status, rec.err = StatusError, mask(rep.Err.Error(), secret)
 		rec.fault = Classify(rep.Err)
-		rec.denied = Denied(rep.Err)
+		rec.denied = !c.Raw && Denied(rep.Err)
 	}
 	return Result{Reply: rep, Record: r.store(rec)}
 }

@@ -52,6 +52,12 @@ const (
 	ZRem        Feature = "zrem"         // zset: d
 )
 
+// All is every feature, for tests that check a name is one.
+func All() []Feature {
+	return []Feature{Info, DBSize, Scan, Type, TTL, Exists, Size, CommandDocs, CommandInfo, Unlink, Expire, Persist,
+		RenameNX, Rename, Set, HSet, HDel, LSet, LRem, RPush, SAdd, SRem, ZAdd, ZRem}
+}
+
 // commands maps a command name (upper case) to the feature it serves. COMMAND
 // is by subcommand, see FeatureOf.
 var commands = map[string]Feature{
@@ -109,6 +115,7 @@ type Event struct {
 	Feature Feature
 	Command string // the command whose reply said so, for the flash
 	Reason  string // the server's error text, shortened
+	Seq     uint64 // the record that caused it: only its own failure is covered by the flash
 }
 
 // Registry holds which features are unavailable. It is safe for concurrent
@@ -139,7 +146,7 @@ func (r *Registry) Observe(rec executor.Record) (ev Event, first bool) {
 	}
 	reason := Shorten(rec.Err())
 	r.down[f] = reason
-	return Event{Feature: f, Command: name, Reason: reason}, true
+	return Event{Feature: f, Command: name, Reason: reason, Seq: rec.Seq}, true
 }
 
 // Available reports that f has not been refused in this session.

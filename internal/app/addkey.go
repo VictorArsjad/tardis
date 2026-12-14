@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"fmt"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/caps"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/msg"
@@ -101,11 +103,27 @@ func (c chooserContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 		c.sel = max(c.sel-1, 0)
 		return m.keepOverlay(c), nil
 	case keymap.ChooseOK:
-		return m.closeOverlay().firstElement(c.name, newKeyTypes[c.sel])
+		nt := newKeyTypes[c.sel]
+		if cmd, why := m.refusedType(nt); why != "" { // its command is refused here: say why, stay in the chooser (CAP-4)
+			m2, fl := m.Show(msg.KeyUnavailable("a", cmd, why))
+			return m2, fl
+		}
+		return m.closeOverlay().firstElement(c.name, nt)
 	case keymap.ChooseCancel:
 		return m.closeOverlay(), nil
 	}
 	return m, nil
+}
+
+// refusedType is the command that creates nt and why the server refuses it;
+// why is empty when it works.
+func (m Model) refusedType(nt newKeyType) (cmd, why string) {
+	name := fmt.Sprint(nt.cmd("", "", nil).Args[0])
+	f, _, ok := caps.FeatureOf([]string{name})
+	if !ok {
+		return name, ""
+	}
+	return name, m.cap.reg.Reason(f)
 }
 
 // firstElement opens the input for the first element of the new key: the

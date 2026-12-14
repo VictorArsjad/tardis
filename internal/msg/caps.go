@@ -20,7 +20,7 @@ var effects = map[string]string{
 	"size":     "sizes show ?",
 	"unlink":   "d hidden",
 	"expire":   "t hidden",
-	"persist":  "p hidden",
+	"persist":  "p and t hidden",
 	"renamenx": "r hidden",
 	"rename":   "renaming over a taken name off",
 	"set":      "string edit and add hidden",

@@ -65,6 +65,14 @@ func openString(ctx context.Context, exec executor.Executor, key string) (Window
 	if len(data) == 0 && size > 0 {
 		return nil, ErrGone // it expired or was deleted after STRLEN, or shrank to nothing
 	}
+	if len(data) == 0 && size == SizeUnknown { // CAP-6: no STRLEN to compare with, so ask whether the key is still there
+		switch gone, err := isGone(ctx, exec, key); {
+		case err != nil && !executor.Denied(err):
+			return nil, err
+		case err == nil && gone:
+			return nil, ErrGone
+		}
+	}
 	return stringWindow{size: size, data: data}, nil
 }
 

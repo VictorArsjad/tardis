@@ -117,6 +117,8 @@ func lookupExact(ctx context.Context, ex executor.Executor, reg *caps.Registry, 
 	}
 	it := describe(ctx, ex, reg, []string{name})[0]
 	switch {
+	case it.typeFailed: // TYPE was refused by the server: the type is unknown, which is not "missing"; the SCAN still lists the key
+		return exactResult{}, nil
 	case it.typ == "" || it.typ == "none":
 		return exactResult{kind: exactMissing, it: item{name: name}}, nil
 	case f.typ != "" && it.typ != f.typ:
@@ -167,11 +169,13 @@ func describe(ctx context.Context, ex executor.Executor, reg *caps.Registry, nam
 	items := make([]item, len(names))
 	next := 0
 	for i, n := range names {
-		it := item{name: n}
+		it := item{name: n, typeFailed: !typed}
 		if typed {
 			if r := res[next]; r.Err == nil {
 				it.typ = fmt.Sprint(r.Value)
 				it.unsupported = !supported[it.typ]
+			} else if r.Record.Denied() {
+				it.typeFailed = true
 			}
 			next++
 		}

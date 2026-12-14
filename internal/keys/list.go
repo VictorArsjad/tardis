@@ -46,6 +46,7 @@ type item struct {
 	ttl         int64
 	ttlKnown    bool
 	unsupported bool
+	typeFailed  bool // the server refused TYPE: typ is unknown, not missing
 }
 
 // scan is the state of one SCAN walk. restart starts a new walk and keeps the

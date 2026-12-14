@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/caps"
+	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/msg"
 )
@@ -20,6 +21,9 @@ type capState struct {
 	// scan is why SCAN was refused (CAP-5): the model shows the error screen
 	// instead of the UI, and Failure reports it for the exit code.
 	scan string
+	// cause is the Seq of the record that made each feature unavailable: its
+	// failure is the one the capability flash already says (covered).
+	cause map[uint64]struct{}
 }
 
 // syncCaps turns the executor's new denied records into UI state: each feature
@@ -39,6 +43,10 @@ func (m Model) syncCaps() (Model, tea.Cmd) {
 		if !first {
 			continue
 		}
+		if m.cap.cause == nil {
+			m.cap.cause = map[uint64]struct{}{}
+		}
+		m.cap.cause[ev.Seq] = struct{}{}
 		if ev.Feature == caps.Scan {
 			m.cap.scan = ev.Reason
 			m.keys.Stop()
@@ -54,18 +62,24 @@ func (m Model) syncCaps() (Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-// covered reports that the capability flash already says why a command of
-// this feature failed: the write's own failure flash is left out then, so the
-// refusal is flashed once (CAP-2).
-func (m Model) covered(rec interface {
-	Denied() bool
-	Full() string
-}) bool {
+// covered reports that the capability flash already says why rec failed, so
+// the write's own failure flash is left out and the refusal is flashed once
+// (CAP-2). Only the record that CAUSED the refusal is covered: a later refused
+// write of the same feature (a dialog opened before the refusal was known)
+// keeps its own flash. The write's reply is handled before syncCaps sees the
+// record, so a still-available feature means rec is about to be the cause.
+func (m Model) covered(rec executor.Record) bool {
 	if !rec.Denied() {
 		return false
 	}
 	f, _, ok := caps.FeatureOf(strings.Fields(rec.Full()))
-	return ok && !msg.Quiet(string(f))
+	if !ok || msg.Quiet(string(f)) {
+		return false
+	}
+	if _, cause := m.cap.cause[rec.Seq]; cause {
+		return true
+	}
+	return m.cap.reg.Available(f)
 }
 
 // Failure is why tardis cannot go on, nil while it can: main reads it from the
@@ -88,7 +102,7 @@ func (m Model) blockedKey(key string) (Model, tea.Cmd, bool) {
 	if !ok {
 		return m, nil, false
 	}
-	cmd := strings.ToUpper(b.Cap)
+	cmd := strings.ToUpper(string(b.Cap))
 	if cmd == "" { // a key that works on several types: the commands it sends
 		cmd = b.Redis
 	}

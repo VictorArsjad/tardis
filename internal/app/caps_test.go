@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -445,5 +446,98 @@ func TestCAP1_TypeDeniedShowsQuestionMarksAndIsNotResent(t *testing.T) {
 	}
 	if all, _ := flashesOver(t, m, c); strings.Count(all, "TYPE not available on this instance; key types show ?") != 1 {
 		t.Errorf("flashes:\n%s", all)
+	}
+}
+
+// S1: only the record that CAUSED the first refusal is covered by its capability
+// flash. A later refused write of the same feature (a dialog opened before the
+// refusal was known) says so itself, so it is never silent.
+func TestCAP2_ASecondRefusedWriteIsNotSilent(t *testing.T) {
+	m, f, c := startKeysClock(t, writeDB())
+	denied(f, "UNLINK", nopermUnlink)
+	m = wide(t, m)
+	m = press(t, m, "d") // the dialog opens while UNLINK is still thought to work
+	f.Do(context.Background(), executor.Cmd{Args: []any{"UNLINK", "elsewhere"}, Auto: true})
+	m = resizeTo(t, m, 201, 30) // any message: the registry learns of the refusal
+	m = press(t, m, "y")
+	all, _ := flashesOver(t, m, c)
+	if n := strings.Count(all, "NOPERM: UNLINK not allowed for this user; d hidden"); n != 1 {
+		t.Errorf("the capability flash was shown %d times:\n%s", n, all)
+	}
+	if !strings.Contains(all, "✗ NOPERM this user has no permissions to run the 'unlink' command") {
+		t.Errorf("the refused write is silent:\n%s", all)
+	}
+}
+
+// S1: the add-key chooser says why a type cannot be created once its command
+// is refused, instead of walking the user to a dialog that fails.
+func TestCAP4_ChoosingATypeWhoseCommandIsRefusedSaysWhy(t *testing.T) {
+	m, f, c := startKeysClock(t, writeDB())
+	denied(f, "HSET", "ERR unknown command 'HSET'")
+	m = wide(t, m)
+	f.Do(context.Background(), executor.Cmd{Args: []any{"HSET", "x", "f", "v"}, Auto: true})
+	m = resizeTo(t, m, 201, 30)
+	m = press(t, m, "a", "n", "e", "w", "enter", "j", "enter") // name, then the second type: hash
+	if dialogLines(m) != nil || strings.Contains(screen(m), "hash field") {
+		t.Fatalf("the wizard went on to a refused type:\n%s", screen(m))
+	}
+	all, _ := flashesOver(t, m, c)
+	if !strings.Contains(all, "a: HSET unavailable here: ERR unknown command 'HSET'") {
+		t.Errorf("no reason shown:\n%s", all)
+	}
+}
+
+// S2: with the size unknown, an empty window must still ask whether the key is
+// gone (EXISTS); it vanished between TYPE and GETRANGE.
+func TestCAP6_UnknownSizeAndAnEmptyReadChecksThatTheKeyIsGone(t *testing.T) {
+	m, f, c := startKeysClock(t, stringDB("hello"))
+	denied(f, "STRLEN", "ERR unknown command 'STRLEN'")
+	f.ScriptFunc("GETRANGE", func(args []any) executor.Reply { return executor.Reply{Value: ""} })
+	f.Script("EXISTS", executor.Reply{Value: int64(0)}, 0)
+	m = wide(t, m)
+	m = press(t, m, "enter")
+	all, m := flashesOver(t, m, c)
+	if !strings.Contains(all, "key k no longer exists") {
+		t.Errorf("a vanished key opened as an empty string:\n%s\n%s", all, screen(m))
+	}
+}
+
+// S3: a TYPE the server refuses is an unknown type, never "the key does not exist".
+func TestCAP1_ExactFilterWithTypeRefusedDoesNotClaimTheKeyIsMissing(t *testing.T) {
+	m, f, c := startKeysClock(t, filterDB())
+	denied(f, "TYPE", "ERR unknown command 'TYPE'")
+	m = wide(t, m)
+	m = press(t, m, "/", "u", "s", "e", "r", "enter")
+	all, _ := flashesOver(t, m, c)
+	if strings.Contains(all, "does not exist") {
+		t.Errorf("a refused TYPE was read as a missing key:\n%s", all)
+	}
+	if rowWith(screen(m), "user:1") == "" {
+		t.Errorf("the filter still lists the keys:\n%s", screen(m))
+	}
+}
+
+// N4: a refusal of a command the user typed at the `:` prompt says nothing
+// about what tardis needs: `:SCAN 0` refused must not end the session, and a
+// refused `:STRLEN` must not turn the sizes off. (Raw writes are the guard's
+// business, ticket 19; the rule is the same for them: Cmd.Raw is never denied.)
+func TestCAP1_ARefusedRawCommandDoesNotMarkFeatures(t *testing.T) {
+	m, f, c := startKeysClock(t, stringDB("hello"))
+	denied(f, "SCAN", "NOPERM this user has no permissions to run the 'scan' command")
+	denied(f, "STRLEN", "ERR unknown command 'STRLEN'")
+	m = wide(t, m)
+	m = rawRun(t, m, "SCAN 0")
+	m = rawRun(t, m, "STRLEN k")
+	m = press(t, m, "esc")
+	if strings.Contains(screen(m), "Press any key") {
+		t.Fatalf("a refused raw SCAN ended the session:\n%s", screen(m))
+	}
+	if all, _ := flashesOver(t, m, c); strings.Contains(all, "not allowed") || strings.Contains(all, "not available") {
+		t.Errorf("a raw refusal flashed a capability:\n%s", all)
+	}
+	f.Script("STRLEN", executor.Reply{Value: int64(5)}, 0)
+	m = press(t, m, "enter")
+	if top, _ := borders(m); !strings.Contains(top, "STRLEN 5") {
+		t.Errorf("the size is off after a raw refusal: %q", top)
 	}
 }
