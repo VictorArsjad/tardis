@@ -36,7 +36,6 @@ func flat(m tea.Model) string {
 	return strings.Join(strings.Fields(strings.NewReplacer("│", " ", "┌", " ", "┐", " ", "└", " ", "┘", " ").Replace(screen(m))), " ")
 }
 
-
 func guardSentAfter(f *executor.Fake, n int) []string {
 	var out []string
 	for _, r := range f.Records()[n:] {
