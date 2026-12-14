@@ -1,7 +1,8 @@
 # Release builds (PRD A2, NFR-1, NFR-2, NFR-6): one static binary per OS/arch,
 # CGO_ENABLED=0, no UPX, stripped (-s -w) and trimpath, version injected into
-# internal/version.Version. A v* tag push runs .github/workflows/release.yml,
-# which calls `goreleaser release` and also publishes the container image.
+# internal/version.Version. Once docs/followup/release.yml is installed as
+# .github/workflows/release.yml, a v* tag push will run it: it calls
+# `goreleaser release` and also publishes the container image.
 version: 2
 
 project_name: tardis

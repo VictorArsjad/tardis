@@ -8,26 +8,31 @@ Supported servers: Redis 6.0+ and Valkey 7.2+, standalone instances only (manage
 
 ### Release binaries
 
-Each release publishes `tar.gz` archives for linux and darwin on amd64 and arm64, plus a `checksums.txt` (SHA-256) covering them:
+Each release will publish `tar.gz` archives for linux and darwin on amd64 and arm64, plus a `checksums.txt` (SHA-256) covering them, once docs/followup/release.yml is installed as .github/workflows/release.yml:
 
 ```sh
+sha256sum -c checksums.txt   # macOS: shasum -a 256 -c checksums.txt
 tar -xzf tardis_<version>_linux_amd64.tar.gz
 ./tardis --version
-# or verify the download first:
-sha256sum -c checksums.txt   # macOS: shasum -a 256 -c checksums.txt
 ```
 
 The archive contains the `tardis` binary and this README. There are no runtime dependencies: the binary is static (`CGO_ENABLED=0`) and about 10 MB.
 
 ### Container image
 
-A multi-arch image is published to `ghcr.io/victorarsjad/tardis` (distroless, no shell):
+A multi-arch image will be published to `ghcr.io/victorarsjad/tardis` (distroless, no shell) once docs/followup/release.yml is installed as .github/workflows/release.yml. Run it against a Redis reachable *from the container*: `127.0.0.1` inside a container is the container's own loopback, not your host's, so on Linux use `--network host` to reach a Redis listening on the host:
 
 ```sh
-docker run --rm -it ghcr.io/victorarsjad/tardis:<tag> -h 127.0.0.1 -p 6379
+docker run --rm -it --network host ghcr.io/victorarsjad/tardis:<tag> -h 127.0.0.1 -p 6379
 ```
 
-Inside Kubernetes, run tardis as an ephemeral debug container in the Redis pod itself. It shares the pod's network namespace, so Redis is reachable on `127.0.0.1`; `--arguments-only` passes the flags after `--` to tardis's entrypoint:
+Or join the Docker network your Redis runs on (for example a Compose network) and use its hostname:
+
+```sh
+docker run --rm -it --network <compose-network> ghcr.io/victorarsjad/tardis:<tag> -h <redis-hostname> -p 6379
+```
+
+Inside Kubernetes, the `kubectl debug` recipe below is the in-cluster path: run tardis as an ephemeral debug container in the Redis pod itself. It shares the pod's network namespace, so there Redis really is reachable on `127.0.0.1`; `--arguments-only` passes the flags after `--` to tardis's entrypoint:
 
 ```sh
 kubectl debug -it pod/<redis-pod> \
@@ -65,7 +70,7 @@ Flags are redis-cli compatible:
 | `--insecure` | Skip server certificate verification |
 | `--readonly` | Start in read-only mode |
 | `--minimal` | Start in minimal mode |
-| `--version` | Print the logo and version, then exit |
+| `--version` | Print the logo and version, then exit (plain `tardis v<version>` on ASCII-only terminals) |
 | `--help` | Print usage, then exit |
 
 You can also pass a URL positionally, or set one in the environment:
@@ -113,7 +118,7 @@ Start with `--readonly` on any instance you must not change (production above al
 tardis --readonly -h prod-redis.example.com
 ```
 
-The header shows a padlock, every write shortcut (`d e a t p r`) is hidden and does nothing, and raw commands that change data are refused. There is deliberately no key to toggle it off at runtime, so a stray keypress cannot leave read-only mode by accident. Note that connecting to a replica in normal mode can still surface `READONLY` errors from the server itself; tardis shows those as flashes.
+The header shows a padlock, every write shortcut (`d e a t p r`) is hidden and flashes "read-only mode" when pressed, and raw commands that change data are refused. There is deliberately no key to toggle it off at runtime, so a stray keypress cannot leave read-only mode by accident. Note that connecting to a replica in normal mode can still surface `READONLY` errors from the server itself; tardis shows those as flashes.
 
 ## Minimal mode
 
@@ -129,18 +134,18 @@ Minimal (zen) mode shows only where you are, the data, and anything unusual or w
 
 ## Shortcuts
 
-Keys are fixed in v1 (not remappable) and consistent across views. This table is generated from the same key definitions as the in-app `?` help, so the two cannot disagree; `?` also lists keys that are unavailable on the connected instance (capability degradation).
+Keys are fixed in v1 (not remappable) and consistent across views. This table is copied from internal/keymap; the in-app `?` help is generated from keymap at runtime. `?` also lists keys that are unavailable on the connected instance (capability degradation).
 
 | Key | Where | Action | Redis command(s) sent |
 |---|---|---|---|
-| `j` / `k`, ↓ / ↑ | all lists | Move selection / scroll | none |
-| `g` / `G` | all lists | Jump to top / bottom | none |
+| `j` / `k`, ↓ / ↑ | keys list, value view | Move selection / scroll | none |
+| `g` / `G` | keys list, value view | Jump to top / bottom | none |
 | `Enter` | keys list | Open key | `TYPE, TTL, STRLEN, GETRANGE` (size + read command per type) |
 | `Esc` | keys list (filter active) | Clear the filter | `SCAN 0 COUNT 200` |
 | `Esc` | value view | Back to the keys list | none |
 | `/` | keys list | Filter keys | `SCAN 0 MATCH <pattern> COUNT 200` |
 | `m` | keys list | Load more | `SCAN <cursor> …` |
-| `ctrl-r` | any | Refresh (restart SCAN / re-read value) | `SCAN 0 …` / the read command |
+| `ctrl-r` | keys list | Refresh (restart SCAN) | `SCAN 0 …` |
 | `a` | keys list | Add key | `SET NX, HSET, RPUSH, SADD, ZADD` |
 | `d` | keys list | Delete key | `UNLINK key` |
 | `d` | value view | Delete element | `HDEL` / `LSET`+`LREM` (list) / `SREM` / `ZREM` |
@@ -153,12 +158,14 @@ Keys are fixed in v1 (not remappable) and consistent across views. This table is
 | `f` | value view | Cycle format: text → JSON → hex | none |
 | `o` | value view (streams) | Toggle order: oldest / newest first | `XRANGE` / `XREVRANGE` |
 | `m` | value view | Load more (next range) | `GETRANGE` / `HSCAN` / `SSCAN` / `LRANGE` / `ZRANGE` / `XRANGE` / `XREVRANGE` |
-| `:` | any | Raw command prompt | the typed command |
-| `:db <n>` | any | Switch database | `SELECT n` |
-| `L` | any | Open command log | none |
+| `:` | keys list, value view, raw pane | Raw command prompt (in the raw pane: the next command) | the typed command |
+| `:db <n>` | keys list, value view | Switch database | `SELECT n` |
+| `L` | keys list, value view | Open command log | none |
+| `L` | command log | Close the log | none |
 | `z` | keys list, value view | Toggle minimal mode | none |
-| `?` | any | Help | none |
-| `:q`, `ctrl-c` | any | Quit | none |
+| `?` | keys list, value view | Help | none |
+| `:q` | keys list, value view | Quit | none |
+| `ctrl-c` | everywhere | Quit | none |
 
 Inside dialogs and overlays the keys are:
 
@@ -166,15 +173,22 @@ Inside dialogs and overlays the keys are:
 |---|---|---|
 | `y` | confirm dialog | Send the command shown |
 | `n` / `Esc` / `Enter` | confirm dialog | Cancel (default is No) |
+| `n` / `Esc` / `Enter` | confirm dialog opened from the editor | Returns to the editor (without saving) |
+| `Enter` | type-back dialog (FLUSHDB/FLUSHALL) | Confirms only if the typed text matches |
+| `Esc` | type-back dialog (FLUSHDB/FLUSHALL) | Cancel |
+| `y` / `Enter` | large-value dialog | Open the value in the paged view |
+| `n` / `Esc` | large-value dialog | Cancel |
 | `ctrl-s` | editor | Save: open the confirm dialog |
 | `Esc` | editor | Cancel editing |
-| `j` / `k`, `g` / `G` | command log, type chooser | Move selection |
+| `Esc` / `?` | help | Close help |
+| `j` / `k`, ↓ / ↑ | command log, type chooser, raw pane | Move selection / scroll |
+| `g` / `G` | command log, raw pane | Jump to top / bottom (oldest / newest in the log) |
 | `a` | command log | Hide / show auto (header-refresh) commands |
 | `y` | command log | Copy the selected command |
 | `PgDn` / `PgUp` | raw command pane | Scroll a page |
 | `Enter` | type chooser | Choose the type |
-| `Esc` | command log, raw pane, chooser | Close / cancel |
+| `Esc` | command log, raw pane, chooser | Close / cancel (`L` also closes the log) |
 
 ## Development
 
-`docs/PRD.md` is the v1 specification (requirement IDs such as `KEYS-11`, acceptance criteria `AC-n`), `GLOSSARY.md` the shared vocabulary, and `docs/adr/` the architecture decisions. `make check` is the gate: vet, staticcheck, race-tested unit/model/golden tests and govulncheck. Release artifacts are built with [GoReleaser](https://goreleaser.com) from `.goreleaser.yaml` (`goreleaser release --snapshot --clean` builds everything locally without publishing); pushing a `v*` tag runs `.github/workflows/release.yml`, which publishes the GitHub Release and the multi-arch container image.
+`docs/PRD.md` is the v1 specification (requirement IDs such as `KEYS-11`, acceptance criteria `AC-n`), `GLOSSARY.md` the shared vocabulary, and `docs/adr/` the architecture decisions. `make check` is the gate: vet, staticcheck, race-tested unit/model/golden tests and govulncheck. Release artifacts are built with [GoReleaser](https://goreleaser.com) from `.goreleaser.yaml` (`goreleaser release --snapshot --clean` builds everything locally without publishing); once docs/followup/release.yml is installed as .github/workflows/release.yml, pushing a `v*` tag will run it to publish the GitHub Release and the multi-arch container image. Until then, no workflow in the merged tree publishes anything.

@@ -35,37 +35,49 @@ func BenchmarkNFR14_OpenKey(b *testing.B) {
 			b.Cleanup(func() { c.Unlink(ctx, key) })
 			switch typ {
 			case "string":
-				c.Set(ctx, key, strings.Repeat("0123456789abcdef", 1024), 0)
+				if err := c.Set(ctx, key, strings.Repeat("0123456789abcdef", 1024), 0).Err(); err != nil {
+					b.Fatalf("seed %s: %v", key, err)
+				}
 			case "hash":
 				args := make([]any, 0, 2*medium)
 				for i := range medium {
 					args = append(args, fmt.Sprintf("field:%03d", i), fmt.Sprintf("value:%03d", i))
 				}
-				c.HSet(ctx, key, args...)
+				if err := c.HSet(ctx, key, args...).Err(); err != nil {
+					b.Fatalf("seed %s: %v", key, err)
+				}
 			case "list":
 				args := make([]any, 0, medium)
 				for i := range medium {
 					args = append(args, fmt.Sprintf("item:%03d", i))
 				}
-				c.RPush(ctx, key, args...)
+				if err := c.RPush(ctx, key, args...).Err(); err != nil {
+					b.Fatalf("seed %s: %v", key, err)
+				}
 			case "set":
 				args := make([]any, 0, medium)
 				for i := range medium {
 					args = append(args, fmt.Sprintf("member:%03d", i))
 				}
-				c.SAdd(ctx, key, args...)
+				if err := c.SAdd(ctx, key, args...).Err(); err != nil {
+					b.Fatalf("seed %s: %v", key, err)
+				}
 			case "zset":
 				p := c.Pipeline()
 				for i := range medium {
 					p.ZAdd(ctx, key, redis.Z{Score: float64(i), Member: fmt.Sprintf("member:%03d", i)})
 				}
-				p.Exec(ctx)
+				if _, err := p.Exec(ctx); err != nil {
+					b.Fatalf("seed %s: %v", key, err)
+				}
 			case "stream":
 				p := c.Pipeline()
 				for i := range medium {
 					p.XAdd(ctx, &redis.XAddArgs{Stream: key, Values: map[string]any{"f": fmt.Sprintf("v%03d", i)}})
 				}
-				p.Exec(ctx)
+				if _, err := p.Exec(ctx); err != nil {
+					b.Fatalf("seed %s: %v", key, err)
+				}
 			}
 			if got, err := c.Type(ctx, key).Result(); err != nil || got != typ {
 				b.Fatalf("seeded %s as type %q (%v)", key, got, err)
