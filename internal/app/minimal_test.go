@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -227,9 +228,8 @@ func TestMIN8_ZPreservesStateAndSendsNothing(t *testing.T) {
 		if row := rawRow(m, "pro"); !reverseOn.MatchString(row) {
 			t.Errorf("the value selection must survive z back: %q", row)
 		}
-		// The editor's state is the caller's: z types nothing, so an open
-		// editor keeps its text (checked here by typing, toggling via the
-		// keys list is impossible while it owns the keys).
+		// An open editor cannot be toggled from: it owns the keys and z
+		// types into its text (TestMIN7_ZTypesIntoPromptsAndEditorAndIsInertInOverlays).
 	})
 }
 
@@ -590,5 +590,311 @@ func TestMIN4_NoHintBarInMinimalButHelpOpens(t *testing.T) {
 	m = press(t, m, "esc")
 	if strings.Contains(screen(m), "┌─ Help:") {
 		t.Errorf("esc must close help:\n%s", screen(m))
+	}
+}
+
+// ---- Review round: B1, B2, S1 and the MIN-9/routing nits ----
+
+// B1: in minimal mode the value title takes a body row (frame.go), so the
+// pane must plan for one row less or its last row is cut when scrolled to
+// the bottom.
+func TestMIN1_MinimalLongStringLastLineVisible(t *testing.T) {
+	m, _, _ := startModeClock(t, stringDB(hundredLines), app.Options{}, "")
+	m = resizeMode(t, m, 80, 12) // automatic minimal
+	m = press(t, m, "enter", "G")
+	if !strings.Contains(screen(m), "line 099") {
+		t.Errorf("the last line of a long string is cut in minimal mode:\n%s", screen(m))
+	}
+	if n := len(screenLines(m)); n != 12 {
+		t.Errorf("screen has %d lines, want 12", n)
+	}
+}
+
+func TestMIN1_MinimalLongTableLastRowVisible(t *testing.T) {
+	m, _, _ := startModeClock(t, bigHash(100), app.Options{}, "")
+	m = resizeMode(t, m, 80, 12)
+	m = press(t, m, "enter", "G")
+	if !strings.Contains(screen(m), "f00099") || !strings.Contains(screen(m), "v00099") {
+		t.Errorf("the last row of a long table is cut in minimal mode:\n%s", screen(m))
+	}
+}
+
+func TestMIN1_ToggleToMinimalKeepsBottomRowVisible(t *testing.T) {
+	for name, d := range map[string]*db{"string": stringDB(hundredLines), "table": bigHash(100)} {
+		t.Run(name, func(t *testing.T) {
+			last := "line 099"
+			if name == "table" {
+				last = "f00099"
+			}
+			m, _, _ := startModeClock(t, d, app.Options{}, "")
+			m = press(t, m, "enter", "G") // full, selection/scroll at the bottom
+			if !strings.Contains(screen(m), last) {
+				t.Fatalf("setup: the bottom row is not shown in full mode:\n%s", screen(m))
+			}
+			m = press(t, m, "z") // minimal at the same 80x24
+			if !strings.Contains(screen(m), last) {
+				t.Errorf("the bottom row is lost on toggling to minimal:\n%s", screen(m))
+			}
+			m = press(t, m, "G") // re-scroll to the bottom in minimal mode
+			if !strings.Contains(screen(m), last) {
+				t.Errorf("the bottom row is cut after G in minimal mode:\n%s", screen(m))
+			}
+			m = press(t, m, "z") // and back
+			if !strings.Contains(screen(m), last) {
+				t.Errorf("the bottom row is lost on toggling back to full:\n%s", screen(m))
+			}
+		})
+	}
+}
+
+// B2: the command-bar latch is per flash entry, not ambient state. A warn
+// flash that is front while a write's flash queues behind it keeps the bar
+// hidden; when the warn expires, the write's own entry brings the bar up
+// even though a read (the write's follow-up rescan) is the last record by
+// then.
+func TestMIN3_BarLatchIsPerFlashCappedThenWrite(t *testing.T) {
+	names := []string{"session:abc123", "user:1"}
+	for i := 2; i < 10600; i++ {
+		names = append(names, fmt.Sprintf("key:%05d", i))
+	}
+	d := &db{Names: names, TTLs: map[string]int64{"session:abc123": 7200}}
+	m, _, c := startModeClock(t, d, app.Options{}, "")
+	m = press(t, m, "z") // minimal at 80x24
+	for i := 0; i < 60; i++ {
+		m = press(t, m, "m")
+	}
+	if !strings.Contains(line0(m), "list capped") {
+		t.Fatalf("setup: the capped warning must be front:\n%s", screen(m))
+	}
+	if strings.Contains(screen(m), "COUNT 200") {
+		t.Fatalf("setup: no bar may show for the capped warning:\n%s", screen(m))
+	}
+	// A write while the warning is front: its flash queues behind it.
+	m = typed(t, press(t, m, "a"), "fresh")
+	m = press(t, m, "enter", "enter") // chooser -> editor
+	m = ctrlS(t, typed(t, m, "hello"))
+	c.now = c.now.Add(400 * time.Millisecond) // past the editor dialog's grace
+	m = press(t, m, "y")                      // SET fresh hello NX; "created fresh" queues behind the warning
+	if !strings.Contains(line0(m), "list capped") || strings.Contains(screen(m), "COUNT 200") {
+		t.Fatalf("while the warning is front the bar must stay hidden:\n%s", screen(m))
+	}
+	m = c.fireWait(t, m, flash.InfoFor) // the warning expires; the write's flash comes front
+	if got := lastLine(m); !strings.Contains(got, "SCAN 0 COUNT 200") {
+		t.Errorf("command bar = %q, want it up for the write's flash after the warning expires:\n%s", got, screen(m))
+	}
+	if strings.Contains(line0(m), "created") {
+		t.Errorf("the info flash itself stays hidden: %q", line0(m))
+	}
+}
+
+// failedWrite drives a minimal session through a refused UNLINK whose
+// error flash (6s) qualifies for the command bar, then expires it.
+func failedWrite(t *testing.T) (tea.Model, *executor.Fake, *clock) {
+	t.Helper()
+	m, f, c := startModeClock(t, minimalDB(), app.Options{}, "")
+	m = press(t, m, "z")
+	f.Script("UNLINK", executor.Reply{Err: errors.New("ERR boom")}, 0)
+	m = press(t, m, "d", "y")
+	if got := lastLine(m); !strings.Contains(got, "UNLINK session:abc123") || !strings.Contains(got, "✗") {
+		t.Fatalf("setup: the failed write must show the bar while its flash shows, bar = %q:\n%s", got, screen(m))
+	}
+	m = c.fireWait(t, m, flash.ErrorFor)
+	if strings.Contains(screen(m), "UNLINK") {
+		t.Fatalf("setup: the bar must be gone after the flash expires:\n%s", screen(m))
+	}
+	return m, f, c
+}
+
+// B2: a local flash (copy) after a write must not inherit the write's
+// latch: the write's seq was consumed by its own flash.
+func TestMIN3_CopyFlashAfterWriteShowsNoBar(t *testing.T) {
+	m, _, _ := failedWrite(t)
+	m = press(t, m, "y") // copy the key name: "copied" info flash
+	if strings.Contains(screen(m), "UNLINK") || strings.Contains(line0(m), "copied") {
+		t.Errorf("the copy flash must bring no command bar:\n%s", screen(m))
+	}
+	if lastLine(m) != "" {
+		t.Errorf("last line = %q, want no command bar", lastLine(m))
+	}
+}
+
+// B2: a validation flash after a write likewise brings no bar, though the
+// error flash itself shows in the header.
+func TestMIN3_ValidationFlashAfterWriteShowsNoBar(t *testing.T) {
+	m, _, _ := failedWrite(t)
+	m = press(t, m, "t", "x", "enter") // TTL ask with a non-number: BadTTL error flash
+	if !strings.Contains(line0(m), "TTL must be whole seconds") {
+		t.Fatalf("the validation flash must show: %q", line0(m))
+	}
+	if strings.Contains(screen(m), "UNLINK") || lastLine(m) != "" {
+		t.Errorf("the validation flash must bring no command bar:\n%s", screen(m))
+	}
+}
+
+// B2 decision: a confirmed raw write creates no flash in full mode (the
+// raw pane and the always-visible bar are its feedback), so in minimal
+// mode rawWrote pushes a short info flash (msg.RawDone) for successful
+// raw writes only. Minimal hides the info flash in the header, but the
+// per-flash latch attaches the command bar to that entry until it expires.
+func TestMIN3_RawWriteShowsBarInMinimalOnly(t *testing.T) {
+	t.Run("minimal", func(t *testing.T) {
+		m, _, c := startModeClock(t, minimalDB(), app.Options{}, "")
+		m = press(t, m, "z")
+		m = rawRun(t, m, "SET fresh v")
+		m = press(t, m, "y") // confirm the raw write
+		if got := lastLine(m); !strings.HasPrefix(strings.TrimSpace(got), "SET fresh v") {
+			t.Fatalf("command bar = %q, want the raw write while its flash shows:\n%s", got, screen(m))
+		}
+		m = press(t, m, "esc") // close the raw pane; the bar stays with the flash
+		if got := lastLine(m); !strings.HasPrefix(strings.TrimSpace(got), "SET fresh v") {
+			t.Fatalf("after Esc the bar = %q, want the raw write still shown", got)
+		}
+		m = c.fireWait(t, m, flash.InfoFor)
+		if strings.Contains(screen(m), "SET fresh v   ✓") {
+			t.Errorf("the bar must go when the raw write's flash expires:\n%s", screen(m))
+		}
+	})
+	t.Run("full pushes no flash", func(t *testing.T) {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		m = rawRun(t, m, "SET fresh v")
+		m = press(t, m, "y", "esc")
+		if b := topBorder(m); strings.Contains(b, "done") {
+			t.Errorf("full mode must not gain a raw-write flash, border = %q", b)
+		}
+	})
+}
+
+// S1: one cut rule with or without a flash — whole items only, prefix
+// order replica, RO, stale; only the host dbN title itself is truncated.
+func TestMIN6_NarrowHeaderNoFlashCutsWholeItems(t *testing.T) {
+	for _, tc := range []struct {
+		w    int
+		want string
+	}{
+		{30, " 127.0.0.1:6379 db0 replica RO"}, // both fit exactly
+		{28, " 127.0.0.1:6379 db0 replica"},    // RO stops, whole
+		{24, " 127.0.0.1:6379 db0"},            // replica stops, whole
+		{20, " 127.0.0.1:6379 db0"},            // the title alone fits
+	} {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{ReadOnly: true}, replicaInfoReply)
+		m = resizeMode(t, m, tc.w, 12)
+		if got := line0(m); got != tc.want {
+			t.Errorf("%d cols: header = %q, want %q (whole items, dbN intact)", tc.w, got, tc.want)
+		}
+	}
+	// Below the title's own width the title is the only thing truncated.
+	m, _, _ := startModeClock(t, minimalDB(), app.Options{ReadOnly: true}, replicaInfoReply)
+	m = resizeMode(t, m, 12, 12)
+	got := line0(m)
+	if got != " 127.0.0.1:…" {
+		t.Errorf("12 cols: header = %q, want the title alone cut with … and no items", got)
+	}
+}
+
+// MIN-9/routing nit: z is text in every prompt and the editor, and inert
+// inside overlays; the mode (and therefore the screen) does not change.
+func TestMIN7_ZTypesIntoPromptsAndEditorAndIsInertInOverlays(t *testing.T) {
+	t.Run("command prompt", func(t *testing.T) {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		m = press(t, m, ":", "z")
+		if !strings.Contains(screen(m), ":z█") || !strings.Contains(screen(m), "╭") {
+			t.Errorf("z must type into the : prompt and change no mode:\n%s", screen(m))
+		}
+	})
+	t.Run("filter prompt", func(t *testing.T) {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		m = press(t, m, "/", "z")
+		if !strings.Contains(screen(m), "/z█") || !strings.Contains(screen(m), "╭") {
+			t.Errorf("z must type into the / prompt and change no mode:\n%s", screen(m))
+		}
+	})
+	t.Run("ttl ask prompt", func(t *testing.T) {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		m = press(t, m, "t", "z")
+		ls := screenLines(m)
+		if got := strings.TrimSpace(ls[len(ls)-2]); !strings.HasSuffix(got, ": z█") {
+			t.Errorf("z must type into the t ask, prompt = %q", got)
+		}
+	})
+	t.Run("editor", func(t *testing.T) {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		m = press(t, m, "enter", "e", "z") // string editor of session:abc123 ("hello")
+		lines := boxLines(m, "Edit session:abc123 (string)")
+		found := false
+		for _, l := range lines {
+			found = found || strings.Contains(l, "helloz")
+		}
+		if !found {
+			t.Errorf("z must type into the editor, box = %q:\n%s", lines, screen(m))
+		}
+	})
+	t.Run("confirm dialog is inert", func(t *testing.T) {
+		m, f, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		n := len(f.Records())
+		m = press(t, m, "d", "z")
+		if !hasDialog(m) || len(f.Records()) != n || !strings.Contains(screen(m), "╭") {
+			t.Errorf("z in the confirm dialog must do nothing:\n%s", screen(m))
+		}
+		m = press(t, m, "esc")
+		if !strings.Contains(screen(m), "╭") {
+			t.Errorf("still full after the dialog:\n%s", screen(m))
+		}
+	})
+	t.Run("help is inert", func(t *testing.T) {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		m = press(t, m, "?", "z", "esc")
+		if strings.Contains(screen(m), "┌─ Help:") || !strings.Contains(screen(m), "╭") {
+			t.Errorf("z in help must neither toggle nor close it:\n%s", screen(m))
+		}
+	})
+	t.Run("log is inert", func(t *testing.T) {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		m = press(t, m, "L", "z")
+		if !strings.Contains(screen(m), "Command log (session)") {
+			t.Fatalf("z in the log must do nothing:\n%s", screen(m))
+		}
+		m = press(t, m, "esc")
+		if !strings.Contains(screen(m), "╭") {
+			t.Errorf("still full after the log:\n%s", screen(m))
+		}
+	})
+}
+
+// MIN-9 nit: the editor and raw pane boxes carry the same title, content
+// and footer in both modes (their boxes are taller in minimal mode only
+// because the frame area is — no border or bars take rows there).
+func TestMIN9_EditorAndRawPaneBoxesSameInBothModes(t *testing.T) {
+	editorLines := func(minimal bool) []string {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		if minimal {
+			m = press(t, m, "z")
+		}
+		m = press(t, m, "enter", "e")
+		return boxLines(m, "Edit session:abc123 (string)")
+	}
+	full, mini := editorLines(false), editorLines(true)
+	if len(full) == 0 || full[0] != "hello" || mini[0] != "hello" || full[len(full)-1] != mini[len(mini)-1] {
+		t.Errorf("editor box differs:\nfull  %q\nminimal %q", full, mini)
+	}
+	rawLines := func(minimal bool) []string {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		if minimal {
+			m = press(t, m, "z")
+		}
+		m = rawRun(t, m, "PING")
+		return boxLines(m, "raw command")
+	}
+	rfull, rmini := rawLines(false), rawLines(true)
+	nonEmpty := func(ls []string) []string {
+		var out []string
+		for _, l := range ls {
+			if l != "" {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	if !slices.Equal(nonEmpty(rfull), nonEmpty(rmini)) {
+		t.Errorf("raw pane box content differs:\nfull  %q\nminimal %q", rfull, rmini)
 	}
 }
