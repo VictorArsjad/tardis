@@ -41,14 +41,6 @@ func ItemTooLargeToDelete() flash.Message {
 	return warn("item too large to delete safely (this view holds only the start of it)")
 }
 
-// TombstoneLeft is for a list delete whose LSET went through and whose LREM
-// failed: the placeholder is still in the list. The index and the placeholder
-// come first: a flash is cut to the room the border has, and the error is the
-// part that can go.
-func TombstoneLeft(err error, index, tombstone string) flash.Message {
-	return fail(fmt.Sprintf("index %s keeps %s (LREM failed: %s)", index, tombstone, err))
-}
-
 // MemberInSet is the dialog's note for a member added to a set that has it.
 func MemberInSet() string { return "already in the set; adding it changes nothing" }
 

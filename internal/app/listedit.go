@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"strconv"
 
 	tea "charm.land/bubbletea/v2"
@@ -85,17 +86,22 @@ func itemIs(exec executor.Executor, key, idx string, want []byte) (bool, error) 
 	return r.Value != nil && bytes.Equal(replyBytes(r.Value), want), nil
 }
 
+// errItemChanged and errKeyTaken are what a verify answers when the thing the
+// dialog assumed is no longer so; any other error is a failed read.
+var (
+	errItemChanged = errors.New("list item changed")
+	errKeyTaken    = errors.New("key exists")
+)
+
 // itemVerify is the write's last look at the item (confirmContent.verify).
-func itemVerify(key, idx string, want []byte) func(executor.Executor) *flash.Message {
-	return func(exec executor.Executor) *flash.Message {
+func itemVerify(key, idx string, want []byte) func(executor.Executor) error {
+	return func(exec executor.Executor) error {
 		same, err := itemIs(exec, key, idx, want)
 		switch {
 		case err != nil:
-			w := msg.ReadFailed(err)
-			return &w
+			return err
 		case !same:
-			w := msg.ItemChanged()
-			return &w
+			return errItemChanged
 		}
 		return nil
 	}
@@ -133,7 +139,7 @@ func (m Model) itemChecked(r itemCheckedMsg) (Model, tea.Cmd) {
 	}
 	switch {
 	case r.err != nil:
-		return m.Show(msg.ReadFailed(r.err))
+		return m.showFailure(r.err, msg.ReadFailed)
 	case !r.same:
 		return m.Show(msg.ItemChanged())
 	}
@@ -190,10 +196,13 @@ func (m Model) addListItem(key string) (Model, tea.Cmd) {
 // deleteListItem is `d` on a list row: the item at exactly this index goes
 // (EDIT-3). LREM removes by value, and a value can be in the list more than
 // once, so the item is first overwritten with a tombstone no other item has,
-// and then that is removed. Both commands are in one dialog and sent one after
-// the other (not in a transaction: if LSET fails, LREM must not run). If LSET
-// goes through and LREM fails, the placeholder stays at the index, and the
-// message says where.
+// and then that is removed. Both commands are in one dialog and one
+// MULTI/EXEC: other clients never see the tombstone, and if LSET fails inside
+// the transaction the tombstone was never written, so the LREM removes nothing.
+//
+// What remains is the window between the last LINDEX (the check at y) and the
+// MULTI, which is inherent: if the list shifts in it, LSET overwrites a
+// different item at the index and LREM then deletes that one. Best effort.
 func (m Model) deleteListItem(key string) (Model, tea.Cmd) {
 	idx, item, ok, why := m.listItem(true)
 	if !ok {
@@ -206,10 +215,9 @@ func (m Model) deleteListItem(key string) (Model, tea.Cmd) {
 				{Args: []any{"LSET", key, idx, tomb}},
 				{Args: []any{"LREM", key, 1, tomb}},
 			},
+			atomic:    true,
 			verify:    itemVerify(key, idx, item),
 			done:      written(key, nil),
-			partial:   written(key, nil),
-			failed:    func(err error) flash.Message { return msg.TombstoneLeft(err, idx, tomb) },
 			notBefore: m.opts.Clock.Now().Add(replyGrace), // a reply opened it: see replyGrace
 		}), nil
 	})

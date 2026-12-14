@@ -153,42 +153,6 @@ func TestEDIT3_NOnTheListDeleteSendsNothing(t *testing.T) {
 	}
 }
 
-func TestEDIT3_AFailedLSETDoesNotRunLREM(t *testing.T) {
-	d := abcd()
-	m, f, _ := openEdit(t, d, 200, 30)
-	m = press(t, m, "d")
-	f.Script("LSET", executor.Reply{Err: errors.New("ERR index out of range")}, 0)
-	n := len(f.Records())
-	m = press(t, m, "y")
-	got := elemWrites(f, n)
-	if len(got) != 1 || !strings.HasPrefix(got[0], "LSET ") {
-		t.Errorf("sent %v, want only the failed LSET", got)
-	}
-	if !strings.Contains(screen(m), "ERR index out of range") || !slices.Equal(d.Lists["jobs"], []string{"a", "b", "c", "d"}) {
-		t.Errorf("list %v:\n%s", d.Lists["jobs"], screen(m))
-	}
-}
-
-func TestEDIT3_ALREMFailingAfterLSETSaysWhereTheTombstoneIsLeft(t *testing.T) {
-	d := abcd()
-	m, f, _ := openEdit(t, d, 200, 30)
-	m = press(t, m, "j", "j") // c, index 2
-	m = press(t, m, "d")
-	tomb := tombstoneOf(t, m)
-	f.Script("LREM", executor.Reply{Err: errors.New("ERR boom")}, 0)
-	m = press(t, m, "y")
-	scr := screen(m)
-	if top, _ := borders(m); !strings.Contains(top, "index 2 keeps "+tomb) {
-		t.Errorf("the flash does not say the tombstone %q is left at index 2:\n%s", tomb, scr)
-	}
-	if d.Lists["jobs"][2] != tomb {
-		t.Errorf("list = %v", d.Lists["jobs"])
-	}
-	if !strings.Contains(strings.Join(bodyLines(m), "\n"), "2      "+tomb) {
-		t.Errorf("the pane was not read again, it shows the item that is gone:\n%s", scr)
-	}
-}
-
 func TestEDIT3_AListThatMovedUnderTheWindowRefusesDeleteAndEdit(t *testing.T) {
 	for _, key := range []string{"d", "e"} {
 		d := abcd()
@@ -539,4 +503,75 @@ func dialogCmds(m tea.Model) []string {
 		}
 	}
 	return out
+}
+
+// The delete is one MULTI/EXEC: no other client sees the tombstone, and a
+// failing LSET leaves the LREM nothing to remove.
+func TestEDIT3_TheListDeleteIsOneMultiExec(t *testing.T) {
+	d := abcd()
+	m, f, _ := openEdit(t, d, 120, 30)
+	m = press(t, m, "j", "j", "d")
+	tomb := tombstoneOf(t, m)
+	n := len(f.Records())
+	press(t, m, "y")
+	got := cmdsAfter(f, n)
+	want := []string{"LINDEX jobs 2", "MULTI", "LSET jobs 2 " + tomb, "LREM jobs 1 " + tomb, "EXEC"}
+	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Errorf("sent %v, want %v first (the LINDEX is the check at y)", got, want)
+	}
+	if !slices.Equal(d.Lists["jobs"], []string{"a", "b", "d"}) {
+		t.Errorf("list = %v", d.Lists["jobs"])
+	}
+}
+
+func TestEDIT3_AFailingLSETInTheTransactionLeavesTheListAlone(t *testing.T) {
+	d := abcd()
+	m, f, _ := openEdit(t, d, 200, 30)
+	m = press(t, m, "d")
+	f.Script("LSET", executor.Reply{Err: errors.New("ERR index out of range")}, 0)
+	n := len(f.Records())
+	m = press(t, m, "y")
+	if !slices.Contains(cmdsAfter(f, n), "EXEC") {
+		t.Errorf("not a transaction: %v", cmdsAfter(f, n))
+	}
+	if !strings.Contains(screen(m), "ERR index out of range") || !slices.Equal(d.Lists["jobs"], []string{"a", "b", "c", "d"}) {
+		t.Errorf("list %v:\n%s", d.Lists["jobs"], screen(m))
+	}
+	for _, v := range d.Lists["jobs"] {
+		if strings.HasPrefix(v, tombPrefix) {
+			t.Errorf("a tombstone is left: %v", d.Lists["jobs"])
+		}
+	}
+}
+
+// A reply that arrives after `:db` belongs to another database: it is dropped,
+// and the new database's screen is not touched by it (wrote: w.db != m.db).
+func TestEDIT1_AWriteReplyAfterADBSwitchIsDropped(t *testing.T) {
+	m, f, _ := openEdit(t, abcd(), 120, 30)
+	selectOK(f)
+	m = press(t, m, "d")
+	m, cmd := pressCmd(m, "y")
+	m = press(t, m, ":", "d", "b", " ", "1", "enter")
+	before := screen(m)
+	m, _ = run(t, m, cmd())
+	if strings.Contains(screen(m), "LLEN") != strings.Contains(before, "LLEN") {
+		t.Errorf("the reply changed the screen of the other database:\n%s", screen(m))
+	}
+}
+
+// A failed LINDEX goes through the fault classification like every read: a
+// Redis error is flashed, a lost connection is left to the resilience layer
+// (it is not also flashed as a read failure).
+func TestEDIT3_AFailedItemCheckIsClassified(t *testing.T) {
+	m, f, _ := openEdit(t, abcd(), 200, 30)
+	f.Script("LINDEX", executor.Reply{Err: errors.New("ERR wrong kind of thing")}, 0)
+	m1 := press(t, m, "d")
+	if hasDialog(m1) || !strings.Contains(screen(m1), "ERR wrong kind of thing") {
+		t.Errorf("a Redis error is not flashed:\n%s", screen(m1))
+	}
+	f.Script("LINDEX", executor.Reply{Err: refused()}, 0)
+	m2 := press(t, m, "d")
+	if hasDialog(m2) || strings.Contains(topLine(m2), "refused") {
+		t.Errorf("a lost connection is flashed as a read failure:\n%s", topLine(m2))
+	}
 }

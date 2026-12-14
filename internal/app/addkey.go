@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/executor"
-	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/keymap"
 	"github.com/VictorArsjad/tardis/internal/msg"
 	"github.com/VictorArsjad/tardis/internal/overlay"
@@ -137,16 +136,14 @@ func (m Model) firstElement(name, typ string) (Model, tea.Cmd) {
 }
 
 // absent is the verify of a create without NX: the name must be free.
-func absent(name string) func(executor.Executor) *flash.Message {
-	return func(exec executor.Executor) *flash.Message {
+func absent(name string) func(executor.Executor) error {
+	return func(exec executor.Executor) error {
 		n, err := intOf(exec.Do(context.Background(), executor.Cmd{Args: []any{"EXISTS", name}, Auto: true}))
 		switch {
 		case err != nil:
-			w := msg.ReadFailed(err)
-			return &w
+			return err
 		case n != 0:
-			w := msg.KeyExists()
-			return &w
+			return errKeyTaken
 		}
 		return nil
 	}

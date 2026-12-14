@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -53,16 +54,12 @@ type confirmContent struct {
 	// the screen shows what the first ones changed (EDIT-11). Nil: only the
 	// header refreshes. The error is flashed either way.
 	partial writeDone
-	// failed, when set, words the flash of a command that failed after others
-	// went through, instead of the plain error (a list delete's LREM failing
-	// after its LSET leaves a placeholder the user must be told about).
-	failed func(err error) flash.Message
 	// verify, when set, runs just before the first command is sent, and a
 	// message it returns stops the write: nothing is sent. It is the last
 	// look at something the dialog assumed (the list item at an index, a new
 	// key's name being free). It is best effort: Redis can change between
 	// verify and the commands, which are not atomic with it.
-	verify func(executor.Executor) *flash.Message
+	verify func(executor.Executor) error
 	// back is the overlay n returns to (the editor, with its text), nil to just close.
 	back overlayContent
 	// abbrevArg, when not 0, is the index of the argument (of each command)
@@ -198,18 +195,17 @@ func (c confirmContent) Key(m Model, k tea.KeyPressMsg) (Model, tea.Cmd) {
 type wroteMsg struct {
 	done    writeDone
 	partial writeDone
-	failed  func(err error) flash.Message
 	results []executor.Result
 	db      int
-	refused *flash.Message // verify stopped the write: nothing was sent
+	refused error // verify stopped the write: nothing was sent
 }
 
 func (c confirmContent) send(exec executor.Executor, db int) tea.Cmd {
 	cmds := slices.Clone(c.cmds)
 	return func() tea.Msg {
 		if c.verify != nil {
-			if why := c.verify(exec); why != nil {
-				return wroteMsg{refused: why, db: db}
+			if err := c.verify(exec); err != nil {
+				return wroteMsg{refused: err, db: db}
 			}
 		}
 		var rs []executor.Result
@@ -224,7 +220,7 @@ func (c confirmContent) send(exec executor.Executor, db int) tea.Cmd {
 				}
 			}
 		}
-		return wroteMsg{done: c.done, partial: c.partial, failed: c.failed, results: rs, db: db}
+		return wroteMsg{done: c.done, partial: c.partial, results: rs, db: db}
 	}
 }
 
@@ -237,7 +233,13 @@ func (m Model) wrote(w wroteMsg) (Model, tea.Cmd) {
 		return m, nil
 	}
 	if w.refused != nil {
-		return m.Show(*w.refused)
+		switch {
+		case errors.Is(w.refused, errItemChanged):
+			return m.Show(msg.ItemChanged())
+		case errors.Is(w.refused, errKeyTaken):
+			return m.Show(msg.KeyExists())
+		}
+		return m.showFailure(w.refused, msg.ReadFailed)
 	}
 	failed := slices.IndexFunc(w.results, func(r executor.Result) bool { return r.Err != nil })
 	if failed < 0 {
