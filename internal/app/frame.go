@@ -75,8 +75,10 @@ type screenLayout struct {
 	// keysW and valueW are the cells inside each pane. In single mode both are
 	// the full width, and only the focused pane draws.
 	keysW, valueW int
-	bodyH         int  // lines inside the frame
-	bordered      bool // the frame has its border; minimal mode turns it off
+	bodyH         int // lines inside the frame (in minimal mode with a value
+	// open, the body's first line is the pane title — see frame — so bodyH
+	// already excludes it and the pane plans for the rows actually shown)
+	// bordered is derived: bordered = !minimal.
 }
 
 // newLayout lays out a w-wide screen whose frame (borders included) is frameH
@@ -89,7 +91,11 @@ func newLayout(w, frameH int, deep, minimal bool) screenLayout {
 	if bordered {
 		chrome = borderCells
 	}
-	l := screenLayout{minimal: minimal, bordered: bordered, bodyH: max(1, frameH-chrome)}
+	bodyH := frameH - chrome
+	if minimal && deep {
+		bodyH-- // the value pane's title row (frame draws it as body line one)
+	}
+	l := screenLayout{minimal: minimal, bodyH: max(1, bodyH)}
 	if deep {
 		l.focus = focusValue
 	}
@@ -109,15 +115,15 @@ func newLayout(w, frameH int, deep, minimal bool) screenLayout {
 // mode always has two (hint/prompt and command bar, CMD-1). Minimal mode
 // has none by default: an open prompt takes the bottom line, and the
 // command bar takes one only while MIN-3 shows it.
-func (m Model) bottomRows() int {
-	if !m.minimal() {
+func (m Model) bottomRows(minimal bool) int {
+	if !minimal {
 		return barRows
 	}
 	n := 0
 	if m.promptActive() {
 		n++
 	}
-	if m.showCmdBar() {
+	if m.hdr.flash.FrontBar() {
 		n++
 	}
 	return n
@@ -125,19 +131,24 @@ func (m Model) bottomRows() int {
 
 // frameHeight is the frame's height, borders included, on the screen under the
 // header hdr and above the bars. It never drops below one body line.
-func (m Model) frameHeight(hdr string) int {
+// minimal is the caller's computed layout mode (S2).
+func (m Model) frameHeight(hdr string, minimal bool) int {
 	chrome := 0
-	if !m.minimal() {
+	if !minimal {
 		chrome = borderCells
 	}
-	return max(chrome+1, m.h-lineCount(hdr)-m.bottomRows())
+	return max(chrome+1, m.h-lineCount(hdr)-m.bottomRows(minimal))
 }
 
-// layout is the screen layout under the current header.
-func (m Model) layout() screenLayout { return m.layoutUnder(m.headerView()) }
+// layout is the screen layout under the current header. The mode is
+// computed once here (minimal()) and passed to every consumer below.
+func (m Model) layout() screenLayout {
+	minimal := m.minimal()
+	return m.layoutUnder(m.headerView(minimal), minimal)
+}
 
-func (m Model) layoutUnder(hdr string) screenLayout {
-	return newLayout(m.w, m.frameHeight(hdr), m.nav.deep(), m.minimal())
+func (m Model) layoutUnder(hdr string, minimal bool) screenLayout {
+	return newLayout(m.w, m.frameHeight(hdr, minimal), m.nav.deep(), minimal)
 }
 
 // topBorder is the frame's top line, the one owner of it. Each pane has its
@@ -180,8 +191,9 @@ func (m Model) topBorder(lay screenLayout) string {
 
 // frame is the screen lines of the frame for lay: top border, body, bottom border.
 func (m Model) frame(lay screenLayout) string {
+	bordered := !lay.minimal
 	side, divider := "", m.sty.Border.Render("│")
-	if lay.bordered {
+	if bordered {
 		side = divider
 	}
 	var rows []string
@@ -198,10 +210,11 @@ func (m Model) frame(lay screenLayout) string {
 		body := m.valueBody(lay)
 		if lay.minimal {
 			// No border to carry the pane title (HELP-4): it is the body's
-			// first line, with the short TTL (MIN-5), and the content takes
-			// the rest of the body as it does under a border in full mode.
+			// first line, with the short TTL (MIN-5). newLayout already
+			// subtracted this row from bodyH (minimal && deep), so the
+			// pane planned for exactly the rows shown here and nothing
+			// is cut.
 			rows = append(rows, side+layout.Fit(m.valueTitle(lay), lay.valueW)+side)
-			body = body[:min(len(body), max(0, lay.bodyH-1))]
 		}
 		for _, l := range body {
 			rows = append(rows, side+l+side)
@@ -211,7 +224,7 @@ func (m Model) frame(lay screenLayout) string {
 			rows = append(rows, side+l+side)
 		}
 	}
-	if !lay.bordered {
+	if !bordered {
 		return strings.Join(rows, "\n")
 	}
 	bottom := "╰" + strings.Repeat("─", max(0, m.w-borderCells)) + "╯"

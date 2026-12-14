@@ -282,8 +282,9 @@ func (m Model) render() string {
 	if m.cap.scan != "" {
 		return m.opts.Theme.Finish(m.failureScreen())
 	}
-	hdr := m.headerView()
-	lay := m.layoutUnder(hdr)
+	minimal := m.minimal() // computed once for this render (S2)
+	hdr := m.headerView(minimal)
+	lay := m.layoutUnder(hdr, minimal)
 	var parts []string
 	if hdr != "" {
 		parts = append(parts, hdr)
@@ -297,7 +298,7 @@ func (m Model) render() string {
 		if p, ok := m.promptLine(); ok {
 			parts = append(parts, " "+p)
 		}
-		if m.showCmdBar() {
+		if m.showCmdBar(lay) {
 			parts = append(parts, " "+m.sty.Cmd.Render(m.opts.Theme.Text(m.commandBar())))
 		}
 	} else {
@@ -340,15 +341,12 @@ func (m Model) hintBar() string {
 }
 
 // showCmdBar is MIN-3's command bar rule for minimal mode: it shows only
-// while a flash is front-of-queue whose cause was a write or an error
-// (latched in headerState.cmdBar at push time), and goes when the flash
-// expires.
-func (m Model) showCmdBar() bool {
-	if !m.minimal() || !m.hdr.cmdBar {
-		return false
-	}
-	_, ok := m.hdr.flash.Front()
-	return ok
+// while the front flash entry carries the qualifier latched at its own
+// push (a write or an error caused it; see headerState.barConsumed and
+// flash.Queue.FrontBar), and goes when that entry expires. lay carries
+// the mode computed once for this layout (S2).
+func (m Model) showCmdBar(lay screenLayout) bool {
+	return lay.minimal && m.hdr.flash.FrontBar()
 }
 
 func (m Model) commandBar() string {

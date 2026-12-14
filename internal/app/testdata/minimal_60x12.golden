@@ -1,4 +1,4 @@
- 127.0.0.1:6379 db0 replica RO ⚠ list capped, narrow your f…
+ 127.0.0.1:6379 db0        ⚠ list capped, narrow your filter
  KEY                                             TYPE   TTL 
 ▌session:abc123                                  string 2h  
  user:1                                          hash   -   

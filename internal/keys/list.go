@@ -84,12 +84,17 @@ func (s scan) restart() scan {
 	return s
 }
 
+// bumpTTL widens both TTL columns (full and minimal forms) to fit it.
+func (s *scan) bumpTTL(it item) {
+	s.ttlW = max(s.ttlW, len([]rune(it.ttlText())))
+	s.ttlShortW = max(s.ttlShortW, len([]rune(it.ttlTextShort())))
+}
+
 // add appends it to the list and widens the TYPE and TTL columns to fit it.
 func (s *scan) add(it item) {
 	s.items = append(s.items, it)
 	s.typeW = max(s.typeW, len([]rune(it.typeText())))
-	s.ttlW = max(s.ttlW, len([]rune(it.ttlText())))
-	s.ttlShortW = max(s.ttlShortW, len([]rune(it.ttlTextShort())))
+	s.bumpTTL(it)
 }
 
 // viewport is the selection and the window onto the items.

@@ -113,7 +113,7 @@ func TestGolden_KeyActions(t *testing.T) {
 // value pane at 80x24, and the ASCII form at 60x12.
 func TestGolden_Minimal(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	t.Run("60x12 replica RO capped", func(t *testing.T) {
+	t.Run("60x12 capped", func(t *testing.T) {
 		names := []string{"session:abc123", "user:1"}
 		for i := 2; i < 10600; i++ {
 			names = append(names, fmt.Sprintf("key:%05d", i))

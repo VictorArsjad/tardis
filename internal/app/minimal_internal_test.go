@@ -29,19 +29,19 @@ func TestMIN7_ModeDecisionTable(t *testing.T) {
 	}
 }
 
-// MIN-1..4: minimal mode is single-pane at any width (no split), unbordered,
-// with bordered derived as its negation.
+// MIN-1..4: minimal mode is single-pane at any width (no split) and
+// unbordered (bordered is derived as !minimal; there is no field for it).
 func TestMIN1_MinimalLayoutIsSinglePaneAndUnbordered(t *testing.T) {
 	lay := newLayout(120, 20, false, true)
-	if !lay.minimal || lay.bordered || lay.mode != modeSingle || lay.keysW != 120 || lay.valueW != 120 || lay.bodyH != 20 {
+	if !lay.minimal || lay.mode != modeSingle || lay.keysW != 120 || lay.valueW != 120 || lay.bodyH != 20 {
 		t.Errorf("minimal layout = %+v, want single pane full width, bodyH 20", lay)
 	}
 	lay = newLayout(120, 20, true, true)
-	if lay.focus != focusValue || lay.valueW != 120 {
-		t.Errorf("minimal value layout = %+v, want the value pane full width", lay)
+	if lay.focus != focusValue || lay.valueW != 120 || lay.bodyH != 19 {
+		t.Errorf("minimal value layout = %+v, want the value pane full width with the title row out of bodyH (19)", lay)
 	}
 	lay = newLayout(120, 20, false, false)
-	if lay.minimal || !lay.bordered || lay.mode != modeSplit {
-		t.Errorf("full layout = %+v, want bordered split", lay)
+	if lay.minimal || lay.mode != modeSplit {
+		t.Errorf("full layout = %+v, want split (bordered by derivation)", lay)
 	}
 }

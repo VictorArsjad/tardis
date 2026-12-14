@@ -312,9 +312,12 @@ func TestMIN2_MIN4_MinimalHeaderContents(t *testing.T) {
 	})
 }
 
-// MIN-6 cut rule: host:port and dbN are kept first, then the unusual items
-// (replica, RO); the flash at the right end is cut with … before either is
-// lost, and dbN is never cut before the flash.
+// MIN-6 cut rule (S1, one rule with or without a flash): host:port and
+// dbN first, the flash reserved whole beside it, then unusual items whole
+// in replica, RO, stale order stopping at the first that does not fit.
+// Truncation happens only when the title alone exceeds that budget — here
+// the long flash is cut to the room beside the intact title, and the
+// unusual items are absent whole rather than cut mid-word.
 func TestMIN6_NarrowHeaderKeepsDBTitleThenFlash(t *testing.T) {
 	m, _, _ := startModeClock(t, minimalDB(), app.Options{ReadOnly: true}, replicaInfoReply)
 	m = resizeMode(t, m, 40, 12)
@@ -323,8 +326,8 @@ func TestMIN6_NarrowHeaderKeepsDBTitleThenFlash(t *testing.T) {
 	if !strings.HasPrefix(got, " 127.0.0.1:6379 db0") {
 		t.Errorf("header = %q, want host:port and db0 kept whole", got)
 	}
-	if !strings.Contains(got, "replica") || !strings.Contains(got, " RO") {
-		t.Errorf("header = %q, want replica and RO kept before the flash is cut", got)
+	if strings.Contains(got, "replica") || strings.Contains(got, " RO") {
+		t.Errorf("header = %q, want no unusual items beside a flash that leaves them no room", got)
 	}
 	if !strings.Contains(got, "⚠ list") || !strings.HasSuffix(got, "…") {
 		t.Errorf("header = %q, want the flash present and cut with … at the right end", got)
@@ -558,7 +561,9 @@ func TestMIN7_MinimalOptionStartsMinimalAt40Rows(t *testing.T) {
 func TestAC23_MinimalAt60x12WithFlag(t *testing.T) {
 	m, _, _ := startModeClock(t, minimalDB(), app.Options{Minimal: true, ReadOnly: true}, replicaInfoReply)
 	m = resizeMode(t, m, 60, 12)
-	mm, _ := m.(app.Model).Show(flash.Message{Level: flash.Warn, Text: "list capped, narrow your filter"})
+	// The short mockup-(i) warning: replica and RO fit beside it whole
+	// (the long capped text would take their place, see MIN6 narrow).
+	mm, _ := m.(app.Model).Show(flash.Message{Level: flash.Warn, Text: "list capped"})
 	got := screen(mm)
 	for _, want := range []string{"127.0.0.1:6379 db0", "replica", "RO", "list capped", "▌session:abc123", "2h"} {
 		if !strings.Contains(got, want) {
@@ -639,7 +644,9 @@ func TestMIN1_ToggleToMinimalKeepsBottomRowVisible(t *testing.T) {
 			if !strings.Contains(screen(m), last) {
 				t.Errorf("the bottom row is cut after G in minimal mode:\n%s", screen(m))
 			}
-			m = press(t, m, "z") // and back
+			m = press(t, m, "z") // and back: the top row is preserved, so a
+			// smaller full viewport may push the bottom line out until G
+			m = press(t, m, "G")
 			if !strings.Contains(screen(m), last) {
 				t.Errorf("the bottom row is lost on toggling back to full:\n%s", screen(m))
 			}

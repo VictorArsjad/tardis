@@ -68,8 +68,9 @@ func (m Model) fitOverlay() Model {
 
 // frameArea is where the frame is on the screen: an overlay is centred there.
 func (m Model) frameArea() overlay.Rect {
-	hdr := m.headerView()
-	return overlay.Rect{Y: lineCount(hdr), W: m.w, H: m.frameHeight(hdr)}
+	minimal := m.minimal()
+	hdr := m.headerView(minimal)
+	return overlay.Rect{Y: lineCount(hdr), W: m.w, H: m.frameHeight(hdr, minimal)}
 }
 
 // helpContent is the help modal.

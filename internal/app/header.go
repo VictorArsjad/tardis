@@ -37,11 +37,11 @@ type headerState struct {
 	state  header.State
 	flash  flash.Queue
 	dialog bool // an overlay is open; set only by showOverlay (help.go)
-	// cmdBar latches, when a flash reaches the front, whether that flash's
-	// cause qualifies for the minimal command bar (MIN-3): latched at push
-	// time from the newest user record, so a write's follow-up reads (an
-	// add-key's rescan) do not take the bar away before the flash ends.
-	cmdBar bool
+	// barConsumed is the Seq of the newest user record a flash has already
+	// latched onto for the minimal command bar (MIN-3): a write's own
+	// flash consumes its record, so a later local flash (copy, validation)
+	// with the same newest record does not inherit the bar. See push.
+	barConsumed uint64
 }
 
 func newHeaderState() headerState { return headerState{} }
@@ -105,26 +105,39 @@ func (m Model) showFailure(err error, make func(error) flash.Message) (Model, te
 // flashTickMsg.
 func (m Model) push(l flash.Level, text string) (Model, tea.Cmd) {
 	wasEmpty := m.hdr.flash.Len() == 0
-	m.hdr.flash = m.hdr.flash.Push(m.opts.Clock.Now(), l, text)
+	bar, seq := m.latchCmdBar()
+	if bar {
+		m.hdr.barConsumed = seq // latchCmdBar verdict stored by push (value receivers copy)
+	}
+	m.hdr.flash = m.hdr.flash.PushBar(m.opts.Clock.Now(), l, text, bar)
 	if !wasEmpty {
 		return m, nil
 	}
-	m.hdr.cmdBar = m.flashQualifiesForCmdBar()
 	return m, m.flashRepaint()
 }
 
-// flashQualifiesForCmdBar reports whether the newest user-caused record is
-// a write or a failure (MIN-3). Push calls it when a flash reaches the
-// front: the causing command's record is already in the executor then.
-func (m Model) flashQualifiesForCmdBar() bool {
+// latchCmdBar decides this push's command-bar qualifier (MIN-3) and
+// consumes the record it latched onto. It runs for every push: the causing
+// record is known synchronously at direct Show sites, and already recorded
+// when a flash arrives as a message (the keys list's notify commands run
+// after their page's record). The qualifier is stored on the queue entry
+// (flash.Queue.PushBar), so it travels with the flash instead of being
+// recomputed ambiently from whatever record is newest at expiry. A record
+// qualifies once: its Seq is consumed here, so a later local flash (copy,
+// validation) whose newest record is that same write does not inherit
+// the bar. barConsumed is never reset (Seq only grows); clearing the
+// queue (reconnected) goes through this same push path.
+// latchCmdBar returns this push's qualifier and, when it qualifies, the
+// Seq to consume (push stores it in headerState.barConsumed).
+func (m Model) latchCmdBar() (bool, uint64) {
 	r, ok := m.exec.LastUser()
-	if !ok {
-		return false
+	if !ok || r.Seq == m.hdr.barConsumed {
+		return false, 0
 	}
-	if !r.OK() {
-		return true
+	if !r.OK() || guard.IsWrite(strings.Fields(r.Display())) {
+		return true, r.Seq
 	}
-	return guard.IsWrite(strings.Fields(r.Display()))
+	return false, 0
 }
 
 // flashRepaint ticks at the front message's deadline, if there is one.
@@ -162,14 +175,9 @@ func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
 		}
 		return m, tea.Batch(cmds...), true
 	case flashTickMsg:
+		// Expiry only drops entries; the next front carries the qualifier
+		// latched at its own push (MIN-3), never a recomputed one.
 		m.hdr.flash = m.hdr.flash.Expire(m.opts.Clock.Now())
-		if _, ok := m.hdr.flash.Front(); ok {
-			// The next queued flash is front now, with no push of its own
-			// to latch from: judge it by the newest user record.
-			m.hdr.cmdBar = m.flashQualifiesForCmdBar()
-		} else {
-			m.hdr.cmdBar = false
-		}
 		return m, m.flashRepaint(), true
 	default:
 		return m, nil, false
@@ -226,22 +234,26 @@ func (m Model) lockMark() string {
 // minimalHeader is the one-line minimal header (MIN-6): host:port and dbN
 // always; then only what is unusual (replica, never master; RO in place of
 // the padlock; stale); and a warn/error flash at the right end (info
-// flashes are hidden, MIN-4). Cut rule, in priority order: host:port and
-// dbN first, then the unusual items in replica, RO, stale order while they
-// fit; the flash is flush right and cut with … to what room is left (at
-// 60 columns a long warning loses its tail before replica or RO is lost,
-// as in mockup (i)). Unusual items are dropped from the end only to leave
-// the flash at least a few cells; host:port and dbN are cut only when they
-// alone do not fit, and then the flash goes.
+// flashes are hidden, MIN-4).
+//
+// One cut rule, with or without a flash: the flash (when shown) is
+// reserved whole first, then items are added whole in prefix order —
+// replica, RO, stale — stopping at the first that does not fit beside
+// what is already kept. Items are never cut mid-word. Truncation happens
+// only when the host dbN title alone exceeds its budget: then the flash
+// is cut to the room beside the title, or, title alone wider than the
+// screen, the title is cut with … and the flash goes.
 func (m Model) minimalHeader() string {
-	parts := []string{fmt.Sprintf(" %s db%d", m.opts.Addr, m.db)}
-	for _, on := range []struct {
-		on   bool
-		text string
-	}{{m.hdr.state.Info.Role == "replica", "replica"}, {m.opts.ReadOnly, "RO"}, {m.hdr.state.Stale, "stale"}} {
-		if on.on {
-			parts = append(parts, on.text)
-		}
+	keep := fmt.Sprintf(" %s db%d", m.opts.Addr, m.db)
+	var unusual []string
+	if m.hdr.state.Info.Role == "replica" {
+		unusual = append(unusual, "replica")
+	}
+	if m.opts.ReadOnly {
+		unusual = append(unusual, "RO")
+	}
+	if m.hdr.state.Stale {
+		unusual = append(unusual, "stale")
 	}
 	var flashed string
 	flashW := 0
@@ -251,36 +263,28 @@ func (m Model) minimalHeader() string {
 		flashW = ansi.StringWidth(flashed)
 	}
 	w := max(m.w, 0)
-	join := func(ps []string) string {
-		left := ps[0]
-		for _, p := range ps[1:] {
-			left += " " + p
+	budget := w
+	if flashW > 0 {
+		budget = w - flashW - 1 // the space before the flash
+	}
+	left := keep
+	for _, u := range unusual {
+		if ansi.StringWidth(left+" "+u) > budget {
+			break // prefix semantics: stop at the first item that does not fit
 		}
-		return left
+		left += " " + u
 	}
-	if flashW == 0 {
-		return m.sty.Header.Render(ansi.Truncate(join(parts), w, "…"))
-	}
-	// Unusual items that fit at all on the line, in order.
-	kept := parts[:1]
-	for _, p := range parts[1:] {
-		if cand := append(append([]string(nil), kept...), p); ansi.StringWidth(join(cand)) <= w {
-			kept = cand
+	if ansi.StringWidth(left) > budget {
+		// The title alone exceeds its budget: the one truncation case.
+		room := w - ansi.StringWidth(left) - 1
+		if flashW == 0 || room < 1 {
+			return m.sty.Header.Render(ansi.Truncate(left, w, "…"))
 		}
-	}
-	// Leave the flash at least 4 cells (icon, space, a word and …) where
-	// the line allows it, dropping unusual items from the end.
-	for len(kept) > 1 && w-ansi.StringWidth(join(kept))-1 < 4 {
-		kept = kept[:len(kept)-1]
-	}
-	left := join(kept)
-	room := w - ansi.StringWidth(left) - 1
-	if room < 1 {
-		return m.sty.Header.Render(ansi.Truncate(left, w, "…"))
-	}
-	if flashW > room {
 		flashed = ansi.Truncate(flashed, room, "…")
 		flashW = ansi.StringWidth(flashed)
+	}
+	if flashW == 0 {
+		return m.sty.Header.Render(left)
 	}
 	pad := max(1, w-ansi.StringWidth(left)-flashW)
 	return m.sty.Header.Render(left) + strings.Repeat(" ", pad) + flashed
@@ -296,8 +300,10 @@ func (m Model) minimalHeader() string {
 // only, and stays on screen: the header text is cut to leave room for it
 // (HEAD-3). The 3-line layout cuts its first column only, so the values
 // stay visible.
-func (m Model) headerView() string {
-	if m.minimal() {
+// minimal is the layout mode the caller computed once for this layout
+// (S2): headerView never re-derives it.
+func (m Model) headerView(minimal bool) string {
+	if minimal {
 		return m.minimalHeader()
 	}
 	var mark string
