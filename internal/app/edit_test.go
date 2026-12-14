@@ -63,7 +63,7 @@ func hasEditor(m tea.Model) bool { return strings.Contains(screen(m), "┌─ Ed
 func writesOf(f *executor.Fake, n int) []string {
 	var out []string
 	for _, c := range cmdsAfter(f, n) {
-		if w, _, _ := strings.Cut(c, " "); slices.Contains([]string{"SET", "HSET", "HDEL", "UNLINK", "EXPIRE", "PERSIST", "RENAME", "RENAMENX"}, w) {
+		if w, _, _ := strings.Cut(c, " "); slices.Contains([]string{"SET", "HSET", "HDEL", "UNLINK", "EXPIRE", "PERSIST", "RENAME", "RENAMENX", "LSET", "LREM", "RPUSH", "SADD", "SREM", "ZADD", "ZREM"}, w) {
 			out = append(out, c)
 		}
 	}
