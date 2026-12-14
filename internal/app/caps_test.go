@@ -134,7 +134,7 @@ func TestCAP2_OneFlashPerFeatureWithTheRightWords(t *testing.T) {
 			for range 3 { // the refreshes that follow must not say it again
 				m = c.fireWait(t, m, 5*time.Second)
 			}
-			all, m := flashesOver(t, m, c)
+			all, _ := flashesOver(t, m, c)
 			if n := strings.Count(all, tc.flash); n != 1 {
 				t.Errorf("the flash %q was shown %d times in\n%s", tc.flash, n, all)
 			}
@@ -160,7 +160,7 @@ func TestCAP1_ExistsDeniedSkipsThePinAndTheFilterStillScans(t *testing.T) {
 	}
 	n := len(f.Records())
 	m = press(t, m, "ctrl+r")
-	m = press(t, m, "/", "ctrl+u", "z", "z", "z", "enter")
+	press(t, m, "/", "ctrl+u", "z", "z", "z", "enter")
 	for _, c := range cmdsAfter(f, n) {
 		if strings.HasPrefix(c, "EXISTS ") {
 			t.Errorf("EXISTS was sent again: %s", c)

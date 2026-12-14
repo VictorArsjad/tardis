@@ -10,8 +10,6 @@ import (
 	"github.com/VictorArsjad/tardis/internal/executor"
 )
 
-const noperm = "NOPERM this user has no permissions to run the '%s' command"
-
 // rec runs args on a fake scripted to answer errText, and returns the record.
 func rec(t *testing.T, errText string, args ...any) executor.Record {
 	t.Helper()
