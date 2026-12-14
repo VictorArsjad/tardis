@@ -12,39 +12,57 @@ import (
 // TestCAP1_DeniedMatcher holds the one function that decides that a server
 // reply means "this instance does not serve that command" (CAP-1).
 func TestCAP1_DeniedMatcher(t *testing.T) {
+	// Sources: "redis" = the server's own source (networking.c, acl.c),
+	// quoted from memory of the code, "valkey" = the same lineage. Managed
+	// services (ElastiCache, MemoryDB, Azure Cache, Memorystore) disable a
+	// command by renaming or removing it, which Redis reports as the plain
+	// unknown-command error below; their own wording was NOT verified against
+	// their docs (the lookup was unavailable), so those lines are "assumed".
 	yes := []string{
-		"ERR unknown command 'MEMORY', with args beginning with: 'USAGE' 'k' ",
-		"ERR unknown command `MEMORY`, with args beginning with: `USAGE`, `k`,",
-		"NOPERM this user has no permissions to run the 'info' command",
-		"NOPERM User tardis has no permissions to run the 'dbsize' command",
-		"NOPERM this user has no permissions to run the 'unlink' command or its subcommand",
-		"ERR unknown command",
-		"ERR This command is disabled.",
-		"ERR this command is disabled by the administrator",
-		"ERR command not allowed",
-		"ERR command not allowed when used in this context",
-		"ERR unknown subcommand 'docs'. Try COMMAND HELP.",
-		"ERR Unknown subcommand or wrong number of arguments for 'docs'. Try COMMAND HELP.",
-		"ERR command not supported",
-		"err UNKNOWN COMMAND 'x'",
+		"ERR unknown command 'MEMORY', with args beginning with: 'USAGE' 'k' ",              // redis
+		"ERR unknown command `MEMORY`, with args beginning with: `USAGE`, `k`,",             // redis 6
+		"NOPERM this user has no permissions to run the 'info' command",                     // redis 6.0
+		"NOPERM User tardis has no permissions to run the 'dbsize' command",                 // redis 7 acl.c
+		"NOPERM this user has no permissions to run the 'unlink' command or its subcommand", // redis 6
+		"ERR unknown command",                               // assumed: managed services, bare form
+		"ERR unknown command 'INFO'",                        // valkey / assumed: managed services
+		"ERR This command is disabled.",                     // assumed: managed services
+		"ERR this command is disabled by the administrator", // assumed
+		"ERR command not supported",                         // assumed
+		"ERR unknown subcommand 'docs'. Try COMMAND HELP.",  // redis 7
+		"ERR Unknown subcommand or wrong number of arguments for 'docs'. Try COMMAND HELP.", // redis 6
 	}
 	for _, s := range yes {
 		if !executor.DeniedText(s) {
 			t.Errorf("%q is not read as a denied command", s)
 		}
 	}
+	// Every other error prefix can never match, whatever words follow it
+	// (B1: OOM says "command not allowed" and is a moment, not a session).
 	no := []string{
 		"",
-		"WRONGTYPE Operation against a key holding the wrong kind of value",
-		"READONLY You can't write against a read only replica.",
+		"OOM command not allowed when used memory > 'maxmemory'.",
+		"OOM command not allowed when used memory > 'maxmemory'. unknown command",
+		"MISCONF Redis is configured to save RDB snapshots, but it is currently not able to persist on disk. Commands that may modify the data set are disabled",
+		"NOREPLICAS Not enough good replicas to write.",
+		"EXECABORT Transaction discarded because of previous errors.",
+		"NOAUTH Authentication required.",
 		"LOADING Redis is loading the dataset in memory",
+		"BUSY Redis is busy running a script. unknown command",
+		"READONLY You can't write against a read only replica.",
+		"WRONGTYPE Operation against a key holding the wrong kind of value",
+		"MOVED 3999 127.0.0.1:6381",
+		"ASK 3999 127.0.0.1:6381",
+		"CLUSTERDOWN The cluster is down",
+		"TRYAGAIN Multiple keys request during rehashing of slot",
 		"ERR wrong number of arguments for 'get' command",
 		"ERR syntax error",
+		"ERR Command not allowed inside a transaction",
+		"ERR command not allowed when used in this context",
+		"err unknown command 'x'", // the prefix is the server's: upper case
 		"NOPERM No permissions to access a key",
 		"NOPERM this user has no permissions to access one of the keys used as arguments",
 		"NOPERM No permissions to access a channel",
-		"BUSY Redis is busy running a script",
-		"MOVED 3999 127.0.0.1:6381",
 		"dial tcp 127.0.0.1:6379: connect: connection refused",
 		"EOF",
 	}

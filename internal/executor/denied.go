@@ -15,25 +15,35 @@ func Denied(err error) bool {
 	return DeniedText(err.Error())
 }
 
-// deniedWords are the texts, lower case, of the replies that mean a command is
-// not served: Redis and Valkey (unknown command, unknown subcommand, NOPERM),
-// and the managed services that disable commands (ElastiCache, MemoryDB, Azure
-// Cache, Memorystore: "unknown command", "this command is disabled",
-// "command not allowed", "command not supported").
-var deniedWords = []string{
-	"unknown command", "unknown subcommand", "command is disabled", "command is not allowed",
-	"command not allowed", "command not supported", "command is not supported", "command is not available",
+// errWords are what follows the ERR prefix when the instance does not serve a
+// command, lower case: Redis and Valkey ("unknown command 'X', with args
+// beginning with", "unknown subcommand 'x'. Try X HELP."), and the wording
+// assumed for managed services that disable a command ("this command is
+// disabled", "command not supported"; unverified, see denied_test.go).
+var errWords = []string{
+	"unknown command", "unknown subcommand", "command is disabled", "command not supported", "command is not supported",
 }
 
-// DeniedText is Denied for the text of a reply.
+// DeniedText is Denied for the text of a reply. It reads the reply's prefix
+// token (its first word, as the server wrote it) and nothing else decides:
+// only NOPERM and ERR can match, so OOM, MISCONF, NOREPLICAS, EXECABORT,
+// NOAUTH, LOADING, BUSY, READONLY, WRONGTYPE, MOVED, ASK, CLUSTERDOWN and
+// TRYAGAIN never do, whatever words follow ("OOM command not allowed ..." is a
+// moment of low memory, not a missing command).
 func DeniedText(s string) bool {
-	s = strings.ToLower(s)
-	for _, w := range deniedWords {
-		if strings.Contains(s, w) {
-			return true
+	prefix, rest, _ := strings.Cut(s, " ")
+	switch prefix {
+	case "NOPERM":
+		// NOPERM is also what a key or channel pattern of the ACL answers:
+		// that user can run the command, only not on this key.
+		return !strings.Contains(strings.ToLower(rest), "to access")
+	case "ERR":
+		rest = strings.ToLower(rest)
+		for _, w := range errWords {
+			if strings.Contains(rest, w) {
+				return true
+			}
 		}
 	}
-	// NOPERM is also what a key or channel pattern of the ACL answers: that
-	// user can run the command, only not on this key.
-	return strings.HasPrefix(s, "noperm") && !strings.Contains(s, "to access")
+	return false
 }
