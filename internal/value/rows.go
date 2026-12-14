@@ -15,7 +15,8 @@ import (
 
 // Table is a Window of elements shown as rows with columns: a hash's fields
 // and values, a set's members, a list's indexes and items, a sorted set's
-// members and scores. The pane draws the cells in columns and moves a
+// members and scores. (A stream's entries are a Table of their own kind: see
+// streamWindow.) The pane draws the cells in columns and moves a
 // selected row over them; it never wraps them, so a cell is one line.
 //
 // What a window is, honestly:
@@ -315,9 +316,9 @@ func (w rowWindow) Next(ctx context.Context, exec executor.Executor, key string)
 	}
 	n, err := w.next(ctx, exec, key)
 	if err != nil {
-		if errors.Is(err, ErrEnd) { // the value shrank: nothing follows
+		if errors.Is(err, ErrEnd) { // the value shrank, or is gone: nothing follows
 			w.next = nil
-			return w, ErrEnd
+			return w, endOrGone(ctx, exec, key)
 		}
 		return w, err
 	}

@@ -14,6 +14,14 @@ func KeyGone(name string) flash.Message {
 	return warn(fmt.Sprintf("key %s no longer exists", layout.EscapeName(name)))
 }
 
+// OrderLabel is a stream's order as the title shows it.
+func OrderLabel(o value.Order) string {
+	if o == value.Newest {
+		return "newest first"
+	}
+	return "oldest first"
+}
+
 // EndOfValue is for `m` at the last page, or a page read that found no bytes.
 func EndOfValue() flash.Message { return info("end of value") }
 

@@ -38,6 +38,9 @@ type Keyspace struct {
 	Lists  map[string][]string
 	ZSets  map[string][]ZMember
 	ZPairs bool
+	// Streams are the entries of stream keys, oldest first, for XLEN, XRANGE
+	// and XREVRANGE (keyspace_stream.go).
+	Streams map[string][]StreamEntry
 	// ScanCap, when set, is the most elements a HSCAN/SSCAN page returns
 	// whatever COUNT says (COUNT is only a hint).
 	ScanCap int
@@ -74,6 +77,9 @@ func (k *Keyspace) TypeOf(name string) string {
 	}
 	if _, ok := k.ZSets[name]; ok {
 		return "zset"
+	}
+	if _, ok := k.Streams[name]; ok {
+		return "stream"
 	}
 	return "string"
 }
@@ -130,9 +136,10 @@ func (k *Keyspace) Install(f *executor.Fake) {
 		}
 		return executor.Reply{Value: out}
 	})
+	k.installStreams(f)
 	f.ScriptFunc("SCAN", k.scan)
 	f.ScriptFunc("EXISTS", func(args []any) executor.Reply {
-		if slices.Contains(k.Names, fmt.Sprint(args[1])) {
+		if name := fmt.Sprint(args[1]); slices.Contains(k.Names, name) && k.Types[name] != "none" {
 			return executor.Reply{Value: int64(1)}
 		}
 		return executor.Reply{Value: int64(0)}
@@ -152,6 +159,9 @@ func (k *Keyspace) Install(f *executor.Fake) {
 			start, _ := strconv.Atoi(fmt.Sprint(args[2]))
 			end, _ := strconv.Atoi(fmt.Sprint(args[3]))
 			return executor.Reply{Value: getRange(v, start, end)}
+		}
+		if k.Types[name] == "none" {
+			return executor.Reply{Value: ""} // a gone key
 		}
 		if k.HLL[name] {
 			return executor.Reply{Value: "HYLL"}

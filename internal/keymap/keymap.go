@@ -66,6 +66,7 @@ const (
 	ScrollBottom
 	CycleFormat // f: text → json → hex, a view only
 	ValueMore   // m: the next window of a large value
+	ToggleOrder // o: a stream, oldest or newest first
 	// The command log's actions (log.go has its table).
 	ShowLog // open the command log (global)
 	ToggleAuto
@@ -172,6 +173,8 @@ func elemWhen(a Action) func(Ctx) bool {
 	return func(c Ctx) bool { return slices.Contains(elemActions[c.ValueType], a) }
 }
 
+func onStream(c Ctx) bool { return c.ValueType == "stream" }
+
 // keysList is the keys list view's table, in hint-bar order.
 var keysList = []Binding{
 	{Key: "j/k", Label: "move selection", Redis: "none", Hint: "move", Keys: []string{"j", "down"}, Action: MoveDown},
@@ -203,7 +206,8 @@ var valuePane = []Binding{
 	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"g"}, Action: ScrollTop},
 	{Key: "g/G", Label: "jump to top / bottom", Redis: "none", Keys: []string{"G"}, Action: ScrollBottom, Unlisted: true},
 	{Key: "f", Label: "cycle format (text, json, hex)", Redis: "none", Hint: "format", Keys: []string{"f"}, Action: CycleFormat},
-	{Key: "m", Label: "load more", Redis: "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000 / LRANGE|ZRANGE key <start> <end>", Hint: "more", Keys: []string{"m"}, Action: ValueMore},
+	{Key: "m", Label: "load more", Redis: "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000 / LRANGE|ZRANGE key <start> <end> / XRANGE|XREVRANGE key <id> + COUNT 100", Hint: "more", Keys: []string{"m"}, Action: ValueMore},
+	{Key: "o", Label: "toggle order (oldest / newest first)", Redis: "XRANGE key - + COUNT 100 / XREVRANGE key + - COUNT 100", Hint: "order", Keys: []string{"o"}, Action: ToggleOrder, When: onStream},
 	{Key: "e", Label: "edit value", Redis: "SET key value KEEPTTL / HSET key field value", Hint: "edit", HintLow: true, Keys: []string{"e"}, Action: EditValue, Write: true, When: elemWhen(EditValue)},
 	{Key: "a", Label: "add field", Redis: "HSET key field value", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddElem, Write: true, When: elemWhen(AddElem)},
 	{Key: "d", Label: "delete field", Redis: "HDEL key field", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: DeleteElem, Write: true, When: elemWhen(DeleteElem)},

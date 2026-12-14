@@ -5,7 +5,7 @@
 //
 // The pane talks to a Window, whatever the key's type. A window is one of two
 // kinds: TextWindow (a string: lines to wrap) or Table (a hash, a set, a list, a
-// sorted set: rows with columns and a selected row). A new type adds one
+// sorted set, a stream: rows with columns and a selected row). A new type adds one
 // reader to Open's switch and implements one of the two kinds.
 package value
 
@@ -58,7 +58,8 @@ type Window interface {
 	More() bool
 	// Next reads the following page, which replaces this one: memory stays
 	// flat however long the value is. At the end it returns ErrEnd (with the
-	// window as it now knows it).
+	// window as it now knows it); if the key was deleted or expired since,
+	// ErrGone.
 	Next(ctx context.Context, exec executor.Executor, key string) (Window, error)
 }
 
@@ -70,11 +71,21 @@ type TextWindow interface {
 	Lines(f Format) (lines []string, note Note)
 }
 
+// Ordered is a Table whose rows can be read oldest or newest first: a stream.
+type Ordered interface {
+	Table
+	// Order is the order the window is read in.
+	Order() Order
+	// Reorder reads the first window of the key in the other order. It returns
+	// ErrGone if the key no longer exists.
+	Reorder(ctx context.Context, exec executor.Executor, key string) (Window, error)
+}
+
 // Opened is a key as the value pane opens it.
 type Opened struct {
 	Info Info
-	// Window is nil when the key is gone, and for a type whose reader is not
-	// written yet (the pane shows a placeholder).
+	// Window is nil when the key is gone, and for a type tardis cannot open
+	// (keys.Supported says which).
 	Window Window
 }
 
@@ -97,17 +108,21 @@ func Open(ctx context.Context, exec executor.Executor, key string) (Opened, erro
 		w, err = openList(ctx, exec, key)
 	case "zset":
 		w, err = openZSet(ctx, exec, key)
+	case "stream":
+		w, err = openStream(ctx, exec, key, Oldest)
 	default:
 		return Opened{Info: info}, nil
 	}
-	if errors.Is(err, errVanished) {
+	if errors.Is(err, ErrGone) {
 		return Opened{Info: Info{Type: "none"}}, nil
 	}
 	return Opened{Info: info, Window: w}, err
 }
 
-// errVanished is what a reader returns when the key is gone after the probe.
-var errVanished = errors.New("key vanished")
+// ErrGone is what a reader returns when the key no longer exists: after the
+// probe, or when Next, or a stream's Reorder, finds it deleted or expired
+// (VIEW-12). Open turns it into Info.Gone().
+var ErrGone = errors.New("key no longer exists")
 
 // ErrEnd is what Next returns when no bytes follow.
 var ErrEnd = errors.New("end of value")

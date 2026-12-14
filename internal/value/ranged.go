@@ -79,12 +79,12 @@ func (sp rangeSpec) open(ctx context.Context, exec executor.Executor, key string
 		return nil, err
 	}
 	if size == 0 {
-		return nil, errVanished
+		return nil, ErrGone
 	}
 	w, err := sp.window(ctx, exec, key, 0, size, rangeCount)
 	switch {
 	case errors.Is(err, ErrEnd):
-		return nil, errVanished // the key was there for the size and gone for the read
+		return nil, ErrGone // the key was there for the size and gone for the read
 	case err != nil:
 		return nil, err
 	}

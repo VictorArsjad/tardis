@@ -7,7 +7,7 @@ import (
 )
 
 // UnboundedReadsIn returns the display of every sent command that reads a
-// whole value in one go: GET, HGETALL, SMEMBERS, or LRANGE/ZRANGE ending at -1.
+// whole value in one go: GET, HGETALL, SMEMBERS, LRANGE/ZRANGE ending at -1, or XRANGE/XREVRANGE without COUNT.
 // The value readers never send these, even after a size check says "small",
 // because the key may grow between the check and the read (VIEW-2, NFR-4,
 // ADR-0003). It is not part of the suite-wide NFR-10 list: the raw prompt may
@@ -30,6 +30,8 @@ func unboundedRead(full string) bool {
 	switch strings.ToUpper(f[0]) {
 	case "GET", "HGETALL", "SMEMBERS":
 		return true
+	case "XRANGE", "XREVRANGE": // bounded only by COUNT n
+		return len(f) < 6 || !strings.EqualFold(f[len(f)-2], "COUNT")
 	case "LRANGE", "ZRANGE":
 		for len(f) > 1 && strings.EqualFold(f[len(f)-1], "WITHSCORES") {
 			f = f[:len(f)-1]

@@ -75,8 +75,8 @@ func (m Model) keysTitle() string {
 }
 
 // valueTitle is the value pane's title (VIEW-13): the open key, its type,
-// size, TTL and format once the value is read, and just the key and its type
-// until then (and for the types whose views come later).
+// size, TTL and format once the value is read (and a stream's order), and just
+// the key and its type until then.
 func (m Model) valueTitle(lay screenLayout) string {
 	if lay.focus != focusValue {
 		return "VALUE"
@@ -96,8 +96,7 @@ func typeLabel(e keys.Entry) string {
 }
 
 // valueBody is the value pane's content, exactly lay.bodyH lines of
-// lay.valueW cells: the string, or for the types whose views come later a
-// placeholder with the key's type and TTL.
+// lay.valueW cells: the window, or a note while it is read.
 func (m Model) valueBody(lay screenLayout) []string {
 	var lines []string
 	switch {
@@ -107,13 +106,6 @@ func (m Model) valueBody(lay screenLayout) []string {
 		return m.windowBody(lay)
 	case m.val.loading:
 		lines = []string{hintStyle.Render(" " + msg.Loading)}
-	default:
-		e := m.nav.top().entry
-		ttl := "?"
-		if e.TTLKnown {
-			ttl = keys.FormatTTL(e.TTL)
-		}
-		lines = []string{" TYPE  " + typeLabel(e), " TTL   " + ttl, "", hintStyle.Render(" (the value itself is not shown yet)")}
 	}
 	return layout.Block(lines, lay.valueW, lay.bodyH)
 }

@@ -134,7 +134,7 @@ func TestVIEW4_TheValueMoreRowIsTypeNeutral(t *testing.T) {
 		if r.Key != "m" {
 			continue
 		}
-		if r.Label != "load more" || r.Redis != "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000 / LRANGE|ZRANGE key <start> <end>" {
+		if r.Label != "load more" || r.Redis != "GETRANGE key <start> <end> / HSCAN|SSCAN key <cursor> COUNT 1000 / LRANGE|ZRANGE key <start> <end> / XRANGE|XREVRANGE key <id> + COUNT 100" {
 			t.Errorf("m row = %q, %q", r.Label, r.Redis)
 		}
 		return
@@ -248,5 +248,44 @@ func TestEDIT9_EditorViewKeysAndFooter(t *testing.T) {
 	}
 	if got := keymap.FooterLine(keymap.Editor, keymap.Ctx{}); got != "ctrl-s save   Esc cancel" {
 		t.Errorf("footer = %q", got)
+	}
+}
+
+// o toggles a stream's order: it is in the value pane's table only for a
+// stream, and no binding there edits one (VIEW-8).
+func TestVIEW8_OnlyAStreamHasTheOrderKeyAndNoEditKeys(t *testing.T) {
+	has := func(c keymap.Ctx, key string) bool {
+		for _, r := range keymap.For(keymap.ValuePane, c) {
+			if r.Key == key {
+				return true
+			}
+		}
+		_, routed := keymap.Match(keymap.ValuePane, c, key)
+		return routed
+	}
+	if has(keymap.Ctx{}, "o") {
+		t.Error("o is bound outside a stream")
+	}
+	if !has(keymap.Ctx{ValueType: "stream"}, "o") {
+		t.Error("o is not bound in a stream")
+	}
+	for _, key := range []string{"e", "a"} {
+		if has(keymap.Ctx{ValueType: "stream"}, key) {
+			t.Errorf("%s is bound in the value pane of a stream", key)
+		}
+	}
+	if has(keymap.Ctx{ValueType: "stream"}, "d") {
+		t.Error("d (delete element) is bound in the value pane of a stream; the key itself is deleted from the keys list")
+	}
+}
+
+// o belongs to streams only, by the type of the open key (the same Ctx.Type
+// every type-specific row keys on).
+func TestVIEW8_OIsBoundByTheTypeOfTheOpenKey(t *testing.T) {
+	for typ, want := range map[string]bool{"stream": true, "list": false, "hash": false, "": false} {
+		_, got := keymap.Match(keymap.ValuePane, keymap.Ctx{ValueType: typ}, "o")
+		if got != want {
+			t.Errorf("o with type %q routes = %v, want %v", typ, got, want)
+		}
 	}
 }

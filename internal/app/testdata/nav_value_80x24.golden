@@ -1,11 +1,11 @@
  Server:  127.0.0.1:6379 db0    Keys:    1204
  Version: Redis 7.4.1           Memory:  1.00M
  Role:    master                Clients: 3
-╭─ user:1042  (stream) ────────────────────────────────────────────────────────╮
-│ TYPE  stream                                                                 │
-│ TTL   7200 (2h)                                                              │
+╭─ user:1042  hash  HLEN 1  TTL 7200 (2h)  fmt text ───────────────────────────╮
+│ FIELD  VALUE                                                                 │
+│ name   ann                                                                   │
 │                                                                              │
-│ (the value itself is not shown yet)                                          │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
@@ -20,5 +20,5 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- j/k scroll  f format  m more  t ttl  Esc back  : command  ? help  :q quit
- TTL user:1042   ✓ 1 item  0.0ms
+ j/k scroll  f format  m more  e edit  Esc back  : command  ? help  :q quit
+ HSCAN user:1042 0 COUNT 1000   ✓ 2 items  0.0ms

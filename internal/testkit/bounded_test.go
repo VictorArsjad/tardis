@@ -12,6 +12,7 @@ func TestVIEW2_UnboundedReadCheckFiresOnWholeValueReads(t *testing.T) {
 	for _, args := range [][]any{
 		{"GET", "k"}, {"get", "k"}, {"HGETALL", "h"}, {"SMEMBERS", "s"},
 		{"LRANGE", "l", 0, -1}, {"ZRANGE", "z", 0, -1, "WITHSCORES"},
+		{"XRANGE", "s", "-", "+"}, {"xrevrange", "s", "+", "-"}, {"XRANGE", "s", "-", "+", "COUNT"},
 	} {
 		f := executor.NewFake(&recTB{})
 		send(f, args...)
@@ -26,6 +27,7 @@ func TestVIEW2_UnboundedReadCheckAllowsBoundedReads(t *testing.T) {
 	for _, args := range [][]any{
 		{"GETRANGE", "k", 0, 65535}, {"HSCAN", "h", 0, "COUNT", 1000}, {"SSCAN", "s", 0, "COUNT", 1000},
 		{"LRANGE", "l", 0, 999}, {"ZRANGE", "z", 0, 999, "WITHSCORES"}, {"STRLEN", "GET"},
+		{"XLEN", "s"}, {"XRANGE", "s", "-", "+", "COUNT", 100}, {"XREVRANGE", "s", "+", "-", "COUNT", 100},
 	} {
 		send(f, args...)
 	}

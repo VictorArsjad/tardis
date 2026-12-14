@@ -34,11 +34,7 @@ type overlayState struct {
 // keyCtx is the mode and session facts the keymap's rows depend on. Read-only
 // mode and the missing capabilities join it with their tickets.
 func (m Model) keyCtx() keymap.Ctx {
-	c := keymap.Ctx{Filter: m.keys.Filter() != ""}
-	if m.nav.deep() {
-		c.ValueType = m.val.info.Type
-	}
-	return c
+	return keymap.Ctx{Filter: m.keys.Filter() != "", ValueType: m.openType()}
 }
 
 // showOverlay opens content over the current view. With closeOverlay it is
