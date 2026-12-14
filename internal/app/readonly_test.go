@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/VictorArsjad/tardis/internal/app"
+	"github.com/VictorArsjad/tardis/internal/caps"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/guard"
 	"github.com/VictorArsjad/tardis/internal/keymap"
@@ -133,7 +134,7 @@ func TestREAD1_ReadKeysStillWorkInReadOnlyMode(t *testing.T) {
 		t.Errorf("filter prompt did not open: %q", hint)
 	}
 	m = press(t, m, "esc", "enter", "f", "o", "m", "?", "esc")
-	if s := screen(m); !strings.Contains(s, "user:1042") {
+	if s := screen(m); !strings.Contains(s, "session:9") { // j moved the selection there, and Enter opened it
 		t.Errorf("keys list broken after read keys:\n%s", s)
 	}
 }
@@ -141,7 +142,16 @@ func TestREAD1_ReadKeysStillWorkInReadOnlyMode(t *testing.T) {
 func TestREAD2_RawWritesAreRefusedWithTheCommandNamed(t *testing.T) {
 	m, f := startGuard(t, &db{Names: numbered(1)}, true)
 	f.Script("TTL", executor.Reply{Value: int64(5)}, 0)
-	f.Script("COMMAND", cmdInfoReply("newwrite", "write", "denyoom", "fast"), 0)
+	f.ScriptFunc("COMMAND", func(args []any) executor.Reply { // only NEWWRITE is a server-flagged write
+		name, _ := args[2].(string)
+		if name == "newwrite" {
+			return cmdInfoReply(name, "write", "denyoom", "fast")
+		}
+		if name == "ttl" {
+			return cmdInfoReply(name, "readonly", "fast")
+		}
+		return executor.Reply{Value: []any{nil}} // the server does not have the command
+	})
 	n := len(f.Records())
 	for _, line := range []string{
 		"SET k v", "DEL k", "FLUSHDB", "FLUSHALL", "LPUSH l a", "SUNIONSTORE d a b",
@@ -173,9 +183,14 @@ func TestREAD2_RawWritesAreRefusedWithTheCommandNamed(t *testing.T) {
 	if refused < 9 {
 		t.Errorf("%d refused records, want at least 9 (the log shows the refusals)", refused)
 	}
+	// A read-only refusal is a guard refusal, never a server denial: it must
+	// not mark any capability unavailable (CAP-1 counts server replies only).
+	if strings.Contains(screen(m), "unavailable") {
+		t.Errorf("a read-only refusal marked a capability:\n%s", screen(m))
+	}
 	m = rawRun(t, m, "TTL k") // reads still run
 	if got := userSent(f, n); len(got) != 1 || got[0] != "TTL k" {
-		t.Errorf("read after refusals: sent %v", got)
+		t.Errorf("read after refusals: sent %v:\n%s", got, screen(m))
 	}
 }
 
@@ -232,6 +247,18 @@ func TestREAD3_HEAD4_HeaderPadlockUnicodeAndASCII(t *testing.T) {
 	}
 }
 
+// A write key the server cannot serve anyway (CAP-1) must not flash
+// "read-only mode" even in read-only mode: its reason is the capability.
+func TestREAD1_CapsDeniedWriteKeyDoesNotFlashReadOnly(t *testing.T) {
+	deniedCaps := keymap.Ctx{ReadOnly: true, Caps: map[string]string{string(caps.Unlink): "ERR unknown command 'UNLINK'"}}
+	if a, ok := keymap.Match(keymap.KeysList, deniedCaps, "d"); ok {
+		t.Errorf("caps-denied d in read-only mode = %v, %v; want no match (no read-only flash)", a, ok)
+	}
+	if a, ok := keymap.Match(keymap.KeysList, keymap.Ctx{ReadOnly: true}, "d"); !ok || a != keymap.ReadOnlyBlocked {
+		t.Errorf("d in read-only mode = %v, %v; want ReadOnlyBlocked", a, ok)
+	}
+}
+
 func TestREAD4_NoRuntimeToggle(t *testing.T) {
 	for _, c := range keymap.Commands() {
 		if strings.Contains(strings.ToLower(c), "readonly") || strings.Contains(strings.ToLower(c), "read-only") {
@@ -246,14 +273,14 @@ func TestREAD4_NoRuntimeToggle(t *testing.T) {
 		t.Errorf("raw READONLY not refused as connection state:\n%s", screen(m))
 	}
 	n := len(f.Records())
-	m = press(t, m, "d")
+	m = press(t, m, "esc", "d") // out of the raw pane, then the write key again
 	if !strings.Contains(screen(m), "read-only mode") || len(userSent(f, n)) != 0 {
 		t.Errorf("mode changed after raw READONLY:\n%s", screen(m))
 	}
 	// Normal mode: raw READONLY does not turn read-only on either.
 	m2, _ := startGuard(t, writeDB(), false)
 	m2 = rawRun(t, m2, "READONLY")
-	m2 = press(t, m2, "d")
+	m2 = press(t, m2, "esc", "d")
 	if !hasDialog(m2) {
 		t.Errorf("normal mode lost its delete dialog after raw READONLY:\n%s", screen(m2))
 	}
@@ -303,8 +330,7 @@ func TestAC15_NoWriteCommandIsSentInReadOnlyMode(t *testing.T) {
 				if !r.Sent() {
 					continue
 				}
-				name, _, _ := strings.Cut(r.Display(), " ")
-				if guard.IsWrite(name) {
+				if guard.IsWrite(strings.Fields(r.Display())) {
 					t.Errorf("%s: write command sent in read-only mode: %s", v.name, r.Display())
 				}
 			}

@@ -118,20 +118,20 @@ func TestCONN10_VersionWorksWithBrokenREDIS_URL(t *testing.T) {
 }
 
 func TestNFR16_UnsetTERMMeansNoColourButUnicode(t *testing.T) {
-	o := uiOptions("h:1", 0, map[string]string{})
+	o := uiOptions("h:1", 0, false, map[string]string{})
 	if !o.Theme.NoColor || o.Theme.ASCII {
 		t.Errorf("TERM unset: %+v", o.Theme)
 	}
 }
 
 func TestNFR16_UIOptionsDecideTheThemeOnce(t *testing.T) {
-	if o := uiOptions("h:1", 2, map[string]string{"TERM": "xterm", "NO_COLOR": "1"}); !o.Theme.NoColor || o.Addr != "h:1" || o.DB != 2 {
+	if o := uiOptions("h:1", 2, true, map[string]string{"TERM": "xterm", "NO_COLOR": "1"}); !o.Theme.NoColor || o.Addr != "h:1" || o.DB != 2 || !o.ReadOnly {
 		t.Errorf("%+v", o)
 	}
-	if o := uiOptions("h:1", 0, map[string]string{"TERM": "xterm"}); o.Theme.NoColor {
+	if o := uiOptions("h:1", 0, false, map[string]string{"TERM": "xterm"}); o.Theme.NoColor || o.ReadOnly {
 		t.Errorf("%+v", o)
 	}
-	if o := uiOptions("h:1", 0, map[string]string{"TERM": "xterm", "NO_COLOR": ""}); o.Theme.NoColor {
+	if o := uiOptions("h:1", 0, false, map[string]string{"TERM": "xterm", "NO_COLOR": ""}); o.Theme.NoColor {
 		t.Errorf("an empty NO_COLOR is not set: %+v", o)
 	}
 }

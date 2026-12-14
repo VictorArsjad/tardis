@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/VictorArsjad/tardis/internal/keymap"
+	"github.com/VictorArsjad/tardis/internal/msg"
 	"github.com/VictorArsjad/tardis/internal/overlay"
 )
 
@@ -31,7 +32,7 @@ type overlayState struct {
 // keyCtx is the mode and session facts the keymap's rows depend on. Read-only
 // mode and the missing capabilities join it with their tickets.
 func (m Model) keyCtx() keymap.Ctx {
-	return keymap.Ctx{Filter: m.keys.Filter() != "", ValueType: m.openType(), Caps: m.cap.reg.Reasons()}
+	return keymap.Ctx{Filter: m.keys.Filter() != "", ValueType: m.openType(), Caps: m.cap.reg.Reasons(), ReadOnly: m.opts.ReadOnly}
 }
 
 // showOverlay opens content over the current view. With closeOverlay it is
@@ -88,6 +89,9 @@ func (helpContent) Rebuild(m Model) overlay.Box {
 		return k + strings.Repeat(" ", kw-ansi.StringWidth(k)+2) + a + strings.Repeat(" ", lw-ansi.StringWidth(a)+2) + r
 	}
 	lines := []string{m.sty.Bold.Render(row("KEY", "ACTION", "REDIS COMMAND"))}
+	if m.opts.ReadOnly { // READ-1: said once, near the top; the rows are already gone
+		lines = append([]string{msg.ReadOnlyHelpNote, ""}, lines...)
+	}
 	for _, r := range rows {
 		lines = append(lines, row(r.Key, r.Label, r.RedisText()))
 	}

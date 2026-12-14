@@ -63,11 +63,12 @@ func dash(s string) string {
 }
 
 // View draws the instance part of the one-line header: no padding, no width, no
-// stale mark (the app draws that from Stale).
-func (s State) View(addr string, db int) string {
+// stale mark (the app draws that from Stale). lock is the read-only padlock
+// (" 🔒" or " [RO]"; HEAD-4), drawn right after db<N>; empty in normal mode.
+func (s State) View(addr string, db int, lock string) string {
 	server := dash(strings.TrimSpace(s.Info.Server + " " + s.Info.Version))
-	return fmt.Sprintf(" %s  db%d  %s  %s  keys %s  mem %s  clients %s",
-		addr, db, server, dash(s.Info.Role), dash(s.Keys), dash(s.Info.Memory), dash(s.Info.Clients))
+	return fmt.Sprintf(" %s  db%d%s  %s  %s  keys %s  mem %s  clients %s",
+		addr, db, lock, server, dash(s.Info.Role), dash(s.Keys), dash(s.Info.Memory), dash(s.Info.Clients))
 }
 
 // columnGap is the number of columns between the two header columns.
@@ -75,10 +76,13 @@ const columnGap = 4
 
 // Columns are the two labelled columns of the header, one string per row:
 // Server, Version, Role; then Keys, Memory, Clients. Labels are padded so the
-// values line up. Each row of the first column starts with one space.
-func (s State) Columns(addr string, db int) (first, second []string) {
+// values line up. Each row of the first column starts with one space. lock
+// (HEAD-4) follows db<N> on the Server row, before the columns are joined, so
+// its width (the padlock is 2 cells) pads the other rows and the second
+// column stays aligned.
+func (s State) Columns(addr string, db int, lock string) (first, second []string) {
 	first = []string{
-		" " + label("Server:") + fmt.Sprintf("%s db%d", addr, db),
+		" " + label("Server:") + fmt.Sprintf("%s db%d%s", addr, db, lock),
 		" " + label("Version:") + dash(strings.TrimSpace(s.Info.Server+" "+s.Info.Version)),
 		" " + label("Role:") + dash(s.Info.Role),
 	}
@@ -94,8 +98,8 @@ func (s State) Columns(addr string, db int) (first, second []string) {
 // wider than width, only the first column (the address side) is cut, with an
 // ellipsis, so the values in the second stay whole. If width cannot hold even
 // the second column, the rows are still wider than width.
-func (s State) Rows(addr string, db int, width int) []string {
-	first, second := s.Columns(addr, db)
+func (s State) Rows(addr string, db int, width int, lock string) []string {
+	first, second := s.Columns(addr, db, lock)
 	if layout.MaxWidth(first)+columnGap+layout.MaxWidth(second) > width {
 		room := max(width-columnGap-layout.MaxWidth(second), 0)
 		for i, row := range first {

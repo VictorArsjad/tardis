@@ -117,24 +117,24 @@ func (g Guard) Classify(args []string) Verdict {
 			return refuse(msg.RawDelNoKey)
 		}
 		out := append([]string{"UNLINK"}, args[1:]...) // DEL frees the values in the server's thread
-		return g.write(send(ConfirmWrite, args, out))
+		return g.write(name, send(ConfirmWrite, args, out))
 	case "FLUSHDB":
 		v := send(TypeBack, args, args)
 		v.TypeBack = "db" + strconv.Itoa(g.DB)
-		return g.write(v)
+		return g.write(name, v)
 	case "FLUSHALL":
 		v := send(TypeBack, args, args)
 		v.TypeBack = "all"
-		return g.write(v)
+		return g.write(name, v)
 	}
 	if v, ok := rewrite(name, args); ok {
 		isWrite := writes[name]
 		switch {
 		case v.Kind == Allow && isWrite:
-			return g.write(send(ConfirmWrite, args, v.Args))
+			return g.write(name, send(ConfirmWrite, args, v.Args))
 		case v.Kind == SizeCheck && isWrite:
 			if g.ReadOnly {
-				return refuse(msg.RawReadOnly)
+				return refuse(msg.RawReadOnlyFor(name))
 			}
 			v.After = ConfirmWrite
 		}
@@ -148,15 +148,15 @@ func (g Guard) Classify(args []string) Verdict {
 	case v.Kind == NeedInfo:
 		return v
 	case w:
-		return g.write(send(ConfirmWrite, args, args))
+		return g.write(name, send(ConfirmWrite, args, args))
 	}
 	return send(Allow, args, args)
 }
 
 // write turns a write verdict into the read-only refusal when the mode says so.
-func (g Guard) write(v Verdict) Verdict {
+func (g Guard) write(name string, v Verdict) Verdict {
 	if g.ReadOnly {
-		return refuse(msg.RawReadOnly)
+		return refuse(msg.RawReadOnlyFor(name))
 	}
 	return v
 }

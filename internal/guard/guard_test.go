@@ -204,7 +204,8 @@ func TestREAD2_ReadOnlyModeRefusesWrites(t *testing.T) {
 	g := guard.Guard{ReadOnly: true}
 	for _, line := range []string{"SET k v", "DEL k", "FLUSHDB", "FLUSHALL", "LPUSH l a", "FOO"} {
 		v := classify(g, line)
-		if v.Kind != guard.Refuse || v.Reason != "read-only mode: this command would change data" {
+		name, _, _ := strings.Cut(line, " ")
+		if v.Kind != guard.Refuse || v.Reason != "read-only mode: "+name+" would change data" {
 			t.Errorf("%q: %+v", line, v)
 		}
 	}

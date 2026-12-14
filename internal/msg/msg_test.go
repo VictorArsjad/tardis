@@ -103,7 +103,7 @@ func TestStatusTexts(t *testing.T) {
 		msg.Scanning: "scanning…", msg.Loading: "loading…", msg.Empty: "(empty)",
 		msg.UnsupportedLabel: "unsupported type", msg.TTLGone: "(gone)",
 		msg.RawTruncated: "… truncated at 1,000 items",
-		msg.RawTitle: "raw command", msg.RawNil: "(nil)", msg.RawEmptyList: "(empty array)", msg.RawInteger: "(integer) ", msg.RawError: "(error) ",
+		msg.RawTitle:     "raw command", msg.RawNil: "(nil)", msg.RawEmptyList: "(empty array)", msg.RawInteger: "(integer) ", msg.RawError: "(error) ",
 		msg.NoCommands: "(no commands)", msg.Refused: "refused", msg.Auto: "auto",
 	} {
 		if got != want {

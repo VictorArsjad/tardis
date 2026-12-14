@@ -209,7 +209,7 @@ func TestVIEW2_MultiKeyAndWholeValueReadsAreSizeCheckedFirst(t *testing.T) {
 			t.Errorf("%q: sizes %v limit %d unit %q after %v send %q", tc.line, sizes, v.Check.Limit, v.Check.Unit, v.After, send(v))
 		}
 	}
-	if v := classify(guard.Guard{ReadOnly: true}, "SUNIONSTORE d a b"); v.Kind != guard.Refuse || v.Reason != "read-only mode: this command would change data" {
+	if v := classify(guard.Guard{ReadOnly: true}, "SUNIONSTORE d a b"); v.Kind != guard.Refuse || v.Reason != "read-only mode: SUNIONSTORE would change data" {
 		t.Errorf("read-only: %+v", v)
 	}
 }

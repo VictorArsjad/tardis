@@ -96,6 +96,9 @@ const (
 	Persist // p: PERSIST
 	Rename  // r: prompt for the new name, RENAMENX
 	CopyKey // y: copy the key name
+	// ReadOnlyBlocked is a write key pressed in read-only mode (READ-1): the
+	// root model flashes "read-only mode" and sends nothing.
+	ReadOnlyBlocked
 	// The confirm dialog's actions (confirm.go in package app has its table).
 	ConfirmYes
 	ConfirmNo
@@ -369,6 +372,20 @@ func matchIn(tbl []Binding, c Ctx, key string) (Action, bool) {
 		for _, k := range b.Keys {
 			if k == key {
 				return b.Action, true
+			}
+		}
+	}
+	if c.ReadOnly { // a write key of this view, pressed in read-only mode (READ-1)
+		for _, b := range tbl {
+			// A write key the server cannot serve anyway (CAP-1) does not
+			// flash read-only: its reason is the capability, not the mode.
+			if !b.Write || b.HardWired || b.When != nil && !b.When(c) || b.missing(c) != "" {
+				continue
+			}
+			for _, k := range b.Keys {
+				if k == key {
+					return ReadOnlyBlocked, true
+				}
 			}
 		}
 	}

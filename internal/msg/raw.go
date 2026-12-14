@@ -38,6 +38,16 @@ const (
 	RawCancelled   = "cancelled"
 )
 
+// RawReadOnlyFor is the refusal of a write in read-only mode (READ-2): the
+// command's name, as typed in upper case.
+func RawReadOnlyFor(name string) string { return "read-only mode: " + name + " would change data" }
+
+// ReadOnlyBlocked is the flash for a write key pressed in read-only mode (READ-1).
+func ReadOnlyBlocked() flash.Message { return warn("read-only mode") }
+
+// ReadOnlyHelpNote is the one line the help modal shows in read-only mode (READ-1).
+const ReadOnlyHelpNote = "read-only mode: write keys are off"
+
 // RawKeysHint is the hint under a refused KEYS; pattern is the one typed.
 func RawKeysHint(pattern string) string {
 	return "Try: SCAN 0 MATCH " + pattern + " COUNT 200, or press / in the keys list"

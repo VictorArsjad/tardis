@@ -60,7 +60,7 @@ func run(args []string, env map[string]string, stdout, stderr io.Writer,
 		return 1
 	}
 	defer ex.Close()
-	if err := startUI(ex, uiOptions(cfg.Addr(), cfg.DB, env)); err != nil {
+	if err := startUI(ex, uiOptions(cfg.Addr(), cfg.DB, cfg.ReadOnly, env)); err != nil {
 		fmt.Fprintln(stderr, "tardis:", err)
 		return 1
 	}
@@ -69,8 +69,8 @@ func run(args []string, env map[string]string, stdout, stderr io.Writer,
 
 // uiOptions are the session facts the UI gets. The theme (colour, ASCII) is
 // decided here, once, from the environment (theme.Detect).
-func uiOptions(addr string, db int, env map[string]string) app.Options {
-	return app.Options{Addr: addr, DB: db, Theme: theme.Detect(env)}
+func uiOptions(addr string, db int, readOnly bool, env map[string]string) app.Options {
+	return app.Options{Addr: addr, DB: db, Theme: theme.Detect(env), ReadOnly: readOnly}
 }
 
 func startUI(ex executor.Executor, opts app.Options) error {
