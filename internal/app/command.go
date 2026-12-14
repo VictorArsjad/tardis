@@ -35,6 +35,9 @@ func (m Model) completeCommand() func(string) []string {
 					out = append(out, c)
 				}
 			}
+			if len(out) == 0 && text != "" { // a prefix of an internal command stays that command's (`d` is db, not DEL)
+				out = m.rawNames(text) // RAW-2
+			}
 			return out
 		}
 		if name != "db" {
@@ -53,12 +56,16 @@ func (m Model) completeCommand() func(string) []string {
 
 // promptKey sends a key press to the open `:` prompt and acts on its result.
 func (m Model) promptKey(k tea.KeyPressMsg) (Model, tea.Cmd) {
+	var fetch tea.Cmd
+	if k.String() == "tab" && m.raw.fetch == namesIdle && !strings.Contains(m.cmd.Text(), " ") {
+		m.raw.fetch, fetch = namesLoading, m.fetchNames() // the first Tab asks for the names, once
+	}
 	var res PromptResult
 	m.cmd, res = m.cmd.Update(k, m.completeCommand())
 	if res.Event == PromptSubmitted {
 		return m.runCommand(res.Text)
 	}
-	return m, nil
+	return m, fetch
 }
 
 // runCommand runs a line submitted at the `:` prompt.
@@ -73,8 +80,7 @@ func (m Model) runCommand(line string) (Model, tea.Cmd) {
 	case words[0] == "db":
 		return m.selectDB(words[1:])
 	}
-	// Reserved for raw commands (RAW-4, ticket 18).
-	return m.Show(msg.NotImplemented())
+	return m.runRaw(line) // everything else is a raw command (RAW-4)
 }
 
 // selectDB starts `:db <n>`: Redis answers in selectedMsg, and only then does

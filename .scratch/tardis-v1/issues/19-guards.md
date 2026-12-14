@@ -16,3 +16,10 @@
 - [ ] The test guard (the `executor` forbidden-command check that `NewFake(t)` from ticket 06 registers automatically) treats `FLUSHDB` as forbidden. Add an explicit exemption for a confirmed `FLUSHDB`, meaning the user typed the database name back. An unconfirmed `FLUSHDB` must still fail the test. A test covers both cases.
 - [ ] The guard classifier has table-driven tests; the ticket-18 allowlist is removed.
 - [ ] `make check` passes.
+
+## Notes from ticket 18
+
+- The ticket-18 allowlist is `internal/guard`: `Guard{DB, ReadOnly}.Classify(args) Verdict` with only `Allow` and `Refuse`. Add kinds and their payloads (rewrite args, confirm, type-back text, size check) to `Verdict`; `runRaw` in `app/raw.go` is the one caller to teach. Remove the allowlist, `msg.RawNotYet`, and the SCAN `COUNT` and `GETRANGE` range checks only when the classifier covers them (a huge `SCAN COUNT` and `MEMORY USAGE k SAMPLES 0` block the server).
+- `HGET`, `HMGET` and `LINDEX` were left off the allowlist: one element can be of any size. Size-check them (`HSTRLEN`, or an `LINDEX` bound) before allowing them.
+- The raw reply of a confirmed write must go to the raw pane (`rawReplied`), not to `wrote()`'s flash.
+- `SELECT`, `MULTI`/`WATCH`, `HELLO`, `CLIENT SETNAME` and `SUBSCRIBE` change the state of a pooled connection; keep them refused (or pin a connection first).

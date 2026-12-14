@@ -419,3 +419,16 @@ func TestTx_NoCommandsSendsNothing(t *testing.T) {
 		t.Errorf("results %v, records %v", res, f.Records())
 	}
 }
+
+func TestRAW2_RedactsReportsACredentialInTheArguments(t *testing.T) {
+	for line, want := range map[string]bool{
+		"PING": false, "GET k": false, "ECHO hi": false, "AUTH pw": true, "AUTH user pw": true,
+		"CONFIG SET requirepass x": true, "CONFIG SET maxmemory 1": false, "CONFIG GET requirepass": false,
+		"ACL SETUSER bob >pw": true, "ACL SETUSER bob on": false, "HELLO 3 AUTH u p": true, "HELLO 3": false,
+		"MIGRATE h 1 k 0 5 AUTH pw": true,
+	} {
+		if got := executor.Redacts(strings.Fields(line)); got != want {
+			t.Errorf("Redacts(%q) = %v, want %v", line, got, want)
+		}
+	}
+}

@@ -75,6 +75,7 @@ type Model struct {
 	over      *overlayState    // the open overlay (the help modal), nil when none (help.go)
 	lg        logState         // the command log's hide-auto choice and selection (log.go)
 	val       valueState       // what the value pane shows of the open key (value.go)
+	raw       rawState         // the raw command pane's exchanges and Tab names (raw.go)
 }
 
 // New builds the root model around an executor.
@@ -159,17 +160,21 @@ func (m Model) update(in tea.Msg) (Model, tea.Cmd) {
 			}
 		}
 		return m, nil
+	case rawRepliedMsg:
+		return m.rawReplied(ev)
+	case namesMsg:
+		return m.namesLoaded(ev)
 	case tea.KeyPressMsg:
 		switch {
 		case ev.String() == "ctrl+c": // the one key outside the keymap: it quits in every state
 			m.keys.Stop()
 			return m, tea.Quit
+		case m.cmd.Active(): // the prompt owns every other key while it is open, over the raw pane too
+			return m.promptKey(ev)
 		case m.over != nil: // an overlay's handler owns every other key
 			return m.over.content.Key(m, ev)
 		case m.ask.Active():
 			return m.askKey(ev)
-		case m.cmd.Active(): // the prompt owns every other key while it is open
-			return m.promptKey(ev)
 		case m.flt.Active():
 			return m.filterKey(ev)
 		}

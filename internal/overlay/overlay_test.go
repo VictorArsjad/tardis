@@ -206,3 +206,21 @@ func TestCMD2_KeepScrollsToTheRowAtFit(t *testing.T) {
 		t.Errorf("a kept row already near the view moves it no further than needed:\n%s", out)
 	}
 }
+
+func TestRAW1_ScrollToAndPageMoveByRowsAndStayInside(t *testing.T) {
+	b := box(30).Fit(overlay.Rect{W: 60, H: 14}, overlay.Rect{W: 60, H: 14}) // 9 rows on show
+	show := func(b overlay.Box) string { return ansi.Strip(b.Render(bg(60, 14), false)) }
+	b = b.ScrollTo(12)
+	if out := show(b); !strings.Contains(out, "line 12") || strings.Contains(out, "line 11") {
+		t.Errorf("ScrollTo(12):\n%s", out)
+	}
+	if out := show(b.ScrollTo(1000)); !strings.Contains(out, "line 29") || strings.Contains(out, "line 20") {
+		t.Errorf("ScrollTo past the end stays at the end:\n%s", out)
+	}
+	if out := show(b.ScrollTo(0).Page(1)); !strings.Contains(out, "line 09") || strings.Contains(out, "line 08") {
+		t.Errorf("Page(1):\n%s", out)
+	}
+	if out := show(b.Page(-1).Page(-1).Page(-1)); !strings.Contains(out, "line 00") {
+		t.Errorf("Page(-1) stops at the top:\n%s", out)
+	}
+}

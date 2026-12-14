@@ -8,9 +8,6 @@ import (
 	"github.com/VictorArsjad/tardis/internal/layout"
 )
 
-// NotImplemented is for a `:` line that is not an internal command (RAW-4).
-func NotImplemented() flash.Message { return info("not implemented yet") }
-
 // DBUsage is for `:db` with no argument or too many.
 func DBUsage() flash.Message { return fail("usage: :db <n>") }
 

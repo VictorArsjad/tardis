@@ -9,7 +9,8 @@ package testkit
 // is a group of tests in one package that run one after another and reseed
 // the same database (DBMillion).
 //
-//	DB 0      read-only: the header and DBSIZE checks; no test FLUSHDBs it. The
+//	DB 0      read-only: the header and DBSIZE checks; no test FLUSHDBs it. The raw
+//	          command tests set keys under t18: and UNLINK them in Cleanup. The
 //	          value tests (TestAC10_..., TestAC11_Real...) set keys under their own
 //	          t10:<test>: (t11: hashes and sets, t12: lists and sorted sets) prefix
 //	          and UNLINK them in Cleanup
