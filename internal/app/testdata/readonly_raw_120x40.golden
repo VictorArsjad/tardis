@@ -36,5 +36,5 @@
 │                                              │                                                                       │
 │                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  y copy  : command  ? help  :q quit                                                     
+ j/k move  Enter open  / filter  y copy  z minimal  : command  ? help  :q quit                                          
  SET a b   ✗ refused: read-only mode: SET would change data                                                             

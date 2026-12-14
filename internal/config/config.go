@@ -28,6 +28,7 @@ type Config struct {
 	CACert   string
 	Insecure bool
 	ReadOnly bool
+	Minimal  bool // --minimal was given: start in minimal mode (MIN-7)
 	Version  bool // --version was given: print it and exit
 	Help     bool // --help was given: print Usage and exit
 }
@@ -54,6 +55,7 @@ Options (redis-cli compatible):
   --cacert <file>  CA certificate for verifying the server
   --insecure       Skip server certificate verification
   --readonly       Start in read-only mode
+  --minimal        Start in minimal mode
   --version        Print the version and exit
   --help           Print this help and exit
 
@@ -79,6 +81,7 @@ var options = map[string]option{
 	"--tls":      {false, func(c *Config, _ string) error { c.TLS = true; return nil }},
 	"--insecure": {false, func(c *Config, _ string) error { c.Insecure = true; return nil }},
 	"--readonly": {false, func(c *Config, _ string) error { c.ReadOnly = true; return nil }},
+	"--minimal":  {false, func(c *Config, _ string) error { c.Minimal = true; return nil }},
 	// --version and --help are answered by Resolve before any connection data
 	// is looked at; they take no part in building the Config.
 	"--version": {false, func(*Config, string) error { return nil }},

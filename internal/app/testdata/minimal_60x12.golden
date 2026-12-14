@@ -1,0 +1,12 @@
+ 127.0.0.1:6379 db0 replica RO ⚠ list capped, narrow your f…
+ KEY                                             TYPE   TTL 
+▌session:abc123                                  string 2h  
+ user:1                                          hash   -   
+ key:00002                                       string -   
+ key:00003                                       string -   
+ key:00004                                       string -   
+ key:00005                                       string -   
+ key:00006                                       string -   
+ key:00007                                       string -   
+ key:00008                                       string -   
+ key:00009                                       string -   

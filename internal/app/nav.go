@@ -92,7 +92,7 @@ func (m Model) valueTitle(lay screenLayout) string {
 	}
 	e := m.nav.top().entry
 	if m.val.win != nil {
-		return m.windowTitle(layout.EscapeName(e.Name))
+		return m.windowTitle(layout.EscapeName(e.Name), lay.minimal)
 	}
 	return fmt.Sprintf("%s  (%s)", layout.EscapeName(e.Name), typeLabel(e))
 }

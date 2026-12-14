@@ -8,7 +8,6 @@
 │ queue                       string -1 (none) │                                                                       │
 │                                              │                                                                       │
 │                                              │                                                                       │
-│                                              │                                                                       │
 │                         ┌─ Help: keys list ───────────────────────────────────────────────┐                          │
 │                         │ read-only mode: write keys are off                              │                          │
 │                         │                                                                 │                          │
@@ -20,6 +19,7 @@
 │                         │ m        load more             SCAN <cursor> …                  │                          │
 │                         │ ctrl-r   refresh               SCAN 0 …                         │                          │
 │                         │ y        copy the key name     none                             │                          │
+│                         │ z        minimal mode          none                             │                          │
 │                         │ :        raw command           the command you type             │                          │
 │                         │ :db <n>  switch database       SELECT n                         │                          │
 │                         │ L        command log           none                             │                          │
@@ -36,5 +36,5 @@
 │                                              │                                                                       │
 │                                              │                                                                       │
 ╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
- j/k move  Enter open  / filter  y copy  : command  ? help  :q quit                                                     
+ j/k move  Enter open  / filter  y copy  z minimal  : command  ? help  :q quit                                          
  PING   ✓ 1 item  0.0ms                                                                                                 

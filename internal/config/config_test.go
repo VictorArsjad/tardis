@@ -20,6 +20,21 @@ func TestCONN4_DefaultsWithNoArgsOrEnv(t *testing.T) {
 	}
 }
 
+// MIN-7, CONN-10: --minimal starts in minimal mode.
+func TestMIN7_MinimalFlag(t *testing.T) {
+	cfg, _, err := config.Resolve([]string{"--minimal"}, nil)
+	if err != nil || !cfg.Minimal {
+		t.Errorf("--minimal: %+v %v", cfg, err)
+	}
+	cfg, _, err = config.Resolve(nil, nil)
+	if err != nil || cfg.Minimal {
+		t.Errorf("no flag: %+v %v", cfg, err)
+	}
+	if !strings.Contains(config.Usage, "--minimal") {
+		t.Errorf("usage does not mention --minimal:\n%s", config.Usage)
+	}
+}
+
 func TestCONN2_FlagsAreParsed(t *testing.T) {
 	cfg, _, err := config.Resolve([]string{
 		"-h", "redis.example", "-p", "6380", "-a", "pw", "--user", "u", "-n", "2",

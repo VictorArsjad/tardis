@@ -46,6 +46,7 @@ func (m Model) SetTTL(name string, ttl int64) Model {
 	m.items = slices.Clone(m.items)
 	m.items[i].ttl, m.items[i].ttlKnown = ttl, true
 	m.scan.ttlW = max(m.scan.ttlW, len([]rune(m.items[i].ttlText())))
+	m.scan.ttlShortW = max(m.scan.ttlShortW, len([]rune(m.items[i].ttlTextShort())))
 	return m
 }
 
@@ -64,6 +65,7 @@ func (m Model) Rename(old, to, typ string, ttl int64) Model {
 	m.seen[to] = struct{}{}
 	m.scan.typeW = max(m.scan.typeW, len([]rune(m.items[i].typeText())))
 	m.scan.ttlW = max(m.scan.ttlW, len([]rune(m.items[i].ttlText())))
+	m.scan.ttlShortW = max(m.scan.ttlShortW, len([]rune(m.items[i].ttlTextShort())))
 	return m
 }
 

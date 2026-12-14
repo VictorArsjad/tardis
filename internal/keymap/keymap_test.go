@@ -38,9 +38,43 @@ func TestHELP3_OnlyKeysValidInTheViewAppear(t *testing.T) {
 	}
 }
 
+// MIN-7: z toggles minimal mode in the keys list and the value pane. Two
+// When-gated rows (like the log's `a`) so help says what z will do now.
+func TestMIN7_ZToggleRowsAndRouting(t *testing.T) {
+	for _, v := range []keymap.View{keymap.KeysList, keymap.ValuePane} {
+		if a, ok := keymap.Match(v, keymap.Ctx{}, "z"); !ok || a != keymap.ToggleMinimal {
+			t.Errorf("%v z in full mode = %v, %v; want ToggleMinimal", v, a, ok)
+		}
+		if a, ok := keymap.Match(v, keymap.Ctx{Minimal: true}, "z"); !ok || a != keymap.ToggleMinimal {
+			t.Errorf("%v z in minimal mode = %v, %v; want ToggleMinimal", v, a, ok)
+		}
+		if r := rowFor(t, v, keymap.Ctx{}, "minimal mode"); r.Key != "z" || r.Redis != "none" {
+			t.Errorf("%v full-mode z row = %+v", v, r.Binding)
+		}
+		if r := rowFor(t, v, keymap.Ctx{Minimal: true}, "full mode"); r.Key != "z" || r.Redis != "none" {
+			t.Errorf("%v minimal-mode z row = %+v", v, r.Binding)
+		}
+	}
+	shown := func(c keymap.Ctx, label string) bool {
+		for _, r := range keymap.For(keymap.KeysList, c) {
+			if r.Label == label {
+				return true
+			}
+		}
+		return false
+	}
+	if shown(keymap.Ctx{}, "full mode") || shown(keymap.Ctx{Minimal: true}, "minimal mode") {
+		t.Error("only the row for the mode z switches to may be listed")
+	}
+	// z is not a write and works in read-only mode.
+	if a, ok := keymap.Match(keymap.KeysList, keymap.Ctx{ReadOnly: true}, "z"); !ok || a != keymap.ToggleMinimal {
+		t.Errorf("z in read-only mode = %v, %v", a, ok)
+	}
+}
+
 func TestHELP2_HintLineIsGeneratedFromTheTable(t *testing.T) {
 	got := keymap.HintLine(keymap.KeysList, keymap.Ctx{}, 0)
-	want := "j/k move  Enter open  / filter  a add  d delete  t ttl  p persist  r rename  y copy  : command  ? help  :q quit"
+	want := "j/k move  Enter open  / filter  a add  d delete  t ttl  p persist  r rename  y copy  z minimal  : command  ? help  :q quit"
 	if got != want {
 		t.Errorf("hint line = %q, want %q", got, want)
 	}

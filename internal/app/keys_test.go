@@ -515,9 +515,18 @@ func TestKEYS3_DuplicateKeysCostNoLookups(t *testing.T) {
 }
 
 // The keys list fills the frame under both header layouts: after G the last
-// key sits on the row right above the bottom border.
+// key sits on the row right above the bottom border. At 23 rows the layout
+// is minimal (ticket 24): no border or bars, and the last key sits on the
+// screen's last line.
 func TestHEAD1_KeysListFillsTheFrameUnderEitherHeader(t *testing.T) {
-	for _, rows := range []int{23, 24, 30} {
+	m, _ := startKeys(t, &db{Names: numbered(100)})
+	m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: 23})
+	m = press(t, m, "G")
+	lines := strings.Split(screen(m), "\n")
+	if len(lines) != 23 || !strings.Contains(lines[22], "key:00099") || strings.Contains(screen(m), "╰") {
+		t.Errorf("23 rows (minimal): want key:00099 on the last line, no border:\n%s", screen(m))
+	}
+	for _, rows := range []int{24, 30} {
 		m, _ := startKeys(t, &db{Names: numbered(100)})
 		m, _ = run(t, m, tea.WindowSizeMsg{Width: 80, Height: rows})
 		m = press(t, m, "G")

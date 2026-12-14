@@ -174,6 +174,15 @@ var effects = map[keymap.Action]func(t *testing.T, before, after tea.Model, f *e
 			t.Errorf("help did not open:\n%s", screen(after))
 		}
 	},
+	keymap.ToggleMinimal: func(t *testing.T, _, after tea.Model, f *executor.Fake, n int) {
+		if strings.Contains(screen(after), "╭") {
+			t.Errorf("z did not go minimal:\n%s", screen(after))
+		}
+		if !strings.Contains(screen(after), "key:00002") {
+			t.Errorf("z lost the selection or the open key:\n%s", screen(after))
+		}
+		noCommands(t, f, n)
+	},
 }
 
 func noCommands(t *testing.T, f *executor.Fake, n int) {

@@ -16,7 +16,7 @@
 │     │ p        remove the TTL        PERSIST key                      │      │
 │     │ r        rename key            RENAMENX old new / RENAME        │      │
 │     │ y        copy the key name     none                             │      │
-│     │ :        raw command           the command you type             │      │
+│     │ z        minimal mode          none                             │      │
 │     │ j/k scroll   Esc close                                          │      │
 │     └─────────────────────────────────────────────────────────────────┘      │
 ╰──────────────────────────────────────────────────────────────────────────────╯

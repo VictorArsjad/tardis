@@ -55,30 +55,38 @@ type Options struct {
 	// ReadOnly is read-only mode (READ-4). Ticket 20 sets it from --readonly;
 	// the raw prompt's guard already refuses writes when it is on (RAW-7).
 	ReadOnly bool
+
+	// Minimal starts in minimal mode (MIN-7): an explicit choice, set from
+	// --minimal by main, that wins over the automatic height choice.
+	Minimal bool
 }
 
 // Model is the root model.
 type Model struct {
-	exec      executor.Executor
-	opts      Options
-	sty       theme.Styles // the styles of opts.Theme
-	w, h      int
-	last      *executor.Record // last recorded command, nil before the first reply
-	hdr       headerState      // header values, refresh pause and flash queue (header.go)
-	keys      keys.Model       // the keys list, drawn as the frame's body
-	db        int              // selected database, shown in the header and the top border
-	selecting bool             // a `:db` SELECT is in flight (command.go)
-	cmd       Prompt           // the `:` prompt (command.go); while open it takes the hint bar's line
-	flt       Prompt           // the `/` filter prompt; it has its own history and shares the hint bar's line
-	writing   bool             // a confirmed write is in flight: set at y, cleared when its reply is handled (confirm.go)
-	ask       askState         // the `t` and `r` input (write.go); it shares the hint bar's line too
-	nav       navStack         // the navigation stack: the keys list, then the open key (nav.go)
-	over      *overlayState    // the open overlay (the help modal), nil when none (help.go)
-	lg        logState         // the command log's hide-auto choice and selection (log.go)
-	val       valueState       // what the value pane shows of the open key (value.go)
-	raw       rawState         // the raw command pane's exchanges and Tab names (raw.go)
-	link      linkState        // the connection: timeouts, loss and the retry loop (resilience.go)
-	cap       capState         // the commands the server refused (caps.go)
+	exec executor.Executor
+	opts Options
+	sty  theme.Styles // the styles of opts.Theme
+	w, h int
+	// modeChoice is the explicit layout-mode choice (MIN-7): --minimal at
+	// start, then z. Views never read it; they get minimal() through the
+	// screen layout.
+	modeChoice layoutChoice
+	last       *executor.Record // last recorded command, nil before the first reply
+	hdr        headerState      // header values, refresh pause and flash queue (header.go)
+	keys       keys.Model       // the keys list, drawn as the frame's body
+	db         int              // selected database, shown in the header and the top border
+	selecting  bool             // a `:db` SELECT is in flight (command.go)
+	cmd        Prompt           // the `:` prompt (command.go); while open it takes the hint bar's line
+	flt        Prompt           // the `/` filter prompt; it has its own history and shares the hint bar's line
+	writing    bool             // a confirmed write is in flight: set at y, cleared when its reply is handled (confirm.go)
+	ask        askState         // the `t` and `r` input (write.go); it shares the hint bar's line too
+	nav        navStack         // the navigation stack: the keys list, then the open key (nav.go)
+	over       *overlayState    // the open overlay (the help modal), nil when none (help.go)
+	lg         logState         // the command log's hide-auto choice and selection (log.go)
+	val        valueState       // what the value pane shows of the open key (value.go)
+	raw        rawState         // the raw command pane's exchanges and Tab names (raw.go)
+	link       linkState        // the connection: timeouts, loss and the retry loop (resilience.go)
+	cap        capState         // the commands the server refused (caps.go)
 }
 
 // New builds the root model around an executor.
@@ -89,14 +97,18 @@ func New(exec executor.Executor, opts Options) Model {
 	sty := opts.Theme.Styles()
 	reg := caps.New()
 	m := Model{exec: exec, opts: opts, sty: sty, w: defaultWidth, h: defaultHeight, hdr: newHeaderState(), keys: keys.New(exec).WithStyles(sty).WithCaps(reg), db: opts.DB, cmd: NewPrompt(":"), flt: NewPrompt("/"), nav: newNav(), cap: capState{reg: reg}}
+	if opts.Minimal {
+		m.modeChoice = choiceMinimal
+	}
 	return m.resize(defaultWidth, defaultHeight)
 }
 
-// resize sets the window size and gives the keys list the bordered body.
+// resize sets the window size and gives the keys list the body the current
+// layout (full or minimal) calls for.
 func (m Model) resize(w, h int) Model {
 	m.w, m.h = w, h
 	lay := m.layout()
-	m.keys = m.keys.Resize(lay.keysW, lay.bodyH)
+	m.keys = m.keys.WithMinimal(lay.minimal).Resize(lay.keysW, lay.bodyH)
 	if m.val.win != nil && m.val.shown.width() != lay.valueW {
 		m.val.shown = m.val.shown.resize(lay.valueW) // the width changed: wrap again, once
 	}
@@ -121,7 +133,12 @@ func (m Model) Update(ev tea.Msg) (tea.Model, tea.Cmd) {
 	m2, cmd := m.update(ev)
 	m2, fc := m2.syncBar().syncFaults()
 	m2, cc := m2.syncCaps()
-	return m2.fitOverlay(), tea.Batch(cmd, fc, cc)
+	// One relayout after every message (resize also fits the overlay): the
+	// body height can change without a WindowSizeMsg in minimal mode, when
+	// a prompt opens or closes, a flash comes or goes (MIN-3, MIN-9), or z
+	// flips the mode; the list and pane must be sized for the frame that
+	// will draw. In full mode this is the same layout every time.
+	return m2.resize(m2.w, m2.h), tea.Batch(cmd, fc, cc)
 }
 
 // syncBar points the command bar at the executor's last user-caused command,
@@ -223,6 +240,13 @@ func (m Model) act(a keymap.Action) (Model, tea.Cmd) {
 		return m.showOverlay(helpContent{}), nil
 	case keymap.ShowLog:
 		return m.showLog(), nil
+	case keymap.ToggleMinimal: // z (MIN-7, MIN-8): flip the explicit choice; redraw only, send nothing
+		if m.minimal() {
+			m.modeChoice = choiceFull
+		} else {
+			m.modeChoice = choiceMinimal
+		}
+		return m.resize(m.w, m.h), nil
 	case keymap.Filter:
 		m.flt = m.flt.OpenWith(m.keys.Filter())
 	case keymap.Open:
@@ -259,10 +283,26 @@ func (m Model) render() string {
 		return m.opts.Theme.Finish(m.failureScreen())
 	}
 	hdr := m.headerView()
-	// The two lines after the frame are the bars that barRows counts.
-	parts := []string{m.frame(m.layoutUnder(hdr)), " " + m.hintBar(), " " + m.sty.Cmd.Render(m.opts.Theme.Text(m.commandBar()))}
+	lay := m.layoutUnder(hdr)
+	var parts []string
 	if hdr != "" {
-		parts = append([]string{hdr}, parts...)
+		parts = append(parts, hdr)
+	}
+	parts = append(parts, m.frame(lay))
+	if lay.minimal {
+		// No hint bar and no command bar by default (MIN-3, MIN-4): a
+		// prompt takes the bottom line while open, and the command bar
+		// appears only while a qualifying flash shows (bottomRows counts
+		// exactly these lines).
+		if p, ok := m.promptLine(); ok {
+			parts = append(parts, " "+p)
+		}
+		if m.showCmdBar() {
+			parts = append(parts, " "+m.sty.Cmd.Render(m.opts.Theme.Text(m.commandBar())))
+		}
+	} else {
+		// The two lines after the frame are the bars that barRows counts.
+		parts = append(parts, " "+m.hintBar(), " "+m.sty.Cmd.Render(m.opts.Theme.Text(m.commandBar())))
 	}
 	screen := strings.Join(parts, "\n")
 	if m.over != nil {
@@ -271,19 +311,44 @@ func (m Model) render() string {
 	return m.opts.Theme.Finish(screen)
 }
 
+// promptLine is the open prompt's line (`t`/`r` ask, `:`, `/`), in that
+// order, and whether one is open. It is the same line in both modes
+// (MIN-9): in full mode it replaces the hint bar's line, in minimal mode
+// it takes the bottom line.
+func (m Model) promptLine() (string, bool) {
+	switch {
+	case m.ask.Active():
+		return m.ask.View(), true
+	case m.cmd.Active():
+		return m.cmd.View(), true
+	case m.flt.Active():
+		return m.flt.View(), true
+	}
+	return "", false
+}
+
+// promptActive reports whether a prompt owns the bottom line.
+func (m Model) promptActive() bool { _, ok := m.promptLine(); return ok }
+
 // hintBar is the line above the command bar: the open prompt, or the hints.
 // The hints come from the keymap, as the help modal's rows do (HELP-2).
 func (m Model) hintBar() string {
-	if m.ask.Active() {
-		return m.ask.View()
-	}
-	if m.cmd.Active() {
-		return m.cmd.View()
-	}
-	if m.flt.Active() {
-		return m.flt.View()
+	if p, ok := m.promptLine(); ok {
+		return p
 	}
 	return m.sty.Hint.Render(keymap.HintLine(m.nav.top().view, m.keyCtx(), max(1, m.w-1)))
+}
+
+// showCmdBar is MIN-3's command bar rule for minimal mode: it shows only
+// while a flash is front-of-queue whose cause was a write or an error
+// (latched in headerState.cmdBar at push time), and goes when the flash
+// expires.
+func (m Model) showCmdBar() bool {
+	if !m.minimal() || !m.hdr.cmdBar {
+		return false
+	}
+	_, ok := m.hdr.flash.Front()
+	return ok
 }
 
 func (m Model) commandBar() string {

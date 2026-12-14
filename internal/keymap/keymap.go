@@ -121,6 +121,9 @@ const (
 	ChooseUp
 	ChooseOK
 	ChooseCancel
+	// ToggleMinimal is z: switch between minimal and full mode (MIN-7). It
+	// only redraws (MIN-8); the root model decides the new mode.
+	ToggleMinimal
 )
 
 // Ctx is the mode and the session facts a binding may depend on (HELP-3).
@@ -128,6 +131,9 @@ type Ctx struct {
 	Filter   bool // a filter is active on the keys list
 	ReadOnly bool // read-only mode: write bindings are hidden (READ-1)
 	HideAuto bool // the command log hides auto commands (CMD-3)
+	// Minimal is minimal (zen) mode: z's row names the mode it switches to
+	// (MIN-7), as the log's `a` names hiding or showing.
+	Minimal bool
 	// ValueType is the type of the key open in the value pane ("" in the keys
 	// list and until it is read): the element edits apply to some types only.
 	ValueType string
@@ -187,6 +193,9 @@ func (r Row) RedisText() string {
 
 func filterActive(c Ctx) bool { return c.Filter }
 
+func toMinimal(c Ctx) bool { return !c.Minimal }
+func toFull(c Ctx) bool    { return c.Minimal }
+
 // elemActions is which element actions the value pane offers per key type
 // (tickets 16 and 17). The app has one handler table with the same keys
 // (elemTable in package app); a test holds the two together. A type that is
@@ -235,7 +244,7 @@ var keysList = []Binding{
 	{Key: "ctrl-r", Label: "refresh", Redis: "SCAN 0 …", Keys: []string{"ctrl+r"}, Action: Refresh},
 	{Key: "a", Label: "add key", Redis: "SET NX, HSET, RPUSH, SADD, ZADD", Hint: "add", HintLow: true, Keys: []string{"a"}, Action: AddKey, Write: true, OneOf: []caps.Feature{caps.Set, caps.HSet, caps.RPush, caps.SAdd, caps.ZAdd}},
 	{Key: "d", Label: "delete key", Redis: "UNLINK key", Hint: "delete", HintLow: true, Keys: []string{"d"}, Action: Delete, Write: true, Cap: caps.Unlink},
-	keyTTL, keyPersist, keyRename, keyCopy,
+	keyTTL, keyPersist, keyRename, keyCopy, keyMinimal, keyFull,
 }
 
 // The key actions shared by the keys list and the value pane: they act on the
@@ -245,6 +254,10 @@ var (
 	keyPersist = Binding{Key: "p", Label: "remove the TTL", Redis: "PERSIST key", Hint: "persist", HintLow: true, Keys: []string{"p"}, Action: Persist, Write: true, Cap: caps.Persist}
 	keyRename  = Binding{Key: "r", Label: "rename key", Redis: "RENAMENX old new / RENAME", Hint: "rename", HintLow: true, Keys: []string{"r"}, Action: Rename, Write: true, Cap: caps.RenameNX}
 	keyCopy    = Binding{Key: "y", Label: "copy the key name", Redis: "none", Hint: "copy", HintLow: true, Keys: []string{"y"}, Action: CopyKey}
+	// z is two rows, one valid at a time (like the log's `a`), so help says
+	// what the key will do now (MIN-7, MIN-9).
+	keyMinimal = Binding{Key: "z", Label: "minimal mode", Redis: "none", Hint: "minimal", HintLow: true, Keys: []string{"z"}, Action: ToggleMinimal, When: toMinimal}
+	keyFull    = Binding{Key: "z", Label: "full mode", Redis: "none", Hint: "full", HintLow: true, Keys: []string{"z"}, Action: ToggleMinimal, When: toFull}
 )
 
 // valuePane is the value view's table.
@@ -269,7 +282,7 @@ var valuePane = []Binding{
 	elem("list", "d", DeleteElem, "delete item", "LSET key index tombstone, LREM key 1 tombstone", caps.LSet, caps.LRem),
 	elem("set", "d", DeleteElem, "delete member", "SREM key member", caps.SRem),
 	elem("zset", "d", DeleteElem, "delete member", "ZREM key member", caps.ZRem),
-	keyTTL, keyPersist, keyRename, keyCopy,
+	keyTTL, keyPersist, keyRename, keyCopy, keyMinimal, keyFull,
 	{Key: "Esc", Label: "back to the keys list", Redis: "none", Hint: "back", Keys: []string{"esc"}, Action: Back},
 }
 

@@ -3,13 +3,17 @@ package app_test
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/VictorArsjad/tardis/internal/app"
 	"github.com/VictorArsjad/tardis/internal/executor"
+	"github.com/VictorArsjad/tardis/internal/flash"
 	"github.com/VictorArsjad/tardis/internal/testkit"
+	"github.com/VictorArsjad/tardis/internal/theme"
 )
 
 // Golden screens of the walking skeleton (ADR-0004), colour off.
@@ -29,16 +33,17 @@ func TestGolden_WalkingSkeleton(t *testing.T) {
 	}
 }
 
-// Golden screen of a failed refresh below 24 rows: old values and (stale) in the
-// one-line header, the warning flash in the top border (HEAD-3, HELP-5).
-func TestGolden_StaleHeaderWithFlash(t *testing.T) {
+// Golden screen of a failed refresh below 24 rows. Ticket 24 replaced the
+// one-line full header there with minimal mode: stale and the warning flash
+// share the minimal header's one line, flush right (HEAD-3, MIN-6).
+func TestGolden_MinimalStaleHeaderWithFlash(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	f := headerFake(t)
 	m, c := startClock(t, f)
 	f.Script("INFO", executor.Reply{Err: errors.New("LOADING dataset")}, time.Millisecond)
 	m = c.fire(t, m, 5*time.Second)
 	m, _ = run(t, m, tea.WindowSizeMsg{Width: 100, Height: 12})
-	testkit.Golden(t, "testdata/header_stale_100x12.golden", screen(m)+"\n")
+	testkit.Golden(t, "testdata/minimal_stale_100x12.golden", screen(m)+"\n")
 }
 
 // Golden 80x24 screen with (stale) in the 3-line header and the flash in the
@@ -101,4 +106,39 @@ func TestGolden_KeyActions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Golden minimal screens (ticket 24, AC-23, mockup i): 60x12 automatic
+// minimal on a replica in read-only mode with the capped-list warning, a
+// value pane at 80x24, and the ASCII form at 60x12.
+func TestGolden_Minimal(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Run("60x12 replica RO capped", func(t *testing.T) {
+		names := []string{"session:abc123", "user:1"}
+		for i := 2; i < 10600; i++ {
+			names = append(names, fmt.Sprintf("key:%05d", i))
+		}
+		d := &db{Names: names, Types: map[string]string{"user:1": "hash"}, TTLs: map[string]int64{"session:abc123": 7200}}
+		m, _, _ := startModeClock(t, d, app.Options{ReadOnly: true}, replicaInfoReply)
+		m = resizeMode(t, m, 60, 12)
+		for i := 0; i < 60; i++ {
+			m = press(t, m, "m")
+		}
+		if !strings.Contains(line0(m), "list capped") {
+			t.Fatalf("the capped warning must flash:\n%s", screen(m))
+		}
+		testkit.Golden(t, "testdata/minimal_60x12.golden", screen(m)+"\n")
+	})
+	t.Run("80x24 value pane", func(t *testing.T) {
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{}, "")
+		m = press(t, m, "j", "j", "enter", "z")
+		testkit.Golden(t, "testdata/minimal_value_80x24.golden", screen(m)+"\n")
+	})
+	t.Run("60x12 ascii", func(t *testing.T) {
+		th := theme.Theme{NoColor: true, ASCII: true}
+		m, _, _ := startModeClock(t, minimalDB(), app.Options{ReadOnly: true, Theme: th}, replicaInfoReply)
+		m = resizeMode(t, m, 60, 12)
+		mm, _ := m.(app.Model).Show(flash.Message{Level: flash.Warn, Text: "list capped"})
+		testkit.Golden(t, "testdata/minimal_ascii_60x12.golden", screen(mm)+"\n")
+	})
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/VictorArsjad/tardis/internal/caps"
 	"github.com/VictorArsjad/tardis/internal/executor"
 	"github.com/VictorArsjad/tardis/internal/flash"
+	"github.com/VictorArsjad/tardis/internal/guard"
 	"github.com/VictorArsjad/tardis/internal/header"
 	"github.com/VictorArsjad/tardis/internal/layout"
 	"github.com/VictorArsjad/tardis/internal/msg"
@@ -35,6 +37,11 @@ type headerState struct {
 	state  header.State
 	flash  flash.Queue
 	dialog bool // an overlay is open; set only by showOverlay (help.go)
+	// cmdBar latches, when a flash reaches the front, whether that flash's
+	// cause qualifies for the minimal command bar (MIN-3): latched at push
+	// time from the newest user record, so a write's follow-up reads (an
+	// add-key's rescan) do not take the bar away before the flash ends.
+	cmdBar bool
 }
 
 func newHeaderState() headerState { return headerState{} }
@@ -102,7 +109,22 @@ func (m Model) push(l flash.Level, text string) (Model, tea.Cmd) {
 	if !wasEmpty {
 		return m, nil
 	}
+	m.hdr.cmdBar = m.flashQualifiesForCmdBar()
 	return m, m.flashRepaint()
+}
+
+// flashQualifiesForCmdBar reports whether the newest user-caused record is
+// a write or a failure (MIN-3). Push calls it when a flash reaches the
+// front: the causing command's record is already in the executor then.
+func (m Model) flashQualifiesForCmdBar() bool {
+	r, ok := m.exec.LastUser()
+	if !ok {
+		return false
+	}
+	if !r.OK() {
+		return true
+	}
+	return guard.IsWrite(strings.Fields(r.Display()))
 }
 
 // flashRepaint ticks at the front message's deadline, if there is one.
@@ -141,6 +163,13 @@ func (m Model) updateHeader(in tea.Msg) (Model, tea.Cmd, bool) {
 		return m, tea.Batch(cmds...), true
 	case flashTickMsg:
 		m.hdr.flash = m.hdr.flash.Expire(m.opts.Clock.Now())
+		if _, ok := m.hdr.flash.Front(); ok {
+			// The next queued flash is front now, with no push of its own
+			// to latch from: judge it by the newest user record.
+			m.hdr.cmdBar = m.flashQualifiesForCmdBar()
+		} else {
+			m.hdr.cmdBar = false
+		}
 		return m, m.flashRepaint(), true
 	default:
 		return m, nil, false
@@ -177,9 +206,7 @@ func (m Model) flashLook(l flash.Level) flashStyle {
 }
 
 const (
-	// fullHeaderRows is the screen height from which the header has its full layout.
-	fullHeaderRows = 24
-	headerGap      = 3 // columns between the left block and the right column
+	headerGap = 3 // columns between the left block and the right column
 )
 
 // lockMark is the header's padlock in read-only mode (READ-3, HEAD-4): the
@@ -196,29 +223,88 @@ func (m Model) lockMark() string {
 	return " 🔒"
 }
 
+// minimalHeader is the one-line minimal header (MIN-6): host:port and dbN
+// always; then only what is unusual (replica, never master; RO in place of
+// the padlock; stale); and a warn/error flash at the right end (info
+// flashes are hidden, MIN-4). Cut rule, in priority order: host:port and
+// dbN first, then the unusual items in replica, RO, stale order while they
+// fit; the flash is flush right and cut with … to what room is left (at
+// 60 columns a long warning loses its tail before replica or RO is lost,
+// as in mockup (i)). Unusual items are dropped from the end only to leave
+// the flash at least a few cells; host:port and dbN are cut only when they
+// alone do not fit, and then the flash goes.
+func (m Model) minimalHeader() string {
+	parts := []string{fmt.Sprintf(" %s db%d", m.opts.Addr, m.db)}
+	for _, on := range []struct {
+		on   bool
+		text string
+	}{{m.hdr.state.Info.Role == "replica", "replica"}, {m.opts.ReadOnly, "RO"}, {m.hdr.state.Stale, "stale"}} {
+		if on.on {
+			parts = append(parts, on.text)
+		}
+	}
+	var flashed string
+	flashW := 0
+	if f, ok := m.hdr.flash.Front(); ok && f.Level != flash.Info {
+		look := m.flashLook(f.Level)
+		flashed = look.style.Render(look.icon + " " + m.opts.Theme.Text(f.Text))
+		flashW = ansi.StringWidth(flashed)
+	}
+	w := max(m.w, 0)
+	join := func(ps []string) string {
+		left := ps[0]
+		for _, p := range ps[1:] {
+			left += " " + p
+		}
+		return left
+	}
+	if flashW == 0 {
+		return m.sty.Header.Render(ansi.Truncate(join(parts), w, "…"))
+	}
+	// Unusual items that fit at all on the line, in order.
+	kept := parts[:1]
+	for _, p := range parts[1:] {
+		if cand := append(append([]string(nil), kept...), p); ansi.StringWidth(join(cand)) <= w {
+			kept = cand
+		}
+	}
+	// Leave the flash at least 4 cells (icon, space, a word and …) where
+	// the line allows it, dropping unusual items from the end.
+	for len(kept) > 1 && w-ansi.StringWidth(join(kept))-1 < 4 {
+		kept = kept[:len(kept)-1]
+	}
+	left := join(kept)
+	room := w - ansi.StringWidth(left) - 1
+	if room < 1 {
+		return m.sty.Header.Render(ansi.Truncate(left, w, "…"))
+	}
+	if flashW > room {
+		flashed = ansi.Truncate(flashed, room, "…")
+		flashW = ansi.StringWidth(flashed)
+	}
+	pad := max(1, w-ansi.StringWidth(left)-flashW)
+	return m.sty.Header.Render(left) + strings.Repeat(" ", pad) + flashed
+}
+
 // headerView is the header as screen lines joined by newlines (empty: no
-// header). It is the one place the header layout is chosen, and render sizes
-// the body from what it returns. It only reads the model: flash expiry happens
-// in Update. The flash is not here: it is in the frame's top border (see
-// topBorder). The (stale) mark is built here only, and stays on screen: the
-// header text is cut to leave room for it (HEAD-3). The 3-line layout cuts its
-// first column only, so the values stay visible.
+// header). It is the one place the header layout is chosen (full 3-line, or
+// the minimal one-liner the mode decision hands it), and render sizes the
+// body from what it returns. It only reads the model: flash expiry happens
+// in Update. In full mode the flash is not here: it is in the frame's top
+// border (see topBorder); in minimal mode there is no border, so the
+// minimal header carries the flash itself. The (stale) mark is built here
+// only, and stays on screen: the header text is cut to leave room for it
+// (HEAD-3). The 3-line layout cuts its first column only, so the values
+// stay visible.
 func (m Model) headerView() string {
+	if m.minimal() {
+		return m.minimalHeader()
+	}
 	var mark string
 	if m.hdr.state.Stale {
 		mark = m.sty.Stale.Render("(stale)")
 	}
 	lock := m.lockMark()
-	if m.h < fullHeaderRows {
-		// Fallback: one line on a short terminal. Until ticket 24 (minimal
-		// mode), this fallback keeps the border, so the flash stays in
-		// topBorder.
-		if mark != "" {
-			mark = " " + mark
-		}
-		line := m.sty.Header.Render(m.hdr.state.View(m.opts.Addr, m.db, lock))
-		return ansi.Truncate(line, max(m.w-ansi.StringWidth(mark), 0), "…") + mark
-	}
 	budget := m.w // columns for the left block
 	if mark != "" {
 		budget -= headerGap + ansi.StringWidth(mark)
