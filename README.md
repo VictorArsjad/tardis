@@ -47,7 +47,7 @@ go build -o tardis .
 go build -trimpath -ldflags="-s -w -X github.com/VictorArsjad/tardis/internal/version.Version=1.0.0" -o tardis .
 ```
 
-`make test-integration` runs the tests against real Redis/Valkey servers via Docker Compose, and `make budget` checks the binary-size budget and that tardis renders with `TERM` unset and `TERM=dumb` under a pty. On macOS, `scripts/budget.sh` needs GNU `timeout` (e.g. `brew install coreutils`, which provides `gtimeout` on `$PATH` as `timeout` via `--with-default-names` or an alias).
+`make test-integration` runs the tests against real Redis/Valkey servers via Docker Compose, and `make budget` checks the binary-size budget and that tardis renders with `TERM` unset and `TERM=dumb` under a pty. On macOS, `scripts/budget.sh` needs GNU `timeout`: `brew install coreutils` provides it as `gtimeout`, so install with `--with-default-names` (or alias `timeout=gtimeout`).
 
 ## Connecting
 
