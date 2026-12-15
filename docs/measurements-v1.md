@@ -72,9 +72,7 @@ against the compose Redis on loopback, Apple M1:
 | Open stream, 200 entries | 1,901,750 | 1.9 | < 200 ms |
 
 Loopback is faster than a LAN, so these are lower bounds on dialog latency,
-not proof of the LAN targets; the deferred benchmarks job in docs/followup/ will report the same benchmarks on every push
-once installed in `.github/workflows/ci.yml` (step summary, never gating).
-Nothing in the merged tree runs it yet.
+not proof of the LAN targets; the `benchmarks` job in `.github/workflows/ci.yml` reports the same benchmarks on every push (step summary, never gating).
 
 ## Manual TERM check (A4)
 
