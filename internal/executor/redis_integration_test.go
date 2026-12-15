@@ -78,47 +78,46 @@ func TestCONN6_SelectReachesEveryPooledConnection(t *testing.T) {
 	addr := testkit.Server(t, testkit.EnvRedis)
 	target := testkit.DBPooledConns // see testkit/dbs.go
 	raw := redis.NewClient(&redis.Options{Addr: addr, DB: target})
-	defer raw.Close()
-	if err := raw.FlushDB(ctx).Err(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { raw.FlushDB(ctx) })
-	if err := raw.Set(ctx, "only-here", "v", 0).Err(); err != nil {
+	const marker, markerValue = "tardis:conn6:pooled", "pooled"
+	t.Cleanup(func() {
+		raw.Unlink(ctx, marker)
+		raw.Close()
+	})
+	if err := raw.Set(ctx, marker, markerValue, 0).Err(); err != nil {
 		t.Fatal(err)
 	}
 
 	ex := executor.NewRedis(redis.NewClient(&redis.Options{Addr: addr}))
 	defer ex.Close()
 	testkit.Guard(t, ex)
-	dbsizes := func() []any {
+	// GET the marker concurrently, so several pooled connections are used.
+	// The marker lives only in target, so a hit names target whatever DB 0
+	// holds (other packages' tests share DB 0 in parallel).
+	gets := func() []executor.Result {
 		var wg sync.WaitGroup
-		out := make([]any, 16)
-		for i := range out { // concurrent, so several pooled connections are used
+		out := make([]executor.Result, 16)
+		for i := range out {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				res := ex.Do(ctx, executor.Cmd{Args: []any{"DBSIZE"}})
-				out[i] = res.Value
-				if res.Err != nil {
-					out[i] = res.Err
-				}
+				out[i] = ex.Do(ctx, executor.Cmd{Args: []any{"GET", marker}})
 			}()
 		}
 		wg.Wait()
 		return out
 	}
-	for _, v := range dbsizes() { // warm the pool on database 0
-		if v == int64(1) {
-			t.Fatalf("database 0 holds %v keys, the test needs it not to hold exactly 1", v)
+	for _, res := range gets() { // warm the pool on database 0
+		if res.Err != nil || res.Value != nil {
+			t.Fatalf("GET %s before SELECT = %v, %v; want a miss", marker, res.Value, res.Err)
 		}
 	}
 
 	if res := ex.Select(ctx, target); res.Err != nil || res.Record.Display() != fmt.Sprintf("SELECT %d", target) || res.Record.Auto {
 		t.Fatalf("Select = %v, record %+v", res.Err, res.Record)
 	}
-	for i, v := range dbsizes() {
-		if v != int64(1) {
-			t.Errorf("call %d after SELECT saw DBSIZE %v, want 1", i, v)
+	for i, res := range gets() {
+		if res.Err != nil || res.Value != markerValue {
+			t.Errorf("call %d after SELECT: GET %s = %v, %v; want %q", i, marker, res.Value, res.Err, markerValue)
 		}
 	}
 
@@ -126,9 +125,9 @@ func TestCONN6_SelectReachesEveryPooledConnection(t *testing.T) {
 	if res := ex.Select(ctx, 9999); res.Err == nil {
 		t.Fatal("SELECT 9999 should fail")
 	}
-	for i, v := range dbsizes() {
-		if v != int64(1) {
-			t.Errorf("call %d after the refused SELECT saw DBSIZE %v, want 1", i, v)
+	for i, res := range gets() {
+		if res.Err != nil || res.Value != markerValue {
+			t.Errorf("call %d after the refused SELECT: GET %s = %v, %v; want %q", i, marker, res.Value, res.Err, markerValue)
 		}
 	}
 }
