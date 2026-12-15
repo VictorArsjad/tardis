@@ -1,0 +1,51 @@
+# Test servers for the integration layer. The image comes from REDIS_IMAGE
+# (redis:6.0, redis:7.4, valkey/valkey:7.2, valkey/valkey:8).
+# Host ports avoid 6379/6380/7000 so a developer's own Redis is never touched.
+# Arguments start with "--" so both image families prepend their own server binary.
+name: tardis-test
+x-image: &image ${REDIS_IMAGE:-redis:7.4}
+x-health: &health
+  interval: 1s
+  timeout: 3s
+  retries: 30
+services:
+  plain:
+    image: *image
+    command: ["--port", "6379", "--protected-mode", "no", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:16379:6379"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "(redis-cli -p 6379 ping || valkey-cli -p 6379 ping) | grep -q PONG"]
+  tls:
+    image: *image
+    command:
+      - "--port"
+      - "0"
+      - "--tls-port"
+      - "6380"
+      - "--tls-cert-file"
+      - "/certs/server.crt"
+      - "--tls-key-file"
+      - "/certs/server.key"
+      - "--tls-ca-cert-file"
+      - "/certs/ca.crt"
+      - "--tls-auth-clients"
+      - "no"
+      - "--protected-mode"
+      - "no"
+      - "--save"
+      - ""
+    # TARDIS_TEST_CERTS is set by the Makefile (a per-user cache shared by all
+    # checkouts); a direct `docker compose` run falls back to test/certs.
+    volumes: ["${TARDIS_TEST_CERTS:-./certs}:/certs:ro"]
+    ports: ["127.0.0.1:16380:6380"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "(redis-cli --tls --cacert /certs/ca.crt -p 6380 ping || valkey-cli --tls --cacert /certs/ca.crt -p 6380 ping) | grep -q PONG"]
+  cluster:
+    image: *image
+    command: ["--port", "7000", "--cluster-enabled", "yes", "--protected-mode", "no", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:17000:7000"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "(redis-cli -p 7000 ping || valkey-cli -p 7000 ping) | grep -q PONG"]

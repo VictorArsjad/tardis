@@ -1,0 +1,24 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204                                   
+ Version: Redis 7.4.1           Memory:  1.00M                                  
+ Role:    master                Clients: 3                                      
+╭─ KEYS  db0 ──────────────────────────────────────────────────────────────────╮
+│ KEY                                                         TYPE   TTL       │
+│ session:1042                                                string -1 (none) │
+│┌─ raw command ──────────────────────────────────────────────────────────────┐│
+││ : SCAN 0 MATCH user:* COUNT 200                                            ││
+││ 1) "Ana Lopez"                                                             ││
+││ 2) (nil)                                                                   ││
+││ 3) 1) (integer) 1                                                          ││
+││    2) "ana@example.com"                                                    ││
+││ 4) (empty array)                                                           ││
+││                                                                            ││
+││ : KEYS user:*                                                              ││
+││ ✗ KEYS scans the whole keyspace in one call and blocks the server          ││
+││   Try: SCAN 0 MATCH user:* COUNT 200, or press / in the keys list          ││
+││ j/k scroll   : command   Esc close                                         ││
+│└────────────────────────────────────────────────────────────────────────────┘│
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  a add  d delete  : command  ? help  :q quit    
+ KEYS user:*   ✗ refused: KEYS scans the whole keyspace in one call and blocks the server

@@ -1,0 +1,47 @@
+# Release builds (PRD A2, NFR-1, NFR-2, NFR-6): one static binary per OS/arch,
+# CGO_ENABLED=0, no UPX, stripped (-s -w) and trimpath, version injected into
+# internal/version.Version. A v* tag push runs .github/workflows/release.yml:
+# it calls `goreleaser release` and also publishes the container image.
+version: 2
+
+project_name: tardis
+
+builds:
+  - id: tardis
+    main: .
+    binary: tardis
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/VictorArsjad/tardis/internal/version.Version={{.Version}}
+
+archives:
+  - id: tarballs
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  disable: true
+
+release:
+  github:
+    owner: VictorArsjad
+    name: tardis

@@ -1,0 +1,24 @@
+┌─ Help: keys list ────────────────────────────────────────────────────────────┐
+│ KEY      ACTION                REDIS COMMAND                                 │
+│ j/k      move selection        none                                          │
+│ g/G      jump to top / bottom  none                                          │
+│ Enter    open key              TYPE, TTL, STRLEN, GETRANGE                   │
+│ /        filter keys           SCAN 0 MATCH <pattern> COUNT 200              │
+│ m        load more             SCAN <cursor> …                               │
+│ ctrl-r   refresh               SCAN 0 …                                      │
+│ a        add key               SET NX, HSET, RPUSH, SADD, ZADD               │
+│ d        delete key            unavailable here: NOPERM this user has no pe… │
+│ t        set TTL               EXPIRE key n / PERSIST key                    │
+│ p        remove the TTL        PERSIST key                                   │
+│ r        rename key            RENAMENX old new / RENAME                     │
+│ y        copy the key name     none                                          │
+│ z        minimal mode          none                                          │
+│ :        raw command           the command you type                          │
+│ :db <n>  switch database       SELECT n                                      │
+│ L        command log           none                                          │
+│ ?        help                  none                                          │
+│ :q       quit                  none                                          │
+│ ctrl-c   quit                  none                                          │
+│                                                                              │
+│ j/k scroll   Esc close                                                       │
+└──────────────────────────────────────────────────────────────────────────────┘

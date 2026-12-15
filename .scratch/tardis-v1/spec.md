@@ -30,11 +30,11 @@ tardis is one small static Go binary with a k9s-style terminal UI. You drop it i
 
 ### Header
 
-12. As an SRE, I want a header with `host:port`, server and version, role, database, key count, used memory and connected clients, so that I know which instance I'm touching.
+12. As an SRE, I want a header with `host:port`, server and version, role, database, key count, used memory and connected clients, laid out as three labelled lines, so that I know which instance I'm touching.
 13. As an SRE, I want the header to refresh about every 5 s, so that the numbers stay current without me asking.
 14. As an SRE, I want a failed refresh to keep the last values marked stale, so that a hiccup doesn't blank the screen.
 15. As an SRE, I want a padlock in the header in read-only mode, so that I always know writes are off.
-16. As a user, I want flash messages at the right end of the header, so that I notice results without them covering data.
+16. As a user, I want flash messages in the title of the top border, so that I notice results without them covering data.
 
 ### Browsing the keyspace
 
@@ -122,7 +122,7 @@ tardis is one small static Go binary with a k9s-style terminal UI. You drop it i
 83. As a user, I want a breadcrumb like `db0 › user:1042 (hash)` in the pane title, so that I know where I am.
 84. As a user on a wide terminal (≥ 100 columns), I want the keys list and value side by side, so that I can browse and read at once.
 85. As a user on a narrow terminal, I want one pane at a time with Enter and Esc, so that tardis works at 80x24.
-86. As a user, I want `j`/`k`, arrows, `g`/`G`, Esc and `q` to work the same in every list, so that I learn the keys once.
+86. As a user, I want `j`/`k`, arrows, `g`/`G` and Esc to work the same in every list, and to quit only with `:q` or ctrl-c (never a bare `q`), so that I learn the keys once and can't quit by accident.
 87. As a user, I want keyboard input never blocked by a slow command, with a timeout flash, so that the UI stays responsive.
 
 ### Read-only mode
@@ -157,6 +157,12 @@ tardis is one small static Go binary with a k9s-style terminal UI. You drop it i
 106. As a maintainer, I want integration tests against Redis 6.0, 7.x and Valkey 7.2 and 8, so that compatibility doesn't regress.
 107. As a maintainer, I want CI to fail when the binary grows past ~15 MB or startup breaks with `TERM` unset, so that the pod footprint doesn't regress.
 
+### Small terminals
+
+108. As an SRE in a short `kubectl exec` window or a split `tmux` pane, I want minimal mode, which shows only `host:port`, the database and the data, so that the few rows I have go to the keys and values.
+109. As an SRE, I want `replica`, `RO`, `stale` and write or error results to appear in minimal mode only when they apply, so that I still notice anything unusual.
+110. As a user, I want `z` to toggle minimal mode without losing my selection, filter or scan position, and `--minimal` to start in it, with it on automatically below 24 rows.
+
 ## Implementation Decisions
 
 ### Test seams (fewest and highest)
@@ -170,7 +176,7 @@ tardis is one small static Go binary with a k9s-style terminal UI. You drop it i
 
 - **Config**: resolves flags, positional URL, `REDIS_URL`, `REDISCLI_AUTH` and defaults by the CONN-4 precedence. Produces host, port, user, password, database, TLS settings, read-only flag. Never logs the password.
 - **Executor** (the deep module behind the primary seam): the only path to Redis. Interface roughly: run one command, run a pipeline, both with a context and the default 5 s timeout. Every call produces a command record: time, args (password redacted, long args shortened for display), ok/error, item count, latency, and an `auto` flag for background calls. The real implementation wraps go-redis v9 and records through a go-redis hook. The fake replays scripted replies and records the same way.
-- **Connect**: dials, authenticates, selects the database, reads `INFO` once. Detects Cluster (`cluster_enabled:1` or `MOVED`) and reports it. Probes capabilities lazily: the first `unknown command` / `NOPERM` / disabled reply for a feature marks it unavailable for the session (CAP).
+- **Connection**: dials, authenticates, selects the database, reads `INFO` once. Detects Cluster (`cluster_enabled:1` or `MOVED`) and reports it. Probes capabilities lazily: the first `unknown command` / `NOPERM` / disabled reply for a feature marks it unavailable for the session (CAP).
 - **Guard**: classifies a raw command line into one of: allow, refuse (with reason), rewrite (e.g. `DEL` → `UNLINK`), confirm-write, type-back (flush), size-check-first. Write detection uses `COMMAND INFO` flags when available, a built-in write list otherwise; unknown commands are writes. Read-only mode turns confirm-write into refuse. Pure, no I/O except a `COMMAND INFO` lookup supplied by the caller.
 - **Keyspace**: SCAN paging with MATCH/TYPE, glob wrapping, the `EXISTS` exact lookup pinned at the top, pipelined `TYPE`+`TTL` per page, the 10,000-key cap, escaping of non-UTF-8 names.
 - **Value readers**: one per data type. Size check first, then a small read or a paged read past the threshold (~1,000 elements, ~64 KB). Streams are read-only. Unsupported types never open.
@@ -178,6 +184,7 @@ tardis is one small static Go binary with a k9s-style terminal UI. You drop it i
 - **Writes**: builds the exact command(s) for every EDIT action, including the list tombstone pair and the set remove+add pair. The confirmation dialog shows exactly what this module returns, and the executor sends exactly that.
 - **Keymap**: the single table of shortcuts per view: key, label, Redis command(s), write flag, required capability. The hint bar, help screen and read-only hiding all read from it (HELP-2).
 - **Views**: header, keys list, value view per type, text-area editor, confirmation dialog, type-back dialog, raw prompt and reply pane, command log, help, full-screen messages (Cluster, SCAN refused).
+- **Layout mode** (minimal or full, MIN): one decision in the root app, made from `--minimal`, the terminal height and `z`, and handed to the views as a single value. Views read it and render accordingly (which header lines, border, hint bar, command bar and TTL form). Views never check the terminal height or the flag themselves, so there are no scattered `if minimal` branches. Switching mode only changes how the same state is drawn.
 - **Root app**: navigation stack (breadcrumb), focus, layout switch at 100 columns, flash queue, header refresh tick (paused during dialogs), reconnect with backoff.
 
 ### Behavioural decisions

@@ -1,0 +1,40 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204
+ Version: Redis 7.4.1           Memory:  1.00M
+ Role:    master                Clients: 3
+╭─ KEYS  db0 ──────────────────────────────────┬─ board  zset  ZCARD 3  TTL 7200 (2h)  fmt text ───────────────────────╮
+│ KEY                           TYPE TTL       │ MEMBER  SCORE                                                         │
+│ board                         zset 7200 (2h) │ ada     1520                                                          │
+│                                              │ bob     87.5                                                          │
+│                                              │ cy        -3                                                          │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+│                                              │                                                                       │
+╰──────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────╯
+ j/k scroll  f format  m more  e edit  a add  d delete  t ttl  p persist  r rename  Esc back  : command  ? help  :q quit
+ ZRANGE board 0 999 WITHSCORES   ✓ 6 items  0.0ms

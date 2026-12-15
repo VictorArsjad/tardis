@@ -1,0 +1,24 @@
+ Server:  127.0.0.1:6379 db0    Keys:    1204                                   
+ Version: Redis 7.4.1           Memory:  1.00M                                  
+ Role:    master                Clients: 3                                      
+╭─ KEYS  db0 ──────────────────────────────────────────────────────────────────╮
+│ KEY ┌─ Help: keys list ───────────────────────────────────────────────┐      │
+│ alph│ KEY      ACTION                REDIS COMMAND                    │none) │
+│ user│ j/k      move selection        none                             │ (2h) │
+│ user│ g/G      jump to top / bottom  none                             │none) │
+│ zeta│ Enter    open key              TYPE, TTL, STRLEN, GETRANGE      │none) │
+│     │ /        filter keys           SCAN 0 MATCH <pattern> COUNT 200 │      │
+│     │ m        load more             SCAN <cursor> …                  │      │
+│     │ ctrl-r   refresh               SCAN 0 …                         │      │
+│     │ a        add key               SET NX, HSET, RPUSH, SADD, ZADD  │      │
+│     │ d        delete key            UNLINK key                       │      │
+│     │ t        set TTL               EXPIRE key n / PERSIST key       │      │
+│     │ p        remove the TTL        PERSIST key                      │      │
+│     │ r        rename key            RENAMENX old new / RENAME        │      │
+│     │ y        copy the key name     none                             │      │
+│     │ z        minimal mode          none                             │      │
+│     │ j/k scroll   Esc close                                          │      │
+│     └─────────────────────────────────────────────────────────────────┘      │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  a add  d delete  : command  ? help  :q quit    
+ PING   ✓ 1 item  0.0ms                                                         

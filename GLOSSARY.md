@@ -30,6 +30,9 @@ _Avoid_: Kind, format
 One member of a collection value: a hash field, a list item, a set member, a sorted-set member with its score, or a stream entry.
 _Avoid_: Row, child
 
+**Tombstone**:
+The unique placeholder (`__tardis_del_` and 16 random bytes in hex) a list delete writes at the selected index with LSET, so that `LREM key 1 <tombstone>` removes that one item and not an equal value earlier in the list.
+
 **TTL**:
 The time left before Redis deletes a key, in seconds. -1 means it never expires. tardis shows it in Redis terms, with a human-readable hint next to it (e.g. `7200 (2h)`).
 _Avoid_: Expiry, "expires in"
@@ -56,5 +59,13 @@ A command tardis blocks, rewrites, or confirms because it is destructive or can 
 **Read-only mode**:
 A session mode in which tardis refuses every command that changes data.
 
+**Minimal mode**:
+A display mode (also called zen mode) that shows only where the user is, the data, and anything unusual or wrong. Toggled with `z`. It changes how the screen is drawn, never what tardis sends to Redis.
+_Avoid_: Compact mode, quiet mode
+
 **Unsupported type**:
 A data type tardis lists in the keyspace but cannot open in its value view.
+
+**Capability**:
+A feature tardis needs from the instance (a header field, the key count, a shortcut), named by the command that serves it. It is available until the first reply to that command is an unknown-command, NOPERM or disabled-command error (a **refused command**); then it is unavailable for the rest of the session, never flipped back. A guard refusal and a network fault are not a refused command.
+_Avoid_: Permission, feature flag

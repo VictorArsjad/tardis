@@ -4,11 +4,11 @@
 
 **Blocked by:** 17 (Edit lists, sets, sorted sets; add key), 19 (Guarded commands)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Write keys (`d e a t p r`) are hidden from the hint bar and help, and pressing one flashes "read-only mode" (READ-1).
-- [ ] Raw writes are refused with a message, e.g. `:SET a b` (READ-2, RAW-7).
-- [ ] The header shows 🔒, or `[RO]` where the terminal can't render it (READ-3, HEAD-4).
-- [ ] There is no runtime toggle (READ-4).
-- [ ] AC-15 test; the command trace shows no write commands sent in read-only mode.
-- [ ] `make check` passes.
+- [x] Write keys (`d e a t p r`) are hidden from the hint bar and help, and pressing one flashes "read-only mode" (READ-1).
+- [x] Raw writes are refused with a message, e.g. `:SET a b` (READ-2, RAW-7).
+- [x] The header shows 🔒, or `[RO]` where the terminal can't render it (READ-3, HEAD-4).
+- [x] There is no runtime toggle (READ-4).
+- [x] AC-15 test; the command trace shows no write commands sent in read-only mode.
+- [x] `make check` passes.

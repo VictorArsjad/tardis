@@ -1,0 +1,24 @@
+ Server:  127.0.0.1:6379 db0    Keys:    42
+ Version: Redis 7.4.1           Memory:  1.00M
+ Role:    master                Clients: 3       (stale)
+╭─ KEYS  db0 ── ⚠ INFO: LOADING Redis is loading the dataset in memory ────────╮
+│ KEY                                                                 TYPE TTL │
+│ (no keys)                                                                    │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ j/k move  Enter open  / filter  a add  d delete  : command  ? help  :q quit
+ PING   ✓ 1 item  1.0ms

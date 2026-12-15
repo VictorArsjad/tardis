@@ -4,9 +4,9 @@
 
 **Blocked by:** 10 (String value view and formats)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `LLEN`/`ZCARD` first, then ranged `LRANGE` / `ZRANGE … WITHSCORES` (VIEW-5, VIEW-7).
-- [ ] Pane titles show `LLEN n` / `ZCARD n` and the TTL.
-- [ ] Format detection applies to items and members.
-- [ ] `make check` passes.
+- [x] `LLEN`/`ZCARD` first, then bounded windows: `LRANGE key 0 999` / `ZRANGE key 0 999 WITHSCORES`, then `1000 1999`, … Never `0 -1`, even for a small list (VIEW-2, VIEW-5, VIEW-7). Tests inherit `testkit.GuardValueReads`.
+- [x] Pane titles show `LLEN n` / `ZCARD n` and the TTL.
+- [x] Format detection applies to items and members.
+- [x] `make check` passes.
